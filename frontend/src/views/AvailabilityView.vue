@@ -331,20 +331,7 @@
                     <div class="space-y-2">
                       <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Téléphone <span class="text-rose-500">*</span></label>
                       <div class="flex gap-2">
-                        <select v-model="newClientForm.phoneCountryCode" class="h-12 w-28 bg-slate-50 border border-slate-100 rounded-xl px-2 text-sm font-bold text-slate-700 outline-none focus:border-indigo-500 cursor-pointer">
-                          <option value="+216">+216</option>
-                          <option value="+33">+33</option>
-                          <option value="+39">+39</option>
-                          <option value="+49">+49</option>
-                          <option value="+34">+34</option>
-                          <option value="+1">+1</option>
-                          <option value="+44">+44</option>
-                          <option value="+212">+212</option>
-                          <option value="+213">+213</option>
-                          <option value="+966">+966</option>
-                          <option value="+971">+971</option>
-                          <option value="+218">+218</option>
-                        </select>
+                        <CountryCodeSelect v-model="newClientForm.phoneCountryCode" placeholder="Indicatif" />
                         <Input v-model="newClientForm.phone" placeholder="20 123 456" class="h-12 bg-slate-50 border-slate-100 rounded-xl flex-1" />
                       </div>
                     </div>
@@ -428,6 +415,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogTitle, DialogHeader, DialogDescription } from '@/components/ui/dialog'
+import CountryCodeSelect from '@/components/CountryCodeSelect.vue'
 
 const router = useRouter()
 const toast = useToast()
@@ -453,14 +441,21 @@ const isAddingNewClient = ref(false)
 const newClientForm = reactive({
   firstName: '',
   lastName: '',
-  phoneCountryCode: '+216',
+  phoneCountryCode: '',
   phone: '',
   cin: ''
 })
 
 const creatingNewClient = ref(false)
+const isPhoneExempt = computed(() => {
+  if (!authStore.isSuperAdmin) return false;
+  const p = newClientForm.phone.trim();
+  const c = newClientForm.phoneCountryCode.trim();
+  return c === '000' || c === '+000' || p === '00000000' || (!p && !c);
+})
+
 const isNewClientValid = computed(() =>
-  !!(newClientForm.firstName.trim() && newClientForm.lastName.trim() && newClientForm.phone.trim())
+  !!(newClientForm.firstName.trim() && newClientForm.lastName.trim() && (newClientForm.phone.trim() || isPhoneExempt.value))
 )
 
 const availabilitySearch = reactive({
@@ -607,11 +602,17 @@ const createNewClient = async () => {
   if (!isNewClientValid.value) return
   creatingNewClient.value = true
   try {
+    const isExempt = authStore.isSuperAdmin && (
+      (newClientForm.phoneCountryCode === '000' || newClientForm.phoneCountryCode === '+000') ||
+      newClientForm.phone.trim() === '00000000' ||
+      (!newClientForm.phone.trim() && !newClientForm.phoneCountryCode)
+    )
     const payload: any = {
       firstName: newClientForm.firstName.trim(),
       lastName: newClientForm.lastName.trim(),
-      phoneCountryCode: newClientForm.phoneCountryCode,
-      phone: newClientForm.phone.trim()
+      phoneCountryCode: isExempt ? '' : newClientForm.phoneCountryCode,
+      phone: isExempt ? '' : newClientForm.phone.trim(),
+      source: 'availability'
     }
     if (newClientForm.cin.trim()) payload.cin = newClientForm.cin.trim()
     const created = await clientApi.create(payload)
@@ -622,7 +623,7 @@ const createNewClient = async () => {
     }
     isAddingNewClient.value = false
     Object.assign(newClientForm, {
-      firstName: '', lastName: '', phoneCountryCode: '+216', phone: '', cin: ''
+      firstName: '', lastName: '', phoneCountryCode: '', phone: '', cin: ''
     })
     toast.add({ severity: 'success', summary: 'Succès', detail: 'Client créé', life: 3000 })
     fetchInitialClients() // Refresh the list to show the new client

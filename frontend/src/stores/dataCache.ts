@@ -1,12 +1,16 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import { carApi, agenceApi, reservationApi, contratApi, depenseApi, dashboardApi, settingApi } from '@/api';
+import { carApi, clientApi, agenceApi, reservationApi, contratApi, depenseApi, dashboardApi, settingApi } from '@/api';
 
 export const useDataCacheStore = defineStore('dataCache', () => {
   // ── State ─────────────────────────────────────────────────────────
   const cars = ref<any[]>([]);
   const carsLoaded = ref(false);
   const carsLoading = ref(false);
+
+  const clients = ref<any[]>([]);
+  const clientsLoaded = ref(false);
+  const clientsLoading = ref(false);
 
   const agences = ref<any[]>([]);
   const agencesLoaded = ref(false);
@@ -22,8 +26,28 @@ export const useDataCacheStore = defineStore('dataCache', () => {
   const contratsSummary = ref<any[]>([]);
   const contratsSummaryLoaded = ref(false);
 
-  const dashboardData = ref<any>(null);
-  const dashboardLoaded = ref(false);
+  const getStoredDashboard = () => {
+    try {
+      const raw = localStorage.getItem('cached_dashboard_data');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        // Max 30 seconds TTL: prevents stale data while keeping initial app mount fast
+        if (parsed.timestamp && Date.now() - parsed.timestamp > 30000) {
+          localStorage.removeItem('cached_dashboard_data');
+          return null;
+        }
+        return parsed.data || parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const initialDashboard = getStoredDashboard();
+  const dashboardData = ref<any>(initialDashboard);
+  const dashboardLoaded = ref(Boolean(initialDashboard));
 
   const depenseCategories = ref<string[]>([]);
   const depenseCategoriesLoaded = ref(false);
@@ -62,6 +86,41 @@ export const useDataCacheStore = defineStore('dataCache', () => {
     } catch {
       // silent background failure
     }
+  }
+
+  async function getClients(force = false) {
+    if (clientsLoaded.value && !force) {
+      silentRevalidateClients();
+      return clients.value;
+    }
+    clientsLoading.value = true;
+    try {
+      const data = await clientApi.getAll();
+      clients.value = data || [];
+      clientsLoaded.value = true;
+      return clients.value;
+    } catch (err) {
+      console.error('DataCache: getClients failed', err);
+      return clients.value;
+    } finally {
+      clientsLoading.value = false;
+    }
+  }
+
+  async function silentRevalidateClients() {
+    try {
+      const data = await clientApi.getAll();
+      if (Array.isArray(data)) {
+        clients.value = data;
+        clientsLoaded.value = true;
+      }
+    } catch {
+      // silent background failure
+    }
+  }
+
+  function invalidateClients() {
+    clientsLoaded.value = false;
   }
 
   async function getAgences(force = false) {
@@ -176,6 +235,9 @@ export const useDataCacheStore = defineStore('dataCache', () => {
       const data = await dashboardApi.getStats(params);
       dashboardData.value = data;
       dashboardLoaded.value = true;
+      try {
+        localStorage.setItem('cached_dashboard_data', JSON.stringify({ timestamp: Date.now(), data }));
+      } catch {}
       return data;
     } catch (err) {
       console.error('DataCache: getDashboardData failed', err);
@@ -189,6 +251,9 @@ export const useDataCacheStore = defineStore('dataCache', () => {
       if (data) {
         dashboardData.value = data;
         dashboardLoaded.value = true;
+        try {
+          localStorage.setItem('cached_dashboard_data', JSON.stringify({ timestamp: Date.now(), data }));
+        } catch {}
       }
     } catch {
       // silent
@@ -244,12 +309,19 @@ export const useDataCacheStore = defineStore('dataCache', () => {
 
   function invalidateDashboard() {
     dashboardLoaded.value = false;
+    dashboardData.value = null;
+    try {
+      localStorage.removeItem('cached_dashboard_data');
+    } catch {}
   }
 
   return {
     cars,
     carsLoaded,
     carsLoading,
+    clients,
+    clientsLoaded,
+    clientsLoading,
     agences,
     agencesLoaded,
     reservations,
@@ -267,6 +339,8 @@ export const useDataCacheStore = defineStore('dataCache', () => {
 
     getCars,
     silentRevalidateCars,
+    getClients,
+    silentRevalidateClients,
     getAgences,
     getReservations,
     silentRevalidateReservations,
@@ -279,6 +353,7 @@ export const useDataCacheStore = defineStore('dataCache', () => {
     getAvailableCars,
 
     invalidateCars,
+    invalidateClients,
     invalidateReservations,
     invalidateDepenses,
     invalidateContrats,

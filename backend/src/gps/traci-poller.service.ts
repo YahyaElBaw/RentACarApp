@@ -201,7 +201,7 @@ export class TraciPollerService implements OnModuleInit, OnModuleDestroy {
           lat,
           lng,
           speed: Number(rec.speed) || 0,
-          at: rec.recordTime ? new Date(rec.recordTime) : undefined,
+          at: rec.recordTime ? new Date(rec.recordTime).toISOString() : undefined,
         });
         if (result.accepted) accepted += 1;
         else unknown += 1;

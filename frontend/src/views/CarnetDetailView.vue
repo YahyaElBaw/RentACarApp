@@ -8,7 +8,7 @@ import {
   Printer, Download, Plus, Link, Unlink, RotateCcw, CheckCircle2,
   ChevronLeft, Edit, Eye, Layers, Search, ArrowDownAZ, ArrowUpAZ,
   FileText, Receipt, Coins, Clock, AlertCircle, Loader2, CheckSquare, Square,
-  Check, X, Lock
+  Check, X, Lock, Sparkles
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -276,6 +276,42 @@ const handleSaveLotChanges = async () => {
   } finally {
     savingLot.value = false;
   }
+};
+
+const recalculatingCurrentNumber = ref(false);
+
+const handleRecalculateCurrentNumber = async () => {
+  if (!lot.value?._id || recalculatingCurrentNumber.value) return;
+  recalculatingCurrentNumber.value = true;
+  try {
+    const updated = await lotContratApi.recalculateCurrentNumber(lot.value._id);
+    lot.value = updated;
+    lotEditForm.currentNumber = Number(updated.currentNumber) || 0;
+    alert(`Numéro actuel auto-détecté et synchronisé : ${String(updated.currentNumber).padStart(updated.numberPadding || 6, '0')}`);
+  } catch (err: any) {
+    console.error('Failed to recalculate carnet number', err);
+    alert(err.response?.data?.message || 'Échec de l\'auto-détection du numéro.');
+  } finally {
+    recalculatingCurrentNumber.value = false;
+  }
+};
+
+const autoDetectEditFormCurrentNumber = () => {
+  const contrats = rawContrats.value;
+  let maxRef = 0;
+  for (const c of contrats) {
+    if (!c || c.isDeleted) continue;
+    const ref = String(c.reference || '').trim();
+    if (/^\d+$/.test(ref)) {
+      const num = parseInt(ref, 10);
+      if (!isNaN(num) && num > maxRef) {
+        maxRef = num;
+      }
+    }
+  }
+  const start = Number(lotEditForm.startNumber) || Number(lot.value?.startNumber) || 1;
+  const next = maxRef > 0 ? maxRef + 1 : start;
+  lotEditForm.currentNumber = Math.max(start, next);
 };
 
 const promptCloseCarnet = () => {
@@ -607,7 +643,20 @@ const handleDetachContrat = async (contrat: any) => {
           <!-- Capacity Badge & Next Contract Metric -->
           <div class="flex items-center gap-4 bg-white/10 backdrop-blur border border-white/20 p-5 rounded-3xl shrink-0">
             <div>
-              <span class="text-[9px] font-black uppercase tracking-widest text-white/60 block">Prochain N° à émettre</span>
+              <div class="flex items-center justify-between gap-2.5 mb-0.5">
+                <span class="text-[9px] font-black uppercase tracking-widest text-white/60 block">Prochain N° à émettre</span>
+                <button
+                  type="button"
+                  @click="handleRecalculateCurrentNumber"
+                  :disabled="recalculatingCurrentNumber"
+                  class="text-[9px] font-black uppercase tracking-wider text-emerald-300 hover:text-white flex items-center gap-1 transition-colors px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+                  title="Auto-détecter et synchroniser le numéro actuel depuis les contrats"
+                >
+                  <Loader2 v-if="recalculatingCurrentNumber" class="w-3 h-3 animate-spin" />
+                  <Sparkles v-else class="w-3 h-3 text-emerald-300" />
+                  <span>Auto-détecter</span>
+                </button>
+              </div>
               <span class="text-3xl font-black font-mono text-emerald-400">
                 {{ capacityStats.curr }}
               </span>
@@ -928,7 +977,7 @@ const handleDetachContrat = async (contrat: any) => {
       </div>
 
       <!-- 4. PRINTABLE RESUME SHEET (Visible in Print or PDF Export) -->
-      <div id="printable-carnet-sheet" class="hidden print:block p-8 bg-white text-slate-900 space-y-6">
+      <div id="printable-carnet-sheet" class="hidden print:block p-8 print:p-0 bg-white text-slate-900 space-y-6 print:space-y-3">
         <!-- Print Header -->
         <div class="flex justify-between items-start border-b-2 border-slate-900 pb-4">
           <div>
@@ -1180,7 +1229,17 @@ const handleDetachContrat = async (contrat: any) => {
 
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1">
-              <label class="text-[10px] font-black uppercase text-slate-500">Prochain N°</label>
+              <div class="flex items-center justify-between">
+                <label class="text-[10px] font-black uppercase text-slate-500">Prochain N°</label>
+                <button
+                  type="button"
+                  @click="autoDetectEditFormCurrentNumber"
+                  class="text-[9px] font-black uppercase text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+                  title="Auto-détecter le numéro actuel depuis les contrats"
+                >
+                  <Sparkles class="w-3 h-3 text-indigo-600" /> Auto-détecter
+                </button>
+              </div>
               <Input type="number" v-model.number="lotEditForm.currentNumber" class="h-11 rounded-xl text-xs font-bold" />
             </div>
             <div class="space-y-1">
@@ -1461,7 +1520,7 @@ const handleDetachContrat = async (contrat: any) => {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 15mm;
+    margin: 4mm 6mm !important;
   }
 
   html, body {
@@ -1492,7 +1551,7 @@ const handleDetachContrat = async (contrat: any) => {
     width: 100% !important;
     box-sizing: border-box !important;
     margin: 0 !important;
-    padding: 16mm 20mm 20mm 20mm !important;
+    padding: 2mm 3mm !important;
     background: white !important;
     color: black !important;
   }

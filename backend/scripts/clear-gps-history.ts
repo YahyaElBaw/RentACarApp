@@ -18,26 +18,23 @@ async function clearGpsHistory() {
   }
 
   const collections = await db.listCollections().toArray();
-  const targets = collections
-    .map((c) => c.name)
-    .filter(
-      (name) =>
-        /^gpshistories$/i.test(name) ||
-        /gps.?history/i.test(name),
-    );
+  const existingNames = collections.map((c) => c.name);
+  console.log('Existing collections:', existingNames.join(', '));
 
-  if (targets.length === 0) {
-    console.log(
-      `No GPS history collection found in db "${db.databaseName}". Existing collections:`,
-    );
-    console.log(collections.map((c) => c.name).join(', '));
-    await mongoose.disconnect();
-    return;
-  }
+  const toDrop = ['carkmdays', 'gpshistories', 'journees', 'mileagealerts'];
 
-  for (const name of targets) {
-    const result = await db.collection(name).deleteMany({});
-    console.log(`Cleared "${name}": ${result.deletedCount} document(s) removed.`);
+  for (const name of toDrop) {
+    const found = collections.find((c) => c.name.toLowerCase() === name.toLowerCase());
+    if (found) {
+      try {
+        await db.collection(found.name).drop();
+        console.log(`✓ Dropped collection: ${found.name}`);
+      } catch (err: any) {
+        console.log(`Could not drop ${found.name}: ${err?.message}`);
+      }
+    } else {
+      console.log(`- Collection "${name}" not found (already clean).`);
+    }
   }
 
   await mongoose.disconnect();

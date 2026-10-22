@@ -15,7 +15,6 @@ const pageLabels: Record<string, string> = {
   availability: 'Disponibilité',
   cars: 'Voitures',
   'car-detail': 'Fiche Véhicule',
-  'fleet-map': 'Suivi Flotte',
   clients: 'Clients',
   'client-detail': 'Dossier Client',
   contrats: 'Contrats',

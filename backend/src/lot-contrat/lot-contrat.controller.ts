@@ -34,6 +34,11 @@ export class LotContratController {
     return this.lotContratService.getAllActive();
   }
 
+  @Get('next-number')
+  getNextNumber(@Query('agenceId') agenceId?: string) {
+    return this.lotContratService.getNextAvailableNumber(agenceId);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.lotContratService.findOne(id);
@@ -68,6 +73,13 @@ export class LotContratController {
     @Body('closeOther') closeOther?: boolean,
   ) {
     return this.lotContratService.reopenLot(id, closeOther);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin', 'super_admin')
+  @Post(':id/recalculate-current-number')
+  recalculateCurrentNumber(@Param('id') id: string) {
+    return this.lotContratService.recalculateCurrentNumber(id);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

@@ -1,5 +1,5 @@
 <template>
-  <div class="depense-list-container space-y-8 p-8 max-w-7xl mx-auto">
+  <div :class="[embedded ? 'depense-list-container space-y-8' : 'depense-list-container space-y-8 p-8 max-w-7xl mx-auto']">
     <!-- Header -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
       <div class="flex items-center gap-4">
@@ -257,7 +257,7 @@
 
     <!-- Form Modal -->
     <Dialog v-model:open="showForm">
-      <DialogContent class="sm:max-w-5xl bg-white border-none shadow-2xl rounded-[2rem] p-8 max-h-[90vh] overflow-y-auto no-scrollbar">
+      <DialogContent close-variant="dark" class="sm:max-w-5xl bg-white border-none shadow-2xl rounded-[2rem] p-8 max-h-[90vh] overflow-y-auto no-scrollbar">
         <DialogHeader class="mb-4">
           <DialogTitle class="text-xl font-black text-slate-900 uppercase italic tracking-tighter">{{ editingId ? 'Modifier la' : 'Nouvelle' }} <span class="text-rose-600">Dépense</span></DialogTitle>
           <p class="text-[10px] font-bold text-slate-400 tracking-widest uppercase">Enregistrement comptable</p>
@@ -456,6 +456,12 @@ import { useDataCacheStore } from '@/stores/dataCache';
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog';
 import { usePasswordGuard, isPasswordError, LOCK_SECONDS } from '@/composables/usePasswordGuard';
 
+const props = withDefaults(defineProps<{
+  embedded?: boolean
+}>(), {
+  embedded: false
+});
+
 const socketStore = useSocketStore();
 let unsubscribeSocket: Function | null = null;
 const router = useRouter();
@@ -524,7 +530,7 @@ const filterHover = ref(false);
 const addOpen = ref(false);
 const settingsOpen = ref(false);
 
-const DEFAULT_CATEGORIES = ['Mechanique', 'Vidange', 'Lavage', 'Depense Generale', 'Autre'];
+const DEFAULT_CATEGORIES = ['Mechanique', 'Vidange', 'Lavage', 'Depense Generale', 'Frais sur contrat', 'Timbre fiscal', 'Autre'];
 
 const slugifyCategory = (label: string) =>
   label

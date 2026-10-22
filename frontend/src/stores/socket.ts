@@ -50,25 +50,29 @@ export const useSocketStore = defineStore('socket', () => {
       void refreshOnline();
     });
 
-    // Global listener dispatcher
-    const events = ['contract:change', 'car:change', 'reservation:change', 'depense:change', 'user:login', 'gps:speed-alert', 'gps:km-alert', 'gps:position-update'];
-    events.forEach((eventName) => {
-      socket.value?.on(eventName, (payload: any) => {
-        // Auto-invalidate cache on mutation events
-        const cacheStore = useDataCacheStore();
-        if (eventName === 'car:change') cacheStore.invalidateCars();
-        else if (eventName === 'reservation:change') cacheStore.invalidateReservations();
-        else if (eventName === 'depense:change') cacheStore.invalidateDepenses();
-        else if (eventName === 'contract:change') {
-          cacheStore.invalidateContrats();
-          cacheStore.invalidateDashboard();
-        }
+    // Global listener dispatcher for both WebSockets AND local window events (Vercel-proof)
+    const handleEventDispatch = (eventName: string, payload: any) => {
+      const cacheStore = useDataCacheStore();
+      if (eventName === 'car:change') cacheStore.invalidateCars();
+      else if (eventName === 'reservation:change') cacheStore.invalidateReservations();
+      else if (eventName === 'depense:change') cacheStore.invalidateDepenses();
+      else if (eventName === 'contract:change') {
+        cacheStore.invalidateContrats();
+        cacheStore.invalidateDashboard();
+      }
 
-        const callbacks = listeners.get(eventName);
-        if (callbacks) {
-          callbacks.forEach((cb) => cb(payload));
-        }
-      });
+      const callbacks = listeners.get(eventName);
+      if (callbacks) {
+        callbacks.forEach((cb) => cb(payload));
+      }
+    };
+
+    const events = ['contract:change', 'car:change', 'reservation:change', 'depense:change', 'user:login', 'gps:speed-alert', 'gps:position-update'];
+    events.forEach((eventName) => {
+      socket.value?.on(eventName, (payload: any) => handleEventDispatch(eventName, payload));
+      if (typeof window !== 'undefined') {
+        window.addEventListener(eventName, (e: any) => handleEventDispatch(eventName, e.detail));
+      }
     });
   }
 

@@ -127,18 +127,6 @@ export class GpsController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('km-alerts')
-  getMileageAlerts(@Query('limit') limit?: string) {
-    return this.gpsService.getMileageAlerts(Number(limit) || 50);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('km-alerts/:id')
-  deleteMileageAlert(@Param('id') id: string) {
-    return this.gpsService.deleteMileageAlert(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
   @Get('km-today')
   getKmToday() {
     return this.gpsService.getKmToday();

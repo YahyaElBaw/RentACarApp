@@ -1,7 +1,7 @@
 <template>
   <div class="dashboard-container space-y-12 p-8 max-w-7xl mx-auto relative">
     <!-- Ambient Background Orbs -->
-    <div class="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
+    <div class="pointer-events-none fixed inset-0 overflow-hidden z-0 gpu-layer" aria-hidden="true">
       <div class="absolute -top-40 -right-40 w-[600px] h-[600px] rounded-full bg-indigo-400/5 blur-3xl"></div>
       <div class="absolute top-1/3 -left-40 w-[500px] h-[500px] rounded-full bg-violet-400/5 blur-3xl"></div>
       <div class="absolute bottom-0 right-1/4 w-[400px] h-[400px] rounded-full bg-emerald-400/4 blur-3xl"></div>
@@ -529,7 +529,7 @@
 
     <!-- Day Action Details Modal Dialog -->
     <Dialog v-model:open="showDayModal">
-      <DialogContent v-if="selectedDayData" class="sm:max-w-xl glass-modal border border-white/60 shadow-3xl rounded-[2.5rem] p-8 overflow-y-auto max-h-[85vh] no-scrollbar">
+      <DialogContent close-variant="dark" v-if="selectedDayData" class="sm:max-w-xl glass-modal border border-white/60 shadow-3xl rounded-[2.5rem] p-8 overflow-y-auto max-h-[85vh] no-scrollbar">
         <div class="space-y-6">
           <div class="flex items-center justify-between border-b border-slate-100 pb-4">
             <div>
@@ -629,66 +629,6 @@
       </DialogContent>
     </Dialog>
 
-    <!-- Floating Converter Button -->
-    <Teleport to="body">
-      <button @click="showConverterModal = true" class="fixed bottom-10 right-10 z-[100] w-16 h-16 bg-gradient-to-tr from-indigo-600 to-indigo-500 hover:from-indigo-700 hover:to-indigo-600 rounded-[2rem] shadow-xl shadow-indigo-600/30 flex items-center justify-center hover:scale-110 active:scale-95 transition-all outline-none border-4 border-white backdrop-blur-md group glow-indigo">
-        <Calculator class="w-6 h-6 text-white group-hover:rotate-12 transition-transform duration-300 drop-shadow-md" />
-      </button>
-    </Teleport>
-
-    <!-- Smart Converter Dialog -->
-    <Dialog v-model:open="showConverterModal">
-      <DialogContent class="sm:max-w-2xl glass-modal border border-white/60 shadow-3xl rounded-[2.5rem] p-8 sm:p-10 overflow-y-auto max-h-[90vh] no-scrollbar">
-        <div class="flex flex-col space-y-8">
-           <div class="flex items-center gap-5">
-              <div class="p-4 bg-indigo-50/80 border border-indigo-100 rounded-2xl">
-                 <Calculator class="w-8 h-8 text-indigo-600" />
-              </div>
-              <div>
-                 <DialogTitle class="text-3xl font-black text-slate-900 uppercase tracking-tight">Convertisseur <span class="text-indigo-600 italic">Intelligent</span></DialogTitle>
-                 <p class="text-[10px] font-black uppercase tracking-widest text-indigo-400">Cours du marché en temps réel</p>
-              </div>
-           </div>
-
-           <div class="space-y-6">
-              <!-- Currency Selector -->
-              <div class="flex justify-center gap-2 p-1.5 bg-slate-100/80 rounded-2xl border border-slate-200/50">
-                 <button 
-                  v-for="curr in currencies" 
-                  :key="curr.label"
-                  @click="converter.currency = curr.label"
-                  :class="[
-                    'flex-1 py-3 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all duration-300',
-                    converter.currency === curr.label ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'
-                  ]"
-                 >
-                   {{ curr.label }}
-                 </button>
-              </div>
-
-              <div class="relative group">
-                <Input type="number" v-model="converter.amount" class="h-24 bg-slate-50/90 border-slate-200 text-slate-900 font-black text-5xl px-10 rounded-[2rem] text-center focus:ring-4 focus:ring-indigo-600/10 focus:border-indigo-500 transition-all shadow-inner" />
-                <div class="absolute right-8 top-1/2 -translate-y-1/2 opacity-30 group-hover:opacity-100 transition-opacity">
-                  <span class="text-2xl font-black text-indigo-600 italic uppercase">{{ converter.currency }}</span>
-                </div>
-              </div>
-              
-              <div class="grid grid-cols-3 gap-4 font-black">
-                 <div v-for="res in convertedValues.converter" :key="res.label" 
-                  :class="[
-                    'p-6 rounded-[1.5rem] border-2 transition-all duration-500 flex flex-col items-center justify-center gap-1 hover-lift',
-                    res.label === converter.currency ? 'bg-indigo-600 border-indigo-600 text-white shadow-xl shadow-indigo-600/20' : 'bg-white/80 border-slate-100 text-slate-900'
-                  ]"
-                 >
-                    <span :class="['text-[9px] uppercase tracking-[0.2em]', res.label === converter.currency ? 'text-indigo-200' : 'text-slate-400']">{{ res.label }}</span>
-                    <span class="text-lg tabular-nums italic">{{ res.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} <span class="text-[10px] opacity-50 not-italic ml-1">{{ res.symbol }}</span></span>
-                 </div>
-              </div>
-           </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-
     <!-- Sensitive KPI Password Dialog -->
     <PasswordConfirmDialog
       :open="showProfitPwdModal"
@@ -713,6 +653,7 @@ import { useRouter } from 'vue-router'
 import { dashboardApi, contratApi, reservationApi, carApi, getImageUrl, authApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { useDataCacheStore } from '@/stores/dataCache'
+import { useCalculatorStore } from '@/stores/calculator'
 import {
   Car as CarIcon, FileText, Users, Calendar, Wallet,
   TrendingUp, CheckCircle2,
@@ -741,7 +682,7 @@ const loading = ref(true)
 const lastUpdated = ref<string>('')
 const hoveredKpi = ref<number | null>(null)
 const history = ref<any[]>([])
-const showConverterModal = ref(false)
+const calculatorStore = useCalculatorStore()
 
 // Dashboard View Mode
 const dashboardViewMode = ref<'today' | 'calendar'>('today')
@@ -1118,8 +1059,8 @@ const startCountUp = (key: 'totalCars' | 'availableCars', target: number) => {
 
 const currencies = ref([
   { label: 'TND', icon: 'Globe', rate: 1, symbol: 'TND' },
-  { label: 'EUR', icon: 'Euro', rate: 0.296, symbol: '€' },
-  { label: 'USD', icon: 'DollarSign', rate: 0.342, symbol: '$' }
+  { label: 'EUR', icon: 'Euro', rate: 0.2973, symbol: '€' },
+  { label: 'USD', icon: 'DollarSign', rate: 0.3326, symbol: '$' }
 ])
 const activeCurrency = ref(currencies.value[0])
 
@@ -1131,8 +1072,8 @@ const converter = reactive({
 const convertedValues = computed(() => {
   const amt = converter.amount || 0
   
-  const eurRate = currencies.value.find(c => c.label === 'EUR')?.rate || 0.296
-  const usdRate = currencies.value.find(c => c.label === 'USD')?.rate || 0.342
+  const eurRate = currencies.value.find(c => c.label === 'EUR')?.rate || 0.2973
+  const usdRate = currencies.value.find(c => c.label === 'USD')?.rate || 0.3326
 
   let tnd = 0
   if (converter.currency === 'TND') tnd = amt
@@ -1150,20 +1091,39 @@ const convertedValues = computed(() => {
 
 const fetchLiveRates = async () => {
   try {
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 3000)
-    const response = await fetch('https://open.er-api.com/v6/latest/TND', { signal: controller.signal })
-    clearTimeout(timeoutId)
-    const data = await response.json()
-    if (data.result === 'success') {
-      currencies.value = [
+    const cached = localStorage.getItem('exchange_rates_tnd')
+    if (cached) {
+      const parsed = JSON.parse(cached)
+      if (Date.now() - parsed.timestamp < 3600000 && Array.isArray(parsed.currencies)) {
+        currencies.value = parsed.currencies
+        const currentActiveLabel = activeCurrency.value.label
+        activeCurrency.value = currencies.value.find(c => c.label === currentActiveLabel) || currencies.value[0]
+        lastUpdated.value = parsed.lastUpdated || new Date().toLocaleTimeString('fr-TN')
+        return
+      }
+    }
+  } catch {}
+
+  try {
+    const data = await dashboardApi.getExchangeRates()
+    if (data && data.rates) {
+      const newCurrencies = [
         { label: 'TND', icon: 'Globe', rate: 1, symbol: 'TND' },
-        { label: 'EUR', icon: 'Euro', rate: data.rates.EUR, symbol: '€' },
-        { label: 'USD', icon: 'DollarSign', rate: data.rates.USD, symbol: '$' }
+        { label: 'EUR', icon: 'Euro', rate: typeof data.rates.EUR === 'number' ? data.rates.EUR : 0.2973, symbol: '€' },
+        { label: 'USD', icon: 'DollarSign', rate: typeof data.rates.USD === 'number' ? data.rates.USD : 0.3326, symbol: '$' }
       ]
+      currencies.value = newCurrencies
       const currentActiveLabel = activeCurrency.value.label
       activeCurrency.value = currencies.value.find(c => c.label === currentActiveLabel) || currencies.value[0]
-      lastUpdated.value = new Date().toLocaleTimeString('fr-TN')
+      const timeStr = new Date().toLocaleTimeString('fr-TN')
+      lastUpdated.value = timeStr
+      try {
+        localStorage.setItem('exchange_rates_tnd', JSON.stringify({
+          currencies: newCurrencies,
+          lastUpdated: timeStr,
+          timestamp: Date.now()
+        }))
+      } catch {}
     }
   } catch (err) {
     // Keep fallback static currencies silently
@@ -1337,8 +1297,17 @@ watch(dashboardViewMode, (mode: string) => {
   }
 })
 
+const handleDataUpdate = () => {
+  loadDashboardData(true)
+}
+
 onMounted(async () => {
   document.addEventListener('click', onDocClick)
+  window.addEventListener('contract:change', handleDataUpdate)
+  window.addEventListener('reservation:change', handleDataUpdate)
+  window.addEventListener('dashboard:refresh', handleDataUpdate)
+  window.addEventListener('focus', handleDataUpdate)
+
   if (cacheStore.dashboardData) {
     // Instant render from cache (0ms)
     applyDashboardData(cacheStore.dashboardData)
@@ -1354,6 +1323,10 @@ onMounted(async () => {
 
 onUnmounted(() => {
   document.removeEventListener('click', onDocClick)
+  window.removeEventListener('contract:change', handleDataUpdate)
+  window.removeEventListener('reservation:change', handleDataUpdate)
+  window.removeEventListener('dashboard:refresh', handleDataUpdate)
+  window.removeEventListener('focus', handleDataUpdate)
 })
 </script>
 

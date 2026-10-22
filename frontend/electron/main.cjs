@@ -4,6 +4,12 @@ const path = require('path');
 let mainWindow;
 let isQuitting = false;
 
+// Enable GPU hardware acceleration and high-performance compositor
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
+
 function createWindow() {
   Menu.setApplicationMenu(null);
 
@@ -12,16 +18,28 @@ function createWindow() {
     backgroundColor: '#f8fafc',
     minWidth: 1024,
     minHeight: 700,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
+      spellcheck: false,
     },
     icon: path.join(__dirname, '..', 'public', 'icon.png'),
   });
 
-  mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
-  mainWindow.maximize();
+  const startUrl = process.env.ELECTRON_START_URL;
+  if (startUrl) {
+    mainWindow.loadURL(startUrl);
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  }
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.maximize();
+    mainWindow.show();
+  });
 
   const sendMaximized = () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -39,28 +57,14 @@ function createWindow() {
     if (isQuitting) return;
 
     e.preventDefault();
-    const choice = dialog.showMessageBoxSync(mainWindow, {
-      type: 'question',
-      buttons: ['OK', 'Annuler'],
-      defaultId: 0,
-      cancelId: 1,
-      title: 'Déconnexion',
-      message: 'Vous êtes connecté.',
-      detail: 'Voulez-vous vous déconnecter et fermer l\'application ?',
-    });
-    if (choice === 0) {
-      if (mainWindow && mainWindow.webContents) {
-        mainWindow.webContents.send('app:confirm-quit');
-        setTimeout(() => {
-          if (!isQuitting) {
-            isQuitting = true;
-            if (mainWindow) mainWindow.close();
-          }
-        }, 8000);
-      } else {
-        isQuitting = true;
-        if (mainWindow) mainWindow.close();
-      }
+    isQuitting = true;
+    if (mainWindow && mainWindow.webContents) {
+      mainWindow.webContents.send('app:confirm-quit');
+      setTimeout(() => {
+        if (mainWindow) mainWindow.destroy();
+      }, 500);
+    } else {
+      if (mainWindow) mainWindow.destroy();
     }
   });
 

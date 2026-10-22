@@ -82,8 +82,13 @@
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11", "rlig" 1, "calt" 1;
     overflow-x: hidden;
-    scroll-behavior: smooth;
   }
+}
+
+.gpu-layer {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  will-change: transform;
 }
 
 /* ── Custom Sleek Scrollbar ─────────────────────────────────────────── */

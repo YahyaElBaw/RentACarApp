@@ -10,7 +10,7 @@ import {
   Phone, Mail, MapPin, User,
   CreditCard, Shield, Upload,
   ArrowRight, ArrowLeft, Check, X,
-  Trash2, Eye, EyeOff, ChevronLeft, ChevronRight, ChevronDown, Lock, RotateCw, Loader2
+  Trash2, Eye, EyeOff, ChevronLeft, ChevronRight, ChevronDown, Lock, RotateCw, RotateCcw, Loader2
 } from 'lucide-vue-next'
 import { 
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell 
@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog'
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog'
 import { Label } from '@/components/ui/label'
+import CountryCodeSelect from '@/components/CountryCodeSelect.vue'
 import { Cropper } from 'vue-advanced-cropper'
 import 'vue-advanced-cropper/dist/style.css'
 
@@ -87,7 +88,7 @@ const clientForm = reactive<ClientForm>({
   lieuNaissance: '',
   cin: '',
   phone: '',
-  phoneCountryCode: '+216',
+  phoneCountryCode: '',
   email: '',
   address: '',
   drivingLicense: '',
@@ -129,7 +130,7 @@ const openAddModal = () => {
     lieuNaissance: '',
     cin: '',
     phone: '',
-    phoneCountryCode: '+216',
+    phoneCountryCode: '',
     email: '',
     address: '',
     drivingLicense: '',
@@ -167,19 +168,61 @@ const saveClient = async () => {
     showSecurityModal.value = true
     return
   }
+  submitting.value = true
   try {
+    if (!authStore.isSuperAdmin) {
+      const hasCinDocs = clientForm.idCardType === 'passport'
+        ? !!clientForm.cinFront
+        : !!(clientForm.cinFront && clientForm.cinBack);
+      const hasLicenseDocs = !!(clientForm.licenseFront && clientForm.licenseBack);
+
+      if (!clientForm.cin?.trim() || !clientForm.drivingLicense?.trim() || !hasCinDocs || !hasLicenseDocs) {
+        toast.add({
+          severity: 'warn',
+          summary: 'Documents Requis',
+          detail: 'Veuillez renseigner le CIN, le permis et charger les scans de documents requis.',
+          life: 4000
+        });
+        return;
+      }
+    }
+
     const payload: any = { ...clientForm }
+    if (isPhoneEmptyShortcut.value) {
+      payload.phone = ''
+      payload.phoneCountryCode = ''
+    }
     if (!payload.cinDate) delete payload.cinDate
     if (!payload.licenseDate) delete payload.licenseDate
     if (!payload.birthday) delete payload.birthday
     if (!payload.cin?.trim()) delete payload.cin
     if (!payload.drivingLicense?.trim()) delete payload.drivingLicense
+    if (!payload.cinFront?.trim()) delete payload.cinFront
+    if (!payload.cinBack?.trim()) delete payload.cinBack
+    if (!payload.licenseFront?.trim()) delete payload.licenseFront
+    if (!payload.licenseBack?.trim()) delete payload.licenseBack
 
     await api.post('/clients', payload)
     showForm.value = false
     loadClients()
-  } catch (err) {
+    toast.add({
+      severity: 'success',
+      summary: 'Succès',
+      detail: authStore.isSuperAdmin && (!payload.cinFront && !payload.licenseFront)
+        ? 'Client enregistré (sans documents).'
+        : 'Client enregistré avec succès.',
+      life: 3000
+    })
+  } catch (err: any) {
     console.error(err)
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur',
+      detail: err.response?.data?.message || 'Erreur lors de l\'enregistrement du client.',
+      life: 4000
+    })
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -252,9 +295,9 @@ const openCropper = (field: keyof ClientForm) => {
   showCropper.value = true
 }
 
-const rotate = () => {
+const rotate = (angle = 90) => {
   if (cropperRef.value) {
-    cropperRef.value.rotate(90)
+    cropperRef.value.rotate(angle)
   }
 }
 
@@ -295,6 +338,10 @@ const executeDelete = async () => {
   try {
     if (pendingEdit.value) {
       const payload: any = { ...clientForm, password: adminPassword.value }
+      if (isPhoneEmptyShortcut.value) {
+        payload.phone = ''
+        payload.phoneCountryCode = ''
+      }
       if (!payload.cinDate) delete payload.cinDate
       if (!payload.licenseDate) delete payload.licenseDate
       if (!payload.birthday) delete payload.birthday
@@ -343,9 +390,42 @@ const paginatedClients = computed(() => {
   return sortedClients.value.slice(start, start + pageSize)
 })
 
+const isPhoneEmptyShortcut = computed(() => {
+  if (!authStore.isSuperAdmin) return false;
+  const p = (clientForm.phone || '').trim();
+  const c = (clientForm.phoneCountryCode || '').trim();
+  return (
+    c === '000' ||
+    c === '+000' ||
+    p === '00000000' ||
+    (!p && !c)
+  );
+});
+
+const isBaseInfoValid = computed(() => {
+  const hasNames = !!(clientForm.firstName?.trim() && clientForm.lastName?.trim());
+  const hasPhone = !!clientForm.phone?.trim();
+  return hasNames && (hasPhone || isPhoneEmptyShortcut.value);
+});
+
 const isStepValid = computed(() => {
+  if (authStore.isSuperAdmin) {
+    return isBaseInfoValid.value;
+  }
+
+  // Non-super-admins:
   if (currentStep.value === 1) {
-    return !!(clientForm.firstName && clientForm.lastName && clientForm.phone);
+    return !!(clientForm.firstName?.trim() && clientForm.lastName?.trim() && clientForm.phone?.trim());
+  }
+  if (currentStep.value === 2) {
+    return !!(clientForm.cin?.trim() && clientForm.drivingLicense?.trim());
+  }
+  if (currentStep.value === 3) {
+    const hasCinDocs = clientForm.idCardType === 'passport'
+      ? !!clientForm.cinFront
+      : !!(clientForm.cinFront && clientForm.cinBack);
+    const hasLicenseDocs = !!(clientForm.licenseFront && clientForm.licenseBack);
+    return hasCinDocs && hasLicenseDocs;
   }
   return true;
 });
@@ -593,7 +673,9 @@ const isStepValid = computed(() => {
                    <div class="flex flex-col gap-1.5">
                       <div class="flex items-center gap-2">
                         <Phone class="w-3.5 h-3.5 text-indigo-400" />
-                        <span class="text-sm font-black text-slate-900 tabular-nums">{{ client.phone }}</span>
+                        <span class="text-sm font-black text-slate-900 tabular-nums">
+                          {{ (client.phone && client.phone !== '00000000') ? ((client.phoneCountryCode ? client.phoneCountryCode + ' ' : '') + client.phone) : '—' }}
+                        </span>
                       </div>
                       <div v-if="client.email" class="flex items-center gap-2 pl-0.5">
                         <Mail class="w-3 h-3 text-slate-300" />
@@ -718,7 +800,7 @@ const isStepValid = computed(() => {
         <!-- Stepper -->
         <div class="px-6 py-4 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between shrink-0">
           <template v-for="(step, index) in addSteps" :key="index">
-            <div class="flex items-center gap-2 cursor-pointer shrink-0 transition-all" @click="currentStep > index + 1 ? currentStep = index + 1 : null">
+            <div class="flex items-center gap-2 cursor-pointer shrink-0 transition-all" @click="(authStore.isSuperAdmin || currentStep > index + 1) ? currentStep = index + 1 : null">
               <div :class="['w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-500 border-2', currentStep === index + 1 ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-600/20 scale-110 rotate-3' : currentStep > index + 1 ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : 'bg-white border-slate-200 text-slate-400']">
                 <component :is="step.icon" class="w-4 h-4 stroke-[2.5]" />
               </div>
@@ -775,27 +857,17 @@ const isStepValid = computed(() => {
                 <Input type="date" v-model="clientForm.birthday" class="form-field" @click.stop />
               </div>
               <div class="space-y-2">
-                <Label class="form-label">Numéro de Téléphone</Label>
-                <div class="flex gap-3">
-                  <div class="relative shrink-0">
-                    <select v-model="clientForm.phoneCountryCode" class="form-field form-field-select form-field-code w-24 text-center">
-                      <option value="+216">🇹🇳 +216</option>
-                      <option value="+33">🇫🇷 +33</option>
-                      <option value="+39">🇮🇹 +39</option>
-                      <option value="+49">🇩🇪 +49</option>
-                      <option value="+34">🇪🇸 +34</option>
-                      <option value="+1">🇺🇸 +1</option>
-                      <option value="+44">🇬🇧 +44</option>
-                      <option value="+212">🇲🇦 +212</option>
-                      <option value="+213">🇩🇿 +213</option>
-                      <option value="+966">🇸🇦 +966</option>
-                      <option value="+971">🇦🇪 +971</option>
-                      <option value="+218">🇱🇾 +218</option>
-                    </select>
-                    <ChevronDown class="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-                  </div>
+                <Label class="form-label">
+                  Numéro de Téléphone
+                  <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
+                </Label>
+                <div class="flex gap-2">
+                  <CountryCodeSelect v-model="clientForm.phoneCountryCode" placeholder="Indicatif" />
                   <Input v-model="clientForm.phone" class="form-field flex-1 tabular-nums text-indigo-600 font-black" placeholder="20 000 000" />
                 </div>
+                <p v-if="authStore.isSuperAdmin" class="text-[10px] text-slate-400 font-medium">
+                  Super Admin : indicatif <span class="font-bold text-amber-600">000</span> et numéro <span class="font-bold text-amber-600">00000000</span> pour enregistrer sans téléphone.
+                </p>
               </div>
               <div class="space-y-2">
                 <Label class="form-label">Nationalité</Label>
@@ -818,6 +890,16 @@ const isStepValid = computed(() => {
 
           <!-- STEP 2: Pièces d'Identité -->
           <div v-if="currentStep === 2" class="space-y-8 animate-in slide-in-from-right-4 duration-500">
+            <div v-if="authStore.isSuperAdmin" class="p-3.5 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-center justify-between text-xs text-amber-900 font-semibold mb-4">
+              <div class="flex items-center gap-2.5">
+                <span class="text-base">⚡</span>
+                <span>Super Admin : Pièces d'identité optionnelles. Vous pouvez enregistrer le client sans documents.</span>
+              </div>
+              <Button size="sm" variant="outline" @click="saveClient" :disabled="!isBaseInfoValid || submitting" class="h-8 px-3 text-[10px] font-black uppercase tracking-wider bg-white border-amber-300 text-amber-900 hover:bg-amber-100 cursor-pointer shadow-xs">
+                Sauvegarder
+              </Button>
+            </div>
+
             <div class="flex items-center gap-3 mb-5">
               <div class="w-9 h-9 rounded-xl bg-indigo-600/10 text-indigo-600 flex items-center justify-center shrink-0"><CreditCard class="w-4 h-4" /></div>
               <h4 class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-800">Pièces d'Identité</h4>
@@ -836,7 +918,10 @@ const isStepValid = computed(() => {
                 </div>
               </div>
               <div class="space-y-2">
-                <Label class="form-label">{{ clientForm.idCardType === 'passport' ? 'Numéro de Passeport' : (clientForm.idCardType === 'carte_sejour' ? 'Numéro Carte de Séjour' : 'Identifiant National (CIN)') }}</Label>
+                <Label class="form-label">
+                  {{ clientForm.idCardType === 'passport' ? 'Numéro de Passeport' : (clientForm.idCardType === 'carte_sejour' ? 'Numéro Carte de Séjour' : 'Identifiant National (CIN)') }}
+                  <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
+                </Label>
                 <div class="relative">
                   <CreditCard class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600/30" />
                   <Input v-model="clientForm.cin" class="form-field form-field-icon tabular-nums tracking-widest" :placeholder="clientForm.idCardType === 'passport' ? 'Passeport' : '00000000'" />
@@ -847,7 +932,10 @@ const isStepValid = computed(() => {
                 <Input type="date" v-model="clientForm.cinDate" class="form-field" @click.stop />
               </div>
               <div class="space-y-2">
-                <Label class="form-label">Numéro Permis de Conduire</Label>
+                <Label class="form-label">
+                  Numéro Permis de Conduire
+                  <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
+                </Label>
                 <div class="relative">
                   <Shield class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600/30" />
                   <Input v-model="clientForm.drivingLicense" class="form-field form-field-icon tabular-nums tracking-widest" placeholder="00/000000" />
@@ -866,9 +954,22 @@ const isStepValid = computed(() => {
 
           <!-- STEP 3: Documents -->
           <div v-if="currentStep === 3" class="space-y-8 animate-in slide-in-from-right-4 duration-500">
+            <div v-if="authStore.isSuperAdmin" class="p-3.5 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-center justify-between text-xs text-amber-900 font-semibold mb-4">
+              <div class="flex items-center gap-2.5">
+                <span class="text-base">⚡</span>
+                <span>Super Admin : Scans optionnels. Vous pouvez valider directement sans télécharger de documents.</span>
+              </div>
+              <Button size="sm" variant="outline" @click="saveClient" :disabled="!isBaseInfoValid || submitting" class="h-8 px-3 text-[10px] font-black uppercase tracking-wider bg-white border-amber-300 text-amber-900 hover:bg-amber-100 cursor-pointer shadow-xs">
+                Sauvegarder
+              </Button>
+            </div>
+
             <div class="flex items-center gap-3 mb-5">
               <div class="w-9 h-9 rounded-xl bg-indigo-600/10 text-indigo-600 flex items-center justify-center shrink-0"><Upload class="w-4 h-4" /></div>
-              <h4 class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-800">Scans des Documents</h4>
+              <h4 class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-800">
+                Scans des Documents
+                <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold ml-1 text-[9px] lowercase tracking-normal">(obligatoires)</span>
+              </h4>
               <div class="h-px flex-1 bg-gradient-to-r from-slate-200 to-transparent"></div>
             </div>
 
@@ -961,12 +1062,16 @@ const isStepValid = computed(() => {
         <DialogFooter class="px-10 py-5 bg-slate-50/80 border-t border-slate-100 flex gap-4 shrink-0">
           <Button variant="ghost" @click="showForm = false" class="flex-1 h-12 rounded-xl font-black uppercase text-[10px] text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors">Annuler</Button>
           <Button
-            v-if="editingClient"
+            v-if="editingClient || authStore.isSuperAdmin"
+            id="save-client-no-docs-btn"
             variant="outline"
             @click="saveClient"
-            class="flex-1 h-12 rounded-xl font-black uppercase text-[10px] border-indigo-100 text-indigo-600 hover:bg-indigo-50 transition-all flex items-center justify-center gap-2"
+            :disabled="!isBaseInfoValid || submitting"
+            class="flex-1 h-12 rounded-xl font-black uppercase text-[10px] border-indigo-200 text-indigo-600 hover:bg-indigo-50 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+            :title="authStore.isSuperAdmin ? 'Enregistrer directement sans documents requis' : ''"
           >
-            Sauvegarder
+            <Check class="w-3.5 h-3.5" />
+            {{ editingClient ? 'Sauvegarder' : 'Sauvegarder (Sans docs)' }}
           </Button>
           <Button v-if="currentStep > 1" @click="prevStep" variant="outline" class="flex-1 h-12 rounded-xl font-black uppercase text-[10px] border-slate-200 text-slate-500 hover:bg-white hover:text-slate-900 transition-all flex items-center justify-center gap-2">
             <ArrowLeft class="w-4 h-4" /> Précédent
@@ -995,9 +1100,14 @@ const isStepValid = computed(() => {
                 <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Recadrer ou pivoter l'image</p>
               </div>
             </div>
-            <Button @click="rotate" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:rotate-90">
-               <RotateCw class="w-5 h-5 text-indigo-600" />
-            </Button>
+            <div class="flex items-center gap-2">
+              <Button @click="rotate(-90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à gauche (-90°)">
+                <RotateCcw class="w-5 h-5 text-indigo-600" />
+              </Button>
+              <Button @click="rotate(90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à droite (+90°)">
+                <RotateCw class="w-5 h-5 text-indigo-600" />
+              </Button>
+            </div>
           </div>
 
           <div class="flex-1 min-h-0 rounded-3xl overflow-hidden border-2 border-slate-100 bg-slate-50">

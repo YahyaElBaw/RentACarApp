@@ -18,18 +18,25 @@ export class BookingConflictService {
   ) {}
 
   private async normalizeClients(docs: any[]) {
-    for (const doc of docs) {
-      if (!doc.clients || doc.clients.length === 0) {
-        if (doc.client) {
-          try {
-            const clientObj = await this.clientModel
-              .findById(doc.client)
-              .lean()
-              .exec();
-            if (clientObj) doc.clients = [clientObj];
-          } catch (e) {}
+    const missingIds = docs
+      .filter((d) => (!d.clients || d.clients.length === 0) && d.client)
+      .map((d) => d.client);
+
+    if (missingIds.length > 0) {
+      try {
+        const clientObjs = await this.clientModel
+          .find({ _id: { $in: missingIds } })
+          .select('firstName lastName cin phone')
+          .lean()
+          .exec();
+        const map = new Map(clientObjs.map((c: any) => [c._id.toString(), c]));
+        for (const doc of docs) {
+          if ((!doc.clients || doc.clients.length === 0) && doc.client) {
+            const found = map.get(doc.client.toString());
+            if (found) doc.clients = [found];
+          }
         }
-      }
+      } catch (e) {}
     }
   }
 

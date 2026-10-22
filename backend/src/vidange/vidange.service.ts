@@ -34,8 +34,8 @@ export class VidangeService {
     });
     const savedDepense = await createdDepense.save();
 
-    // 3. Auto-update car mileage and calculate next oil change (+10,000km)
-    const nextMileage = savedVidange.mileageAtChange + 10000;
+    // 3. Auto-update car mileage and calculate next oil change
+    const nextMileage = Number(savedVidange.nextChangeMileage) || (savedVidange.mileageAtChange + 10000);
 
     await this.carModel
       .findByIdAndUpdate(car._id, {
@@ -51,9 +51,13 @@ export class VidangeService {
     return savedVidange;
   }
 
-  async findAll(carId?: string): Promise<VidangeDocument[]> {
+  async findAll(carId?: string): Promise<any[]> {
     const query: any = carId ? { car: carId } : {};
-    return this.vidangeModel.find(query).populate('car').exec();
+    const q = this.vidangeModel.find(query);
+    if (!carId) {
+      q.populate('car', 'brand model matricule');
+    }
+    return q.sort({ date: -1 }).lean().exec() as any;
   }
 
   async findOne(id: string): Promise<VidangeDocument> {

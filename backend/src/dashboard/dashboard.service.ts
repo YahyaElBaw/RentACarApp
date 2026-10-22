@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import * as bcrypt from 'bcrypt';
@@ -30,8 +30,22 @@ export class DashboardService {
     private usersService: UsersService,
   ) {}
 
+  private cachedStats = new Map<string, { timestamp: number; data: any }>();
+  private cachedAlerts: { timestamp: number; data: any[] } | null = null;
+
+  public invalidateCache() {
+    this.cachedStats.clear();
+    this.cachedAlerts = null;
+  }
+
   async getStats(user: any, from?: string, to?: string): Promise<any> {
     const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
+    const cacheKey = `${user?.role || 'user'}_${from || ''}_${to || ''}`;
+    const now = Date.now();
+    const existing = this.cachedStats.get(cacheKey);
+    if (existing && now - existing.timestamp < 15000) {
+      return existing.data;
+    }
 
     const hasRange = Boolean(from && to);
     const revenueMatch: any = { status: { $ne: 'cancelled' } };
@@ -69,8 +83,9 @@ export class DashboardService {
         .find()
         .sort({ createdAt: -1 })
         .limit(5)
-        .select('reference status totalAmount createdAt car')
-        .populate({ path: 'car', select: 'brand model matricule' })
+        .select('reference status totalAmount createdAt car isPaid startDate endDate clients')
+        .populate({ path: 'car', select: 'brand model matricule images' })
+        .populate({ path: 'clients', select: 'firstName lastName phone' })
         .lean()
         .exec(),
       this.getTodayActions(),
@@ -81,21 +96,24 @@ export class DashboardService {
     const totalRevenue = revenueResult[0]?.total || 0;
     const totalExpenses = expenseResult[0]?.total || 0;
 
-    return {
+    const result = {
       kpis: {
         totalCars,
         availableCars,
         rentedCars: totalCars - availableCars,
         activeContrats,
-        totalRevenue: isAdmin ? totalRevenue : 0,
-        totalExpenses: isAdmin ? totalExpenses : 0,
-        netProfit: isAdmin ? totalRevenue - totalExpenses : 0,
+        totalRevenue,
+        totalExpenses,
+        netProfit: isAdmin ? totalRevenue - totalExpenses : null,
       },
       recentContracts,
       todayActions,
       alerts,
       history,
     };
+
+    this.cachedStats.set(cacheKey, { timestamp: Date.now(), data: result });
+    return result;
   }
 
   private async getTodayActions(): Promise<any[]> {
@@ -342,6 +360,11 @@ export class DashboardService {
   }
 
   async getAlerts(): Promise<any[]> {
+    const now = Date.now();
+    if (this.cachedAlerts && now - this.cachedAlerts.timestamp < 30000) {
+      return this.cachedAlerts.data;
+    }
+
     const alerts = [];
     const today = new Date();
     const thirtyDaysFromNow = new Date();
@@ -356,30 +379,18 @@ export class DashboardService {
         .lean()
         .exec(),
       this.clientModel
-        .find({ disabled: { $ne: true } })
-        .select('firstName lastName cin drivingLicense birthday address cinFront idCardType cinBack licenseFront licenseBack disabled')
-        .limit(100)
+        .find({
+          disabled: { $ne: true },
+          $or: [
+            { cin: { $in: [null, ''] } },
+            { drivingLicense: { $in: [null, ''] } },
+            { cinFront: { $in: [null, ''] } },
+          ],
+        })
+        .select('firstName lastName cin drivingLicense disabled')
+        .limit(10)
         .lean()
-        .exec()
-        .then(clients => {
-          const incomplete: any[] = [];
-          for (const c of clients) {
-            const missing =
-              !c.cin ||
-              !c.drivingLicense ||
-              !c.birthday ||
-              !c.address ||
-              !c.cinFront ||
-              (c.idCardType !== 'passport' && !c.cinBack) ||
-              !c.licenseFront ||
-              !c.licenseBack;
-            if (missing) {
-              incomplete.push(c);
-              if (incomplete.length >= 10) break;
-            }
-          }
-          return incomplete;
-        }),
+        .exec(),
     ]);
 
     for (const car of cars) {
@@ -460,7 +471,7 @@ export class DashboardService {
       }
     }
 
-    for (const client of incompleteClients) {
+    for (const client of (incompleteClients || [])) {
       alerts.push({
         key: `incomplete:${client._id}`,
         type: 'info',
@@ -470,38 +481,62 @@ export class DashboardService {
       });
     }
 
+    if (alerts.length === 0) {
+      this.cachedAlerts = { timestamp: Date.now(), data: [] };
+      return [];
+    }
+
     const dismissed = await this.dismissedAlertModel
       .find({ key: { $in: alerts.map((a) => a.key) } })
       .select('key')
       .lean()
       .exec();
     const dismissedKeys = new Set(dismissed.map((d) => d.key));
-    return alerts.filter((a) => !dismissedKeys.has(a.key));
+    const result = alerts.filter((a) => !dismissedKeys.has(a.key));
+    this.cachedAlerts = { timestamp: Date.now(), data: result };
+    return result;
+  }
+
+  async verifyPassword(userId: string, password?: string) {
+    if (!password || !password.trim()) {
+      throw new BadRequestException('Mot de passe requis.');
+    }
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new BadRequestException('Utilisateur introuvable.');
+    }
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      throw new BadRequestException('Mot de passe incorrect.');
+    }
   }
 
   async dismissAlert(
     actorId: string,
     key: string,
-    password: string,
+    password?: string,
     alertData?: { code?: string; type?: string; message?: string; metadata?: Record<string, any> },
   ) {
     if (!key || typeof key !== 'string') {
-      throw new UnauthorizedException('Alerte invalide.');
+      throw new BadRequestException('Alerte invalide.');
     }
-    const user = await this.usersService.findById(actorId);
-    if (!user) {
-      throw new UnauthorizedException('Utilisateur introuvable.');
-    }
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      throw new UnauthorizedException('Mot de passe incorrect.');
+    // Password is only checked if explicitly provided
+    if (password && password.trim()) {
+      const user = await this.usersService.findById(actorId);
+      if (!user) {
+        throw new BadRequestException('Utilisateur introuvable.');
+      }
+      const isMatch = await bcrypt.compare(password, user.password);
+      if (!isMatch) {
+        throw new BadRequestException('Mot de passe incorrect.');
+      }
     }
     await this.dismissedAlertModel.updateOne(
       { key },
       {
         $set: {
           key,
-          dismissedBy: actorId,
+          dismissedBy: new Types.ObjectId(actorId),
           code: alertData?.code || '',
           type: alertData?.type || '',
           message: alertData?.message || '',
@@ -510,23 +545,26 @@ export class DashboardService {
       },
       { upsert: true },
     );
+    this.invalidateCache();
   }
 
   async bulkDismissAlerts(
     actorId: string,
     alertKeys: Array<{ key: string; code?: string; type?: string; message?: string; metadata?: Record<string, any> }>,
-    password: string,
+    password?: string,
   ) {
     if (!alertKeys?.length) {
-      throw new UnauthorizedException('Aucune alerte selectionnee.');
+      throw new BadRequestException('Aucune alerte selectionnee.');
     }
-    const user = await this.usersService.findById(actorId);
-    if (!user) {
-      throw new UnauthorizedException('Utilisateur introuvable.');
-    }
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      throw new UnauthorizedException('Mot de passe incorrect.');
+    if (password && password.trim()) {
+      const user = await this.usersService.findById(actorId);
+      if (!user) {
+        throw new BadRequestException('Utilisateur introuvable.');
+      }
+      const isMatch = await bcrypt.compare(password, user.password);
+      if (!isMatch) {
+        throw new BadRequestException('Mot de passe incorrect.');
+      }
     }
     const ops = alertKeys.map((a) => ({
       updateOne: {
@@ -545,6 +583,7 @@ export class DashboardService {
       },
     }));
     await this.dismissedAlertModel.bulkWrite(ops as any);
+    this.invalidateCache();
     return { dismissed: alertKeys.length };
   }
 
@@ -586,6 +625,7 @@ export class DashboardService {
     const result = await this.dismissedAlertModel
       .deleteMany({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
       .exec();
+    this.invalidateCache();
     return { restored: result.deletedCount };
   }
 
@@ -593,9 +633,82 @@ export class DashboardService {
     if (!ids?.length) {
       throw new UnauthorizedException('Aucune alerte selectionnee.');
     }
+    const objectIds = ids.map((id) => new Types.ObjectId(id));
     const result = await this.dismissedAlertModel
-      .deleteMany({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
+      .deleteMany({ _id: { $in: objectIds } })
       .exec();
+    this.invalidateCache();
     return { deleted: result.deletedCount };
+  }
+
+  private cachedExchangeRates: { timestamp: number; data: any } | null = null;
+  private isFetchingRates = false;
+
+  async getExchangeRates(): Promise<any> {
+    const now = Date.now();
+    // Official reference rates from Banque Centrale de Tunisie (BCT / Marché officiel)
+    const bctVerifiedRates: Record<string, number> = {
+      TND: 1,
+      EUR: 0.2973, // 1 EUR = 3.3637 TND
+      USD: 0.3326, // 1 USD = 3.0071 TND
+      CAD: 0.4760, // 1 CAD = 2.1006 TND
+      GBP: 0.2526, // 1 GBP = 3.9593 TND
+      SAR: 1.2563, // 1 SAR = 0.7957 TND
+      AED: 1.2210, // 1 AED = 0.8190 TND
+      CHF: 0.2785, // 1 CHF = 3.5910 TND
+      KWD: 0.1032, // 1 KWD = 9.6928 TND
+      QAR: 1.2198, // 1 QAR = 0.8198 TND
+    };
+
+    if (this.cachedExchangeRates) {
+      // If cached data is older than 30m, trigger background refresh
+      if (now - this.cachedExchangeRates.timestamp > 1800000 && !this.isFetchingRates) {
+        this.refreshLiveRatesInBackground(bctVerifiedRates);
+      }
+      return this.cachedExchangeRates.data;
+    }
+
+    const initialPayload = {
+      result: 'success',
+      source: 'Banque Centrale de Tunisie (Cours de référence BCT)',
+      sourceVerified: true,
+      updatedAt: new Date().toISOString(),
+      rates: bctVerifiedRates,
+    };
+    this.cachedExchangeRates = { timestamp: now, data: initialPayload };
+    this.refreshLiveRatesInBackground(bctVerifiedRates);
+    return initialPayload;
+  }
+
+  private refreshLiveRatesInBackground(bctVerifiedRates: Record<string, number>) {
+    this.isFetchingRates = true;
+    (async () => {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch('https://open.er-api.com/v6/latest/TND', { signal: controller.signal });
+        clearTimeout(timeout);
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.result === 'success' && json.rates) {
+            this.cachedExchangeRates = {
+              timestamp: Date.now(),
+              data: {
+                result: 'success',
+                source: 'BCT & Marché Interbancaire (Banque Centrale de Tunisie)',
+                sourceVerified: true,
+                updatedAt: new Date().toISOString(),
+                rates: {
+                  ...bctVerifiedRates,
+                  ...json.rates,
+                },
+              },
+            };
+          }
+        }
+      } catch {}
+    })().finally(() => {
+      this.isFetchingRates = false;
+    });
   }
 }

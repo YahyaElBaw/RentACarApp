@@ -7,7 +7,7 @@ import {
   BookOpen, Hash, Calendar, Car as CarIcon, User as UserIcon, 
   Check, X, Edit, Eye, Shield, Lock, Layers, Save, AlertCircle, RefreshCw,
   Clock, MapPin, Gauge, CreditCard, ChevronRight, Plus, Search, Loader2, Link, Unlink,
-  ArrowDownAZ, ArrowUpAZ, CheckSquare, Square, CheckCircle2, Printer
+  ArrowDownAZ, ArrowUpAZ, CheckSquare, Square, CheckCircle2, Printer, Sparkles
 } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog';
 import { useAuthStore } from '@/stores/auth';
+import { useDataCacheStore } from '@/stores/dataCache';
 
 const props = withDefaults(
   defineProps<{
@@ -67,6 +68,7 @@ const availableCars = ref<any[]>([]);
 const availableClients = ref<any[]>([]);
 
 const contratEditForm = reactive({
+  reference: '',
   car: '',
   clients: [] as string[],
   startDate: '',
@@ -197,9 +199,28 @@ const saveLotChanges = async () => {
   }
 };
 
+const autoDetectLotCurrentNumber = () => {
+  const contrats = Array.isArray(lotData.value?.contrats) ? lotData.value.contrats : [];
+  let maxRef = 0;
+  for (const c of contrats) {
+    if (!c || c.isDeleted) continue;
+    const ref = String(c.reference || '').trim();
+    if (/^\d+$/.test(ref)) {
+      const num = parseInt(ref, 10);
+      if (!isNaN(num) && num > maxRef) {
+        maxRef = num;
+      }
+    }
+  }
+  const start = Number(lotForm.startNumber) || Number(lotData.value?.startNumber) || 1;
+  const next = maxRef > 0 ? maxRef + 1 : start;
+  lotForm.currentNumber = Math.max(start, next);
+};
+
 // Contract editing functions (Oriented from Carnet to Contrat)
 const openEditContrat = async (contrat: any) => {
   editingContrat.value = contrat;
+  contratEditForm.reference = contrat.reference || '';
   contratEditForm.car = typeof contrat.car === 'object' ? contrat.car?._id : (contrat.car || '');
   contratEditForm.clients = Array.isArray(contrat.clients) 
     ? contrat.clients.map((c: any) => typeof c === 'object' ? c._id : c)
@@ -229,18 +250,22 @@ const openEditContrat = async (contrat: any) => {
   contratEditForm.carburantLevel = contrat.carburantLevel ?? 100;
   contratEditForm.notes = contrat.notes || '';
 
-  // Load cars and clients for select dropdowns if not already cached
-  if (availableCars.value.length === 0) {
-    try {
-      const [cars, clients] = await Promise.all([carApi.getAll(), clientApi.getAll()]);
-      availableCars.value = cars;
-      availableClients.value = clients;
-    } catch (e) {
-      console.warn('Failed to load auxiliary cars/clients');
-    }
-  }
-
+  // Open modal immediately without waiting for network
   showEditContratModal.value = true;
+
+  // Load cars and clients using fast cache
+  if (availableCars.value.length === 0 || availableClients.value.length === 0) {
+    const cacheStore = useDataCacheStore();
+    Promise.all([
+      availableCars.value.length > 0 ? availableCars.value : cacheStore.getCars(),
+      availableClients.value.length > 0 ? availableClients.value : cacheStore.getClients(),
+    ]).then(([cars, clients]) => {
+      availableCars.value = cars || [];
+      availableClients.value = clients || [];
+    }).catch(e => {
+      console.warn('Failed to load auxiliary cars/clients', e);
+    });
+  }
 };
 
 const promptConfirmContratEdit = () => {
@@ -258,11 +283,16 @@ const submitContratEdit = async () => {
   try {
     const payload = {
       ...contratEditForm,
+      reference: contratEditForm.reference ? String(contratEditForm.reference).trim() : undefined,
       startDate: new Date(`${contratEditForm.startDate}T${contratEditForm.startTime}:00`).toISOString(),
       endDate: new Date(`${contratEditForm.endDate}T${contratEditForm.endTime}:00`).toISOString(),
       password: editPassword.value,
     };
     await contratApi.update(editingContrat.value._id, payload);
+    const cacheStore = useDataCacheStore();
+    cacheStore.invalidateContrats();
+    cacheStore.invalidateDashboard();
+    window.dispatchEvent(new CustomEvent('contract:change', { detail: { id: editingContrat.value._id } }));
     showEditContratModal.value = false;
     alert('Contrat mis à jour avec succès depuis le carnet.');
     await loadLotDetails();
@@ -477,7 +507,7 @@ const handleDetachContrat = async (contrat: any) => {
 
 <template>
   <Dialog v-model:open="isOpen">
-    <DialogContent class="max-w-3xl bg-white border-none shadow-[0_50px_100px_rgba(0,0,0,0.25)] rounded-[2.5rem] p-0 overflow-hidden text-slate-900 max-h-[92vh] flex flex-col">
+    <DialogContent hideClose class="max-w-3xl bg-white border-none shadow-[0_50px_100px_rgba(0,0,0,0.25)] rounded-[2.5rem] p-0 overflow-hidden text-slate-900 max-h-[92vh] flex flex-col">
       <!-- Header -->
       <DialogHeader class="p-8 pb-6 bg-gradient-to-br from-indigo-600 via-indigo-700 to-indigo-900 text-white relative shrink-0">
         <div class="flex items-center justify-between relative z-10">
@@ -506,7 +536,7 @@ const handleDetachContrat = async (contrat: any) => {
               @click="goToFullView"
               variant="outline"
               size="sm"
-              class="h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 border-white/20 text-white font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 backdrop-blur shadow-xs"
+              class="h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 border-white/20 text-white font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 backdrop-blur shadow-xs cursor-pointer"
             >
               <Eye class="w-3.5 h-3.5" /> Fiche Complète
             </Button>
@@ -514,10 +544,18 @@ const handleDetachContrat = async (contrat: any) => {
               @click="printResume"
               variant="outline"
               size="sm"
-              class="h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 border-white/20 text-white font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 backdrop-blur shadow-xs"
+              class="h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 border-white/20 text-white font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 backdrop-blur shadow-xs cursor-pointer"
             >
               <Printer class="w-3.5 h-3.5" /> Imprimer
             </Button>
+            <button
+              type="button"
+              @click="isOpen = false"
+              class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white flex items-center justify-center transition-all duration-300 hover:rotate-90 active:scale-90 ml-1 cursor-pointer"
+              title="Fermer"
+            >
+              <X class="w-4 h-4" />
+            </button>
           </div>
         </div>
 
@@ -591,9 +629,20 @@ const handleDetachContrat = async (contrat: any) => {
                 <Input type="number" v-model.number="lotForm.endNumber" class="h-12 rounded-xl font-mono font-bold border-slate-200" />
               </div>
               <div class="space-y-1.5">
-                <label class="text-[10px] font-black text-indigo-600 uppercase tracking-wider ml-1 flex items-center gap-1">
-                  <Shield class="w-3 h-3" /> Numéro Actuel
-                </label>
+                <div class="flex items-center justify-between">
+                  <label class="text-[10px] font-black text-indigo-600 uppercase tracking-wider ml-1 flex items-center gap-1">
+                    <Shield class="w-3 h-3" /> Numéro Actuel
+                  </label>
+                  <button
+                    v-if="authStore.isSuperAdmin"
+                    type="button"
+                    @click="autoDetectLotCurrentNumber"
+                    class="text-[9px] font-black uppercase text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+                    title="Auto-détecter le numéro actuel depuis les contrats"
+                  >
+                    <Sparkles class="w-3 h-3 text-indigo-600" /> Auto-détecter
+                  </button>
+                </div>
                 <Input 
                   type="number" 
                   v-model.number="lotForm.currentNumber" 
@@ -756,17 +805,49 @@ const handleDetachContrat = async (contrat: any) => {
 
   <!-- Contract Quick Edit Modal (Fully executed from within Carnet) -->
   <Dialog v-model:open="showEditContratModal">
-    <DialogContent class="max-w-2xl bg-white border-none shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-slate-900 max-h-[90vh] flex flex-col">
-      <DialogHeader class="p-6 bg-slate-900 text-white shrink-0">
-        <DialogTitle class="text-xl font-black uppercase tracking-tight text-white flex items-center gap-2">
-          <Edit class="w-5 h-5 text-indigo-400" /> Modifier le Contrat N° {{ editingContrat?.reference }}
-        </DialogTitle>
-        <DialogDescription class="text-slate-400 text-[10px] font-bold uppercase tracking-widest mt-0.5">
-          Édition depuis le Carnet « {{ lotData?.name }} »
-        </DialogDescription>
+    <DialogContent hideClose class="max-w-2xl bg-white border-none shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-slate-900 max-h-[90vh] flex flex-col">
+      <DialogHeader class="p-6 bg-slate-900 text-white shrink-0 relative flex flex-row items-center justify-between border-b border-white/10">
+        <div>
+          <DialogTitle class="text-xl font-black uppercase tracking-tight text-white flex items-center gap-2">
+            <Edit class="w-5 h-5 text-indigo-400" /> Modifier le Contrat N° {{ editingContrat?.reference }}
+          </DialogTitle>
+          <DialogDescription class="text-slate-400 text-[10px] font-bold uppercase tracking-widest mt-0.5">
+            Édition depuis le Carnet « {{ lotData?.name }} »
+          </DialogDescription>
+        </div>
+        <button
+          type="button"
+          @click="showEditContratModal = false"
+          class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white flex items-center justify-center transition-all duration-300 hover:rotate-90 active:scale-90 cursor-pointer"
+          title="Fermer"
+        >
+          <X class="w-4 h-4" />
+        </button>
       </DialogHeader>
 
       <div class="p-6 overflow-y-auto space-y-4 flex-1">
+        <!-- Numéro de Contrat (Référence) -->
+        <div class="space-y-1.5 bg-slate-50 p-3 rounded-2xl border border-slate-100">
+          <div class="flex items-center justify-between">
+            <label class="text-[9px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1">
+              <Hash class="w-3 h-3 text-indigo-500" /> Numéro de Contrat
+            </label>
+            <Badge v-if="authStore.isSuperAdmin" class="bg-indigo-600/10 text-indigo-700 border-indigo-200 text-[8px] font-black uppercase tracking-wider">
+              Modifiable (Super Admin)
+            </Badge>
+            <Badge v-else class="bg-slate-200 text-slate-600 border-slate-300 text-[8px] font-black uppercase tracking-wider">
+              Verrouillé
+            </Badge>
+          </div>
+          <Input 
+            type="text" 
+            v-model="contratEditForm.reference" 
+            :disabled="!authStore.isSuperAdmin"
+            :class="['h-10 text-xs font-mono font-black uppercase tracking-wider rounded-xl', !authStore.isSuperAdmin ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white']" 
+            placeholder="ex: 000123"
+          />
+        </div>
+
         <!-- Véhicule -->
         <div class="space-y-1.5">
           <label class="text-[9px] font-black uppercase text-slate-500 tracking-wider">Véhicule Assigné</label>
@@ -887,8 +968,8 @@ const handleDetachContrat = async (contrat: any) => {
 
   <!-- Modal: Super Admin Attach Existing Contract (Single & Batch) -->
   <Dialog v-model:open="showAttachModal">
-    <DialogContent class="max-w-2xl bg-white border-none shadow-[0_50px_100px_rgba(0,0,0,0.25)] rounded-[2.5rem] p-0 overflow-hidden text-slate-900 max-h-[88vh] flex flex-col">
-      <DialogHeader class="p-6 bg-slate-900 text-white shrink-0">
+    <DialogContent hideClose class="max-w-2xl bg-white border-none shadow-[0_50px_100px_rgba(0,0,0,0.25)] rounded-[2.5rem] p-0 overflow-hidden text-slate-900 max-h-[88vh] flex flex-col">
+      <DialogHeader class="p-6 bg-slate-900 text-white shrink-0 border-b border-white/10">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-400">
@@ -903,6 +984,14 @@ const handleDetachContrat = async (contrat: any) => {
               </DialogDescription>
             </div>
           </div>
+          <button
+            type="button"
+            @click="showAttachModal = false"
+            class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white flex items-center justify-center transition-all duration-300 hover:rotate-90 active:scale-90 cursor-pointer"
+            title="Fermer"
+          >
+            <X class="w-4 h-4" />
+          </button>
         </div>
       </DialogHeader>
 

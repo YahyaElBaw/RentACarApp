@@ -22,13 +22,10 @@ async function bootstrap() {
   const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
   fetch(`${backendUrl}/ping`, { method: 'GET' }).catch(() => {/* ignore */});
 
-  // Validate stored token before mounting — prevents stale-session blank dashboard
+  // Validate stored token in background — never block UI mount
   const authStore = useAuthStore();
   if (authStore.token) {
-    await Promise.race([
-      authStore.fetchProfile(),
-      new Promise<void>((resolve) => setTimeout(resolve, 4000)),
-    ]);
+    authStore.fetchProfile().catch(() => {/* handled by store */});
   }
 
   // Electron close-flow: main asks to log out, then closes the app

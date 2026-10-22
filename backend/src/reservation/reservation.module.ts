@@ -5,7 +5,6 @@ import { ReservationService } from './reservation.service';
 import { Reservation, ReservationSchema } from './schemas/reservation.schema';
 import { Contrat, ContratSchema } from '../contrat/schemas/contrat.schema';
 import { CarModule } from '../car/car.module';
-import { JourneeModule } from '../journee/journee.module';
 import { ClientModule } from '../client/client.module';
 import { UsersModule } from '../users/users.module';
 
@@ -16,7 +15,6 @@ import { UsersModule } from '../users/users.module';
       { name: Contrat.name, schema: ContratSchema },
     ]),
     CarModule,
-    JourneeModule,
     ClientModule,
     UsersModule,
   ],

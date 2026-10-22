@@ -20,6 +20,11 @@ import { Roles } from '../auth/decorators/roles.decorator';
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
+  @Get('exchange-rates')
+  getExchangeRates() {
+    return this.dashboardService.getExchangeRates();
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get()
   getStats(
@@ -39,13 +44,10 @@ export class DashboardController {
   @UseGuards(JwtAuthGuard)
   @Post('alerts/dismiss')
   dismissAlert(@Req() req: any, @Body() body: any) {
-    if (!body?.password) {
-      throw new UnauthorizedException('Mot de passe requis.');
-    }
     return this.dashboardService.dismissAlert(
       req.user.id,
       String(body.key || ''),
-      String(body.password),
+      body?.password,
       {
         code: body.code,
         type: body.type,
@@ -58,16 +60,13 @@ export class DashboardController {
   @UseGuards(JwtAuthGuard)
   @Post('alerts/bulk-dismiss')
   bulkDismissAlerts(@Req() req: any, @Body() body: any) {
-    if (!body?.password) {
-      throw new UnauthorizedException('Mot de passe requis.');
-    }
     if (!Array.isArray(body.alerts) || !body.alerts.length) {
       throw new UnauthorizedException('Aucune alerte selectionnee.');
     }
     return this.dashboardService.bulkDismissAlerts(
       req.user.id,
       body.alerts,
-      String(body.password),
+      body?.password,
     );
   }
 
@@ -94,7 +93,14 @@ export class DashboardController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('super_admin')
   @Delete('alerts/permanent/:id')
-  permanentDeleteAlert(@Param('id') id: string) {
+  async permanentDeleteAlert(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body('password') password?: string,
+    @Query('password') qPassword?: string,
+  ) {
+    const pwd = password || qPassword;
+    await this.dashboardService.verifyPassword(req.user.id, pwd);
     return this.dashboardService.permanentDeleteAlert(id);
   }
 
@@ -108,7 +114,11 @@ export class DashboardController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('super_admin')
   @Post('alerts/bulk-permanent-delete')
-  bulkPermanentDeleteAlerts(@Body() body: { ids: string[] }) {
+  async bulkPermanentDeleteAlerts(
+    @Req() req: any,
+    @Body() body: { ids: string[]; password?: string },
+  ) {
+    await this.dashboardService.verifyPassword(req.user.id, body.password);
     return this.dashboardService.bulkPermanentDeleteAlerts(body.ids);
   }
 }

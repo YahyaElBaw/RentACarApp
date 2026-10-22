@@ -39,10 +39,10 @@ export class Client {
   @Prop({ default: '' })
   nationality: string;
 
-  @Prop({ default: '+216' })
+  @Prop({ default: '' })
   phoneCountryCode: string;
 
-  @Prop({ required: true })
+  @Prop({ default: '' })
   phone: string;
 
   @Prop()

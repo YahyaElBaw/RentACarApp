@@ -1,7 +1,8 @@
 <template>
   <Dialog :open="open" @update:open="(val: boolean) => emit('update:open', val)">
     <DialogContent 
-      class="sm:max-w-md bg-white/95 backdrop-blur-2xl border border-white/80 shadow-[0_25px_70px_-15px_rgba(15,23,42,0.25)] rounded-[2.25rem] p-8 no-scrollbar z-[300]" 
+      class="sm:max-w-md bg-white/95 backdrop-blur-2xl border border-white/80 shadow-[0_25px_70px_-15px_rgba(15,23,42,0.25)] rounded-[2.25rem] p-8 no-scrollbar !z-[9999]" 
+      overlay-class="!z-[9998]"
       hideClose
     >
       <DialogHeader class="space-y-4 text-left">

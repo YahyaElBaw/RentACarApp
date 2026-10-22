@@ -120,26 +120,13 @@
                      <div class="flex-1">
                         <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest block">Téléphone</span>
                         <div v-if="editingField === 'phone'" class="flex items-center gap-2 mt-1">
-                           <select v-model="tempPhoneCountryCode" class="h-8 w-20 rounded-xl border border-slate-200 px-1 text-[10px] font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 bg-white">
-                             <option value="+216">+216</option>
-                             <option value="+33">+33</option>
-                             <option value="+39">+39</option>
-                             <option value="+49">+49</option>
-                             <option value="+34">+34</option>
-                             <option value="+1">+1</option>
-                             <option value="+44">+44</option>
-                             <option value="+212">+212</option>
-                             <option value="+213">+213</option>
-                             <option value="+966">+966</option>
-                             <option value="+971">+971</option>
-                             <option value="+218">+218</option>
-                           </select>
+                           <CountryCodeSelect v-model="tempPhoneCountryCode" placeholder="Code" customClass="!w-24" />
                            <Input v-model="tempValue" class="h-8 text-xs font-black tabular-nums flex-1" @keyup.enter="triggerSave('phone')" />
                            <button @click="triggerSave('phone')" class="text-emerald-500"><Check class="w-4 h-4" /></button>
                            <button @click="cancelEditing" class="text-rose-500"><X class="w-4 h-4" /></button>
                         </div>
                         <div v-else class="flex items-center justify-between">
-                           <span class="font-black text-slate-900 tabular-nums"> {{ draftClient.phoneCountryCode || '+216' }} {{ draftClient.phone }}</span>
+                           <span class="font-black text-slate-900 tabular-nums"> {{ (draftClient.phone && draftClient.phone !== '00000000') ? ((draftClient.phoneCountryCode ? draftClient.phoneCountryCode + ' ' : '') + draftClient.phone) : '—' }}</span>
                            <button v-if="authStore.isAdmin" @click="startEditing('phone')" class="opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-100 rounded transition-all">
                               <Pencil class="w-3.5 h-3.5 text-slate-400" />
                            </button>
@@ -361,7 +348,10 @@
                 { id: 'licenseBack', label: 'Permis (Verso)' }
               ]" :key="doc.id" class="space-y-3 group relative">
                 <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center block">{{ doc.label }}</span>
-                <div class="aspect-[3/2] rounded-3xl overflow-hidden border-2 border-slate-100 bg-slate-50 flex items-center justify-center relative shadow-sm hover:border-indigo-400 transition-all duration-500 cursor-zoom-in" @click="selectedImage = getImageUrl(draftClient[doc.id])">
+                <div 
+                  class="aspect-[3/2] rounded-3xl overflow-hidden border-2 border-slate-100 bg-slate-50 flex items-center justify-center relative shadow-sm hover:border-indigo-400 transition-all duration-500 cursor-zoom-in" 
+                  @click="openDocPreview(draftClient[doc.id], doc.label)"
+                >
                   <img v-if="draftClient[doc.id]" :src="getImageUrl(draftClient[doc.id])" class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" />
                   <div v-else class="flex flex-col items-center gap-2 text-slate-300">
                     <FileWarning class="w-6 h-6 stroke-1" />
@@ -370,26 +360,35 @@
                   <div v-if="draftClient[doc.id]" class="absolute inset-0 bg-indigo-600/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
                 </div>
                 <!-- Action Buttons overlay -->
-                <div v-if="authStore.isAdmin" class="absolute top-8 right-2 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-all z-10">
+                <div class="absolute top-8 right-2 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-all z-10">
                   <button 
+                    v-if="draftClient[doc.id]"
+                    @click.stop="downloadImage(draftClient[doc.id], `${client.firstName}_${client.lastName}_${doc.label}`)"
+                    class="p-2 bg-white/90 shadow-lg rounded-xl hover:bg-white hover:scale-110 hover:text-emerald-600 transition-all"
+                    title="Télécharger l'image"
+                  >
+                    <Download class="w-3.5 h-3.5 text-emerald-600" />
+                  </button>
+                  <button 
+                    v-if="authStore.isAdmin"
                     @click.stop="triggerFileReplacement(doc.id)"
-                    class="p-2 bg-white/90 shadow-lg rounded-xl hover:bg-white hover:scale-110"
+                    class="p-2 bg-white/90 shadow-lg rounded-xl hover:bg-white hover:scale-110 transition-all"
                     title="Remplacer"
                   >
                     <Upload class="w-3.5 h-3.5 text-indigo-600" />
                   </button>
                   <button 
-                    v-if="draftClient[doc.id]"
+                    v-if="authStore.isAdmin && draftClient[doc.id]"
                     @click.stop="openCropper(doc.id)"
-                    class="p-2 bg-white/90 shadow-lg rounded-xl hover:bg-white hover:scale-110"
+                    class="p-2 bg-white/90 shadow-lg rounded-xl hover:bg-white hover:scale-110 transition-all"
                     title="Recadrer"
                   >
                     <Pencil class="w-3.5 h-3.5 text-indigo-600" />
                   </button>
                   <button 
-                    v-if="draftClient[doc.id]"
+                    v-if="authStore.isAdmin && draftClient[doc.id]"
                     @click.stop="triggerFileDeletion(doc.id)"
-                    class="p-2 bg-white/90 shadow-lg rounded-xl hover:bg-white hover:scale-110 hover:text-rose-600"
+                    class="p-2 bg-white/90 shadow-lg rounded-xl hover:bg-white hover:scale-110 hover:text-rose-600 transition-all"
                     title="Supprimer"
                   >
                     <Trash2 class="w-3.5 h-3.5 text-rose-500" />
@@ -478,14 +477,26 @@
 
     <!-- Lightbox Modal Redux -->
     <Dialog :open="!!selectedImage" @update:open="selectedImage = null">
-      <DialogContent class="max-w-6xl p-0 border-none bg-transparent shadow-none max-h-[95vh] overflow-hidden">
+      <DialogContent hideClose class="max-w-6xl p-0 border-none bg-transparent shadow-none max-h-[95vh] overflow-hidden">
         <div class="relative w-full aspect-video flex items-center justify-center p-8">
-          <button 
-            @click="selectedImage = null" 
-            class="absolute top-12 right-12 z-50 p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
-          >
-            <X class="w-8 h-8" />
-          </button>
+          <div class="absolute top-8 right-8 z-50 flex items-center gap-3">
+            <button 
+              type="button"
+              @click="downloadImage(selectedImage, selectedImageTitle)" 
+              class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
+              title="Télécharger l'image"
+            >
+              <Download class="w-6 h-6 sm:w-7 sm:h-7" />
+            </button>
+            <button 
+              type="button"
+              @click="selectedImage = null" 
+              class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
+              title="Fermer"
+            >
+              <X class="w-6 h-6 sm:w-7 sm:h-7" />
+            </button>
+          </div>
           
           <img 
             :src="selectedImage || ''" 
@@ -652,20 +663,7 @@
             <div class="space-y-1.5 sm:space-y-2">
               <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Téléphone</label>
               <div class="flex gap-2">
-                <select v-model="editForm.phoneCountryCode" class="h-10 sm:h-12 w-24 shrink-0 rounded-xl border border-slate-200 px-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 bg-slate-50/50">
-                  <option value="+216">🇹🇳 +216</option>
-                  <option value="+33">🇫🇷 +33</option>
-                  <option value="+39">🇮🇹 +39</option>
-                  <option value="+49">🇩🇪 +49</option>
-                  <option value="+34">🇪🇸 +34</option>
-                  <option value="+1">🇺🇸 +1</option>
-                  <option value="+44">🇬🇧 +44</option>
-                  <option value="+212">🇲🇦 +212</option>
-                  <option value="+213">🇩🇿 +213</option>
-                  <option value="+966">🇸🇦 +966</option>
-                  <option value="+971">🇦🇪 +971</option>
-                  <option value="+218">🇱🇾 +218</option>
-                </select>
+                <CountryCodeSelect v-model="editForm.phoneCountryCode" placeholder="Indicatif" />
                 <Input v-model="editForm.phone" class="h-10 sm:h-12 rounded-xl text-sm flex-1" />
               </div>
             </div>
@@ -747,9 +745,14 @@
                 <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Recadrer ou pivoter l'image</p>
               </div>
             </div>
-            <Button @click="rotate" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:rotate-90">
-               <RotateCw class="w-5 h-5 text-indigo-600" />
-            </Button>
+            <div class="flex items-center gap-2">
+              <Button @click="rotate(-90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à gauche (-90°)">
+                <RotateCcw class="w-5 h-5 text-indigo-600" />
+              </Button>
+              <Button @click="rotate(90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à droite (+90°)">
+                <RotateCw class="w-5 h-5 text-indigo-600" />
+              </Button>
+            </div>
           </div>
 
           <div class="flex-1 min-h-0 rounded-3xl overflow-hidden border-2 border-slate-100 bg-slate-50">
@@ -803,7 +806,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, reactive } from 'vue'
+import { ref, onMounted, computed, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clientApi, reservationApi, contratApi, uploadApi, getImageUrl } from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -813,7 +816,7 @@ import { useToast } from 'primevue/usetoast'
 import { 
 ChevronLeft, Phone, Mail, MapPin, Globe,
 CreditCard, ShieldCheck, Calendar, 
-FileWarning, ExternalLink, Download, Pencil, RotateCw, Upload, Trash2,
+FileWarning, ExternalLink, Download, Pencil, RotateCw, RotateCcw, Upload, Trash2,
 Car as CarIcon, History as HistoryIcon, X, AlertCircle, Check, Loader2, Eye, EyeOff, Lock, User
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
@@ -830,6 +833,7 @@ import {
   Dialog, DialogContent, DialogTitle
 } from '@/components/ui/dialog'
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog'
+import CountryCodeSelect from '@/components/CountryCodeSelect.vue'
 import { Cropper } from 'vue-advanced-cropper'
 import 'vue-advanced-cropper/dist/style.css'
 
@@ -844,6 +848,49 @@ const contracts = ref<any[]>([])
 const loading = ref(true)
 const saving = ref(false)
 const selectedImage = ref<string | null>(null)
+const selectedImageTitle = ref<string>('document')
+
+const openDocPreview = (docUrl: string, label?: string) => {
+  if (!docUrl) return
+  selectedImage.value = getImageUrl(docUrl)
+  selectedImageTitle.value = `${client.value?.firstName || 'client'}_${client.value?.lastName || ''}_${label || 'document'}`
+}
+
+const downloadImage = async (url: string | null, defaultName = 'document') => {
+  if (!url) return
+  try {
+    const fullUrl = getImageUrl(url)
+    const response = await fetch(fullUrl)
+    const blob = await response.blob()
+    const blobUrl = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = blobUrl
+    let ext = 'jpg'
+    if (blob.type === 'image/png') ext = 'png'
+    else if (blob.type === 'image/jpeg') ext = 'jpg'
+    else if (blob.type === 'image/webp') ext = 'webp'
+    else if (blob.type === 'application/pdf') ext = 'pdf'
+    else {
+      const match = url.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)
+      if (match) ext = match[1]
+    }
+    const cleanName = (defaultName || 'document').trim().replace(/[^a-zA-Z0-9_ -]/g, '_')
+    link.download = `${cleanName}.${ext}`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(blobUrl)
+    toast.add({ severity: 'success', summary: 'Téléchargement', detail: 'Image téléchargée avec succès.', life: 2500 })
+  } catch (err) {
+    console.error('Download error:', err)
+    const fallbackLink = document.createElement('a')
+    fallbackLink.href = getImageUrl(url)
+    fallbackLink.target = '_blank'
+    fallbackLink.download = `${defaultName}.jpg`
+    fallbackLink.click()
+  }
+}
+
 const showFinishInfoDialog = ref(false)
 const isEditing = ref(false)
 
@@ -870,7 +917,7 @@ const editForm = reactive({
   drivingLicense: '',
   email: '',
   phone: '',
-  phoneCountryCode: '+216',
+  phoneCountryCode: '',
   address: '',
   description: '',
   birthday: '',
@@ -886,7 +933,7 @@ const editForm = reactive({
 // Inline Editing State
 const editingField = ref<string | null>(null)
 const tempValue = ref<any>(null)
-const tempPhoneCountryCode = ref('+216')
+const tempPhoneCountryCode = ref('')
 const showPasswordDialog = ref(false)
 const adminPassword = ref('')
 const showPassword = ref(false)
@@ -945,7 +992,7 @@ const fetchClientData = async () => {
     editForm.drivingLicense = clientData.drivingLicense || ''
     editForm.email = clientData.email || ''
     editForm.phone = clientData.phone || ''
-    editForm.phoneCountryCode = clientData.phoneCountryCode || '+216'
+    editForm.phoneCountryCode = clientData.phoneCountryCode || ''
     editForm.address = clientData.address || ''
     editForm.description = clientData.description || ''
     editForm.birthday = clientData.birthday ? new Date(clientData.birthday).toISOString().split('T')[0] : ''
@@ -1126,6 +1173,14 @@ const confirmFormSave = async () => {
 
   try {
     const payload: any = { ...editForm }
+    if (authStore.isSuperAdmin && (
+      (payload.phoneCountryCode === '000' || payload.phoneCountryCode === '+000') ||
+      payload.phone === '00000000' ||
+      (!payload.phone && !payload.phoneCountryCode)
+    )) {
+      payload.phone = ''
+      payload.phoneCountryCode = ''
+    }
     if (!payload.cinDate) delete payload.cinDate
     if (!payload.licenseDate) delete payload.licenseDate
     if (!payload.birthday) delete payload.birthday
@@ -1163,7 +1218,7 @@ const startEditing = (field: string) => {
   editingField.value = field
   tempValue.value = draftClient[field]
   if (field === 'phone') {
-    tempPhoneCountryCode.value = draftClient.phoneCountryCode || '+216'
+    tempPhoneCountryCode.value = draftClient.phoneCountryCode || ''
   }
   if ((field === 'birthday' || field === 'cinDate' || field === 'licenseDate') && tempValue.value) {
     tempValue.value = new Date(tempValue.value).toISOString().split('T')[0]
@@ -1206,6 +1261,14 @@ const buildProfilePayload = () => {
   ;['birthday', 'cinDate', 'licenseDate'].forEach((f) => {
     if (payload[f]) payload[f] = new Date(payload[f])
   })
+  if (authStore.isSuperAdmin && (
+    (payload.phoneCountryCode === '000' || payload.phoneCountryCode === '+000') ||
+    payload.phone === '00000000' ||
+    (!payload.phone && !payload.phoneCountryCode)
+  )) {
+    payload.phone = ''
+    payload.phoneCountryCode = ''
+  }
   return payload
 }
 
@@ -1263,9 +1326,9 @@ const openCropper = (field: string) => {
   rotation.value = 0
 }
 
-const rotate = () => {
+const rotate = (angle = 90) => {
   if (cropperRef.value) {
-    cropperRef.value.rotate(90);
+    cropperRef.value.rotate(angle);
   }
 }
 
@@ -1345,6 +1408,9 @@ const downloadPdf = async () => {
 };
 
 onMounted(fetchClientData)
+watch(() => route.params.id as string, (newId: string) => {
+  if (newId) fetchClientData()
+})
 
 const getStatusInfo = (status: string) => {
   switch (status) {

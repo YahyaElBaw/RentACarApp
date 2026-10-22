@@ -21,7 +21,6 @@ import { BookingConflictService } from '../shared/booking-conflict.service';
 import { SettingService } from '../setting/setting.service';
 import { LogService } from '../log/log.service';
 import { EventsGateway } from '../events/events.gateway';
-import { GpsService } from '../gps/gps.service';
 import { LotContratService } from '../lot-contrat/lot-contrat.service';
 
 @Injectable()
@@ -38,7 +37,6 @@ export class ContratService implements OnModuleInit {
     private settingService: SettingService,
     private logService: LogService,
     private eventsGateway: EventsGateway,
-    private gpsService: GpsService,
     private lotContratService: LotContratService,
   ) {}
 
@@ -141,7 +139,7 @@ export class ContratService implements OnModuleInit {
     createContratDto: any,
     actor?: any,
   ): Promise<ContratDocument> {
-    const car = await this.carModel.findById(createContratDto.car).exec();
+    const car = await this.carModel.findById(createContratDto.car).populate('agence').exec();
     if (!car) throw new NotFoundException('Car not found');
 
     if (createContratDto.clients && createContratDto.clients.length > 2) {
@@ -185,9 +183,15 @@ export class ContratService implements OnModuleInit {
     createContratDto.totalAmount =
       Math.round((baseAmount + tvaAmount) * 100) / 100;
 
-    // Tax is now an internal expense (Depense), client doesn't pay it
-    if (settings.contractTaxEnabled) {
+    // Check if car's agency applies contract frais / timbre expense (relative to agency)
+    const carAgence: any = (car as any)?.agence;
+    const isAgencyTimbreActive = !carAgence || carAgence.applyTimbreExpense !== false;
+
+    // Tax is an internal fee/expense (Depense), client doesn't pay it; relative to agency
+    if (settings.contractTaxEnabled && isAgencyTimbreActive) {
       taxAmount = currentTaxValue || 0;
+    } else {
+      taxAmount = 0;
     }
 
     createContratDto.contractTaxValue = taxAmount;
@@ -269,6 +273,10 @@ export class ContratService implements OnModuleInit {
 
     if (targetLot) {
       createdContrat.lot = targetLot._id;
+      const lotAgence = (targetLot as any)?.agence;
+      if (lotAgence && typeof lotAgence === 'object' && lotAgence.applyTimbreExpense === false) {
+        createdContrat.contractTaxValue = 0;
+      }
     }
 
     const savedContrat = await createdContrat.save();
@@ -295,16 +303,8 @@ export class ContratService implements OnModuleInit {
         .exec();
     }
 
-    // Create a Depense (Expense) for the contract fee if it exists
-    if (taxAmount > 0) {
-      await new this.depenseModel({
-        car: car._id,
-        date: new Date(),
-        amount: taxAmount,
-        category: 'Frais sur contrat',
-        description: `Taxe/Frais pour le contrat ${savedContrat.reference}`,
-      }).save();
-    }
+    // Note: Contract frais are NOT added as a Depense on contract creation day.
+    // As per user specification, they are summed and added as a Depense when the carnet is closed.
 
     // If linked to reservation, update reservation status and link
     if (createContratDto.reservation) {
@@ -364,6 +364,7 @@ export class ContratService implements OnModuleInit {
       const toActivate = await this.contratModel
         .find({
           status: 'soon',
+          isDeleted: { $ne: true },
           startDate: { $lte: now },
         }, { _id: 1, car: 1 })
         .lean()
@@ -382,6 +383,7 @@ export class ContratService implements OnModuleInit {
       const toTerminate = await this.contratModel
         .find({
           status: 'active',
+          isDeleted: { $ne: true },
           endDate: { $lte: now },
         }, { _id: 1, car: 1 })
         .lean()
@@ -394,6 +396,23 @@ export class ContratService implements OnModuleInit {
           this.contratModel.updateMany({ _id: { $in: terminateIds } }, { $set: { status: 'terminé' } }).exec(),
           this.carModel.updateMany({ _id: { $in: terminateCarIds } }, { $set: { isAvailable: true } }).exec(),
         ]);
+      }
+
+      // Reconcile: Ensure all cars with an active non-deleted contract are marked as rented (isAvailable: false)
+      const activeContracts = await this.contratModel
+        .find({
+          status: 'active',
+          isDeleted: { $ne: true },
+        }, { car: 1 })
+        .lean()
+        .exec();
+
+      if (activeContracts.length > 0) {
+        const activeCarIds = activeContracts.map(c => c.car).filter(Boolean);
+        await this.carModel.updateMany(
+          { _id: { $in: activeCarIds }, isAvailable: true },
+          { $set: { isAvailable: false } }
+        ).exec();
       }
     } catch (err) {
       console.error('Error during contract status auto-check:', err);
@@ -502,33 +521,22 @@ export class ContratService implements OnModuleInit {
     await contrat.save();
 
     // Restore car availability and update mileage
+    const carId = (contrat.car as any)?._id || contrat.car;
     const carUpdate: any = {
       isAvailable: closureData.carStateAtReturn === 'disponible',
       mileage: closureData.returnMileage,
     };
-    await this.carModel.findByIdAndUpdate(contrat.car, carUpdate).exec();
+    await this.carModel.findByIdAndUpdate(carId, carUpdate).exec();
 
-    // Export GPS history to Cloudinary
-    const carId = String(contrat.car);
-    const start = contrat.startDate ? new Date(contrat.startDate) : new Date();
-    const end = contrat.endDate ? new Date(contrat.endDate) : new Date();
-    void this.gpsService
-      .exportToCloudinary(String(contrat._id), carId, start, end)
-      .then(async (result) => {
-        if (result.url) {
-          contrat.gpsArchiveUrl = result.url;
-          await contrat.save();
-        }
-      })
-      .catch(() => {});
 
-    await this.logService.add({
+
+    void this.logService.add({
       action: 'CONTRAT_CLOSED',
       actorId: actor?.id,
       actorName: actor?.name,
       role: actor?.role,
       detail: `Clôture du contrat ${contrat.reference} — statut: ${contrat.status}, kilométrage retour: ${closureData.returnMileage} km`,
-    });
+    }).catch(err => console.error('Failed to log contract closure:', err));
 
     this.eventsGateway.broadcastDataChange('contract:change', {
       action: 'closed',
@@ -724,6 +732,31 @@ export class ContratService implements OnModuleInit {
     contrat.totalAmount = totalAmount;
     contrat.contractTaxValue = currentTaxValue;
     contrat.tvaValue = currentTvaValue;
+
+    // Handle Reference / Contract Number update (e.g. Super Admin editing contract number)
+    const rawRef =
+      updateContratDto.reference !== undefined
+        ? updateContratDto.reference
+        : updateContratDto.contractNumber;
+
+    if (rawRef !== undefined) {
+      const newRef = String(rawRef).trim();
+      if (newRef && newRef !== contrat.reference) {
+        const existing = await this.contratModel
+          .findOne({
+            _id: { $ne: contrat._id },
+            reference: newRef,
+            isDeleted: { $ne: true },
+          })
+          .exec();
+        if (existing) {
+          throw new ConflictException(
+            `Le numéro de contrat "${newRef}" est déjà utilisé par un autre contrat.`,
+          );
+        }
+        contrat.reference = newRef;
+      }
+    }
 
     if (updateContratDto.clients !== undefined)
       contrat.clients = updateContratDto.clients;

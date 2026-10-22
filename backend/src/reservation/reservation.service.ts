@@ -11,7 +11,6 @@ import { Car, CarDocument } from '../car/schemas/car.schema';
 import { Client, ClientDocument } from '../client/schemas/client.schema';
 import { Contrat, ContratDocument } from '../contrat/schemas/contrat.schema';
 
-import { JourneeService } from '../journee/journee.service';
 import { BookingConflictService } from '../shared/booking-conflict.service';
 import { EventsGateway } from '../events/events.gateway';
 
@@ -23,7 +22,6 @@ export class ReservationService {
     @InjectModel(Car.name) private carModel: Model<CarDocument>,
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
     @InjectModel(Contrat.name) private contratModel: Model<ContratDocument>,
-    private journeeService: JourneeService,
     private bookingConflictService: BookingConflictService,
     private eventsGateway: EventsGateway,
   ) {}
@@ -113,18 +111,6 @@ export class ReservationService {
       createReservationDto,
     ) as ReservationDocument;
     const savedReservation = await createdReservation.save();
-
-    // Log to Journee
-    const logMessage = car
-      ? `Nouvelle réservation pour ${car.brand} ${car.model}`
-      : `Nouvelle réservation (Véhicule non assigné)`;
-
-    await this.journeeService.addEntry(
-      'RESERVATION_PRISE',
-      logMessage,
-      0,
-      savedReservation._id.toString(),
-    );
 
     this.eventsGateway.broadcastDataChange('reservation:change', {
       action: 'created',

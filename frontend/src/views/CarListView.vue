@@ -10,7 +10,7 @@ import { usePasswordGuard, handlePasswordError } from '@/composables/usePassword
 import { useToast } from 'primevue/usetoast'
 import { 
   Plus, Search, Trash, 
-  Car as CarIcon, Eye, EyeOff, ChevronLeft, ChevronRight, Lock, X, ChevronDown, Wallet, CalendarClock, Upload, FileText, Trash2, ArrowLeft, ArrowRight, RotateCw, Check, Loader2, Pencil
+  Car as CarIcon, Eye, EyeOff, ChevronLeft, ChevronRight, Lock, X, ChevronDown, Wallet, CalendarClock, Upload, FileText, Trash2, ArrowLeft, ArrowRight, RotateCw, RotateCcw, Check, Loader2, Pencil
 } from 'lucide-vue-next'
 import { 
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell 
@@ -293,9 +293,9 @@ const openCropper = (type: string) => {
   showCropper.value = true
 }
 
-const rotate = () => {
+const rotate = (angle = 90) => {
   if (cropperRef.value) {
-    cropperRef.value.rotate(90)
+    cropperRef.value.rotate(angle)
   }
 }
 
@@ -893,9 +893,14 @@ const getStatusBadge = (car: any) => {
                 <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Recadrer ou pivoter l'image</p>
               </div>
             </div>
-            <Button @click="rotate" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:rotate-90">
-               <RotateCw class="w-5 h-5 text-indigo-600" />
-            </Button>
+            <div class="flex items-center gap-2">
+              <Button @click="rotate(-90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à gauche (-90°)">
+                <RotateCcw class="w-5 h-5 text-indigo-600" />
+              </Button>
+              <Button @click="rotate(90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à droite (+90°)">
+                <RotateCw class="w-5 h-5 text-indigo-600" />
+              </Button>
+            </div>
           </div>
 
           <div class="flex-1 min-h-0 rounded-3xl overflow-hidden border-2 border-slate-100 bg-slate-50">

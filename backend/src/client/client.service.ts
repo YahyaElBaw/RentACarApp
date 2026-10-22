@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  BadRequestException,
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -75,6 +76,18 @@ export class ClientService implements OnModuleInit {
         sanitized[key] = String(sanitized[key]).trim();
       }
     });
+    ['cinFront', 'cinBack', 'licenseFront', 'licenseBack'].forEach((key) => {
+      if (
+        sanitized[key] === undefined ||
+        sanitized[key] === null ||
+        String(sanitized[key]).trim() === ''
+      ) {
+        delete sanitized[key];
+      } else {
+        sanitized[key] = String(sanitized[key]).trim();
+      }
+    });
+    delete sanitized.source;
     if (
       sanitized.lieuNaissance !== undefined &&
       sanitized.lieuNaissance !== null
@@ -90,9 +103,74 @@ export class ClientService implements OnModuleInit {
     return sanitized;
   }
 
-  async create(createClientDto: any, userId?: string): Promise<Client> {
+  private processDocumentFields(dto: any, actor?: any, isUpdate = false): void {
+    const isSuperAdmin = actor?.role === 'super_admin';
+    if (isSuperAdmin) {
+      // Super admin can save client without docs!
+      return;
+    }
+
+    // For other users creating via standard client form:
+    if (!isUpdate && dto.source !== 'availability') {
+      const hasCinDocs = dto.idCardType === 'passport'
+        ? !!(dto.cinFront && String(dto.cinFront).trim())
+        : !!(dto.cinFront && String(dto.cinFront).trim() && dto.cinBack && String(dto.cinBack).trim());
+      const hasLicenseDocs = !!(
+        dto.licenseFront &&
+        String(dto.licenseFront).trim() &&
+        dto.licenseBack &&
+        String(dto.licenseBack).trim()
+      );
+
+      if (!dto.cin?.trim() || !dto.drivingLicense?.trim() || !hasCinDocs || !hasLicenseDocs) {
+        throw new BadRequestException(
+          'Les pièces d\'identité et documents scannés sont obligatoires pour enregistrer le client.',
+        );
+      }
+    }
+  }
+
+  private processPhoneFields(dto: any, actor?: any, isUpdate = false): void {
+    const isSuperAdmin = actor?.role === 'super_admin';
+    const hasPhone = dto.phone !== undefined;
+    const hasCode = dto.phoneCountryCode !== undefined;
+
+    if (!isUpdate || hasPhone || hasCode) {
+      const rawPhone = hasPhone && dto.phone !== null ? String(dto.phone).trim() : '';
+      const rawCode = hasCode && dto.phoneCountryCode !== null ? String(dto.phoneCountryCode).trim() : '';
+
+      const isDummyEmpty =
+        rawCode === '000' ||
+        rawCode === '+000' ||
+        rawPhone === '00000000';
+
+      if (isSuperAdmin) {
+        // Super Admin: (000) and (00000000) or blank phone means empty phone
+        if (isDummyEmpty || (!rawPhone && !rawCode)) {
+          dto.phone = '';
+          dto.phoneCountryCode = '';
+        }
+      } else {
+        // Other users: phone is strictly mandatory and dummy shortcuts are prohibited
+        if (isDummyEmpty) {
+          throw new BadRequestException('Le numéro de téléphone est obligatoire.');
+        }
+        if (!isUpdate && !rawPhone) {
+          throw new BadRequestException('Le numéro de téléphone est obligatoire.');
+        }
+        if (isUpdate && hasPhone && !rawPhone) {
+          throw new BadRequestException('Le numéro de téléphone est obligatoire.');
+        }
+      }
+    }
+  }
+
+  async create(createClientDto: any, actor?: any): Promise<Client> {
     try {
+      this.processPhoneFields(createClientDto, actor, false);
+      this.processDocumentFields(createClientDto, actor, false);
       const sanitizedDto = this.sanitizeClientDto(createClientDto);
+      const userId = typeof actor === 'object' && actor?.id ? actor.id : actor;
       const createdClient = new this.clientModel({
         lieuNaissance: '',
         lieuPermis: '',
@@ -152,7 +230,9 @@ export class ClientService implements OnModuleInit {
     return client;
   }
 
-  async update(id: string, updateClientDto: any): Promise<Client> {
+  async update(id: string, updateClientDto: any, actor?: any): Promise<Client> {
+    this.processPhoneFields(updateClientDto, actor, true);
+    this.processDocumentFields(updateClientDto, actor, true);
     const sanitizedDto = this.sanitizeClientDto(updateClientDto);
     console.log(
       `[ClientService] Updating client ${id} with:`,

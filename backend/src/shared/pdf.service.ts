@@ -150,7 +150,7 @@ export class PdfService {
                       style: 'valueBold',
                     },
                     {
-                      text: `CIN: ${client.cin || 'N/A'} | Tél: ${(client.phoneCountryCode || '+216') + ' ' + (client.phone || 'N/A')}`,
+                      text: `CIN: ${client.cin || 'N/A'} | Tél: ${client.phone ? ((client.phoneCountryCode ? client.phoneCountryCode + ' ' : '') + client.phone).trim() : 'N/A'}`,
                       style: 'valueSmall',
                       margin: [0, 0, 0, 2],
                     },

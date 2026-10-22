@@ -279,7 +279,7 @@
                         </Button>
                       </div>
                     </div>
-                    <DataTable :value="unifiedHistory" :rows="10" paginator class="p-datatable-premium" @row-click="(e) => openHistoryDetail(e.data)" row-hover>
+                    <DataTable :value="unifiedHistory" :loading="refreshingRelations" :rows="10" paginator class="p-datatable-premium" @row-click="(e) => openHistoryDetail(e.data)" row-hover>
                       <Column header="Nature">
                         <template #body="{ data }">
                           <div class="flex items-center gap-2">
@@ -318,7 +318,7 @@
                       <h3 class="text-xs font-black uppercase tracking-widest text-slate-400">Historique Réglementaire</h3>
                       <Button v-if="authStore.isAdmin && !car.disabled" @click="openVisiteForm" size="sm" class="bg-rose-600 hover:bg-rose-700 text-white font-black text-[9px] uppercase tracking-widest px-4 h-9 rounded-xl shadow-lg shadow-rose-200">Nouvelle Visite</Button>
                     </div>
-                    <DataTable :value="car.visites" class="p-datatable-premium">
+                    <DataTable :value="car.visites" :loading="refreshingRelations" class="p-datatable-premium">
                       <Column header="Date de Visite">
                         <template #body="{ data }">
                           <span class="font-bold text-slate-700 text-xs tabular-nums">{{ formatDate(data.date) }}</span>
@@ -361,7 +361,7 @@
                           <Wallet class="w-8 h-8 text-rose-500" />
                        </div>
                     </div>
-                     <DataTable :value="car.depenses" class="p-datatable-premium">
+                     <DataTable :value="car.depenses" :loading="refreshingRelations" class="p-datatable-premium">
                        <Column header="Catégorie">
                           <template #body="{ data }">
                              <span class="font-black text-slate-900 uppercase text-[10px] tracking-tight">{{ data.category }}</span>
@@ -409,11 +409,36 @@
                           :id="'doc-input-' + docType.key"
                           class="hidden"
                           accept="image/*,application/pdf"
-                          @change="(e) => handleUploadDocument(docType.key, e)"
+                          @change="(e) => handleFileInputChange(docType.key, e)"
                         />
 
-                        <div v-if="getDocument(docType.key)" class="border border-slate-200/50 rounded-[1.75rem] overflow-hidden bg-white/60 shadow-lg shadow-slate-100/50 group">
-                          <div class="aspect-[4/3] bg-slate-100 relative">
+                        <!-- Existing Document Card -->
+                        <div 
+                          v-if="getDocument(docType.key)" 
+                          class="border rounded-[1.75rem] overflow-hidden bg-white/60 shadow-lg shadow-slate-100/50 group relative transition-all duration-300"
+                          :class="[
+                            dragOverType === docType.key 
+                              ? 'border-indigo-500 ring-4 ring-indigo-500/30 scale-[1.02]' 
+                              : 'border-slate-200/50'
+                          ]"
+                          @dragover.prevent="dragOverType = docType.key"
+                          @dragleave.prevent="handleDragLeave(docType.key)"
+                          @drop.prevent="handleDropDocument(docType.key, $event)"
+                        >
+                          <!-- Drag overlay when dragging over card to replace -->
+                          <div v-if="dragOverType === docType.key" class="absolute inset-0 z-30 bg-indigo-600/85 backdrop-blur-sm flex flex-col items-center justify-center gap-2 p-4 animate-in fade-in duration-200 text-white">
+                            <div class="w-12 h-12 rounded-2xl bg-white/20 text-white flex items-center justify-center shadow-lg border border-white/30 animate-bounce">
+                              <Upload class="w-6 h-6" />
+                            </div>
+                            <p class="text-[11px] font-black uppercase tracking-widest text-center">Déposer pour remplacer</p>
+                            <p class="text-[8px] font-bold opacity-80 uppercase tracking-widest">{{ docType.label }}</p>
+                          </div>
+
+                          <div 
+                            class="aspect-[4/3] bg-slate-100 relative cursor-pointer"
+                            :class="{ 'cursor-zoom-in': !isPdf(getDocument(docType.key).url) }"
+                            @click="openDocPreview(getDocument(docType.key), docType.label, docType.key)"
+                          >
                             <img
                               v-if="!isPdf(getDocument(docType.key).url)"
                               :src="getImageUrl(getDocument(docType.key).url)"
@@ -434,27 +459,72 @@
                               <p v-else class="text-[8px] font-bold text-amber-500 uppercase tracking-widest mt-0.5">Non enregistré — cliquez sur Enregistrer</p>
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">
-                              <a :href="getImageUrl(getDocument(docType.key).url)" target="_blank" rel="noopener" class="h-9 w-9 rounded-xl flex items-center justify-center bg-slate-100 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 transition-all">
-                                <ExternalLink class="w-4 h-4" />
-                              </a>
-                              <label v-if="authStore.isAdmin && !car.disabled" :for="'doc-input-' + docType.key" class="h-9 w-9 rounded-xl flex items-center justify-center bg-slate-100 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 transition-all cursor-pointer" title="Remplacer">
+                              <button 
+                                type="button" 
+                                @click="openDocPreview(getDocument(docType.key), docType.label, docType.key)"
+                                class="h-9 w-9 rounded-xl flex items-center justify-center bg-slate-100 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 transition-all active:scale-95" 
+                                title="Aperçu"
+                              >
+                                <Eye class="w-4 h-4" />
+                              </button>
+                              <button 
+                                v-if="!isPdf(getDocument(docType.key).url) && authStore.isAdmin && !car.disabled" 
+                                type="button" 
+                                @click="openCropper(docType.key, getDocument(docType.key))"
+                                class="h-9 w-9 rounded-xl flex items-center justify-center bg-slate-100 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 transition-all active:scale-95" 
+                                title="Modifier / Recadrer / Pivoter"
+                              >
+                                <Pencil class="w-4 h-4" />
+                              </button>
+                              <button 
+                                type="button" 
+                                @click="downloadImage(getDocument(docType.key).url, `${car?.matricule || 'vehicule'}_${docType.label}`)"
+                                class="h-9 w-9 rounded-xl flex items-center justify-center bg-slate-100 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 transition-all active:scale-95" 
+                                title="Télécharger l'image"
+                              >
+                                <Download class="w-4 h-4" />
+                              </button>
+                              <label v-if="authStore.isAdmin && !car.disabled" :for="'doc-input-' + docType.key" class="h-9 w-9 rounded-xl flex items-center justify-center bg-slate-100 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 transition-all cursor-pointer active:scale-95" title="Remplacer (Cliquer ou glisser-déposer)">
                                 <Upload class="w-4 h-4" />
                               </label>
-                              <Button v-if="authStore.isAdmin && !car.disabled" @click="deleteDocument(getDocument(docType.key))" variant="ghost" size="icon" class="h-9 w-9 rounded-xl text-rose-400 hover:text-rose-600 hover:bg-rose-50 transition-all" title="Supprimer">
+                              <Button v-if="authStore.isAdmin && !car.disabled" @click="deleteDocument(getDocument(docType.key))" variant="ghost" size="icon" class="h-9 w-9 rounded-xl text-rose-400 hover:text-rose-600 hover:bg-rose-50 transition-all active:scale-95" title="Supprimer">
                                 <Trash2 class="w-4 h-4" />
                               </Button>
                             </div>
                           </div>
                         </div>
 
-                        <label v-else :for="'doc-input-' + docType.key" class="aspect-[4/3] border-2 border-dashed border-slate-200 rounded-[1.75rem] flex flex-col items-center justify-center gap-3 cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30 transition-all">
+                        <!-- Empty Document Slot with Drag and Drop -->
+                        <label 
+                          v-else 
+                          :for="'doc-input-' + docType.key" 
+                          class="aspect-[4/3] border-2 border-dashed rounded-[1.75rem] flex flex-col items-center justify-center gap-3 cursor-pointer transition-all duration-300 relative overflow-hidden group"
+                          :class="[
+                            dragOverType === docType.key 
+                              ? 'border-indigo-500 bg-indigo-50/70 ring-4 ring-indigo-500/30 scale-[1.02]' 
+                              : 'border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/30 bg-white/40'
+                          ]"
+                          @dragover.prevent="dragOverType = docType.key"
+                          @dragleave.prevent="handleDragLeave(docType.key)"
+                          @drop.prevent="handleDropDocument(docType.key, $event)"
+                        >
+                          <!-- Drag overlay when dragging -->
+                          <div v-if="dragOverType === docType.key" class="absolute inset-0 z-20 bg-indigo-600/10 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 p-4 animate-in fade-in duration-200">
+                            <div class="w-14 h-14 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-300 animate-bounce">
+                              <Upload class="w-7 h-7" />
+                            </div>
+                            <p class="text-[11px] font-black text-indigo-700 uppercase tracking-widest text-center">Déposer pour charger</p>
+                          </div>
+
                           <div :class="['w-12 h-12 rounded-2xl flex items-center justify-center transition-all', uploadingType === docType.key ? 'bg-indigo-100 text-indigo-500' : 'bg-slate-100 text-slate-400 group-hover:bg-indigo-100']">
                             <Upload v-if="uploadingType !== docType.key" class="w-5 h-5" />
                             <div v-else class="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
                           </div>
                           <div class="text-center px-4">
                             <p class="text-[10px] font-black text-slate-700 uppercase tracking-widest">{{ docType.label }}</p>
-                            <p class="text-[8px] font-bold text-slate-400 uppercase tracking-widest mt-1">{{ uploadingType === docType.key ? 'Téléversement...' : 'Cliquer pour téléverser' }}</p>
+                            <p class="text-[8px] font-bold text-slate-400 uppercase tracking-widest mt-1">
+                              {{ uploadingType === docType.key ? 'Téléversement...' : 'Cliquer ou glisser-déposer' }}
+                            </p>
                           </div>
                         </label>
                       </div>
@@ -494,13 +564,39 @@
         <CarMonthlyCalendar v-if="showCarCalendar && car" :car-id="(car as any)._id" />
       </Drawer>
    </div>
-  <div v-else class="flex flex-col items-center justify-center p-20 space-y-6">
-    <div class="relative flex items-center justify-center">
-       <div class="w-16 h-16 border-[6px] border-indigo-100 rounded-full"></div>
-       <div class="w-16 h-16 border-[6px] border-indigo-600 border-t-transparent rounded-full animate-spin absolute inset-0"></div>
+  <div v-else class="car-detail-container space-y-12 p-8 max-w-6xl mx-auto animate-pulse">
+    <!-- Header Skeleton -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white border border-slate-200/80 p-8 rounded-[2rem] shadow-xs">
+      <div class="flex items-center gap-5">
+        <div class="h-12 w-12 rounded-2xl bg-slate-100"></div>
+        <div class="w-12 h-12 rounded-2xl bg-indigo-50"></div>
+        <div class="space-y-2">
+          <div class="h-7 w-56 bg-slate-200 rounded-xl"></div>
+          <div class="h-3 w-36 bg-slate-100 rounded-lg"></div>
+        </div>
+      </div>
+      <div class="h-11 w-44 bg-slate-100 rounded-xl"></div>
     </div>
-    <div class="text-center space-y-1">
-       <p class="text-indigo-600 font-black uppercase tracking-[0.4em] text-xs animate-pulse">Chargement Véhicule</p>
+    <!-- Main Dossier Skeleton -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div class="lg:col-span-4 space-y-6">
+        <div class="h-[460px] bg-white border border-slate-200/60 rounded-[2.5rem] p-8 space-y-4 shadow-xs">
+          <div class="h-4 w-28 bg-slate-200 rounded"></div>
+          <div class="h-20 bg-slate-50 border border-slate-100 rounded-3xl"></div>
+          <div class="h-20 bg-slate-50 border border-slate-100 rounded-3xl"></div>
+          <div class="space-y-3 pt-4">
+            <div class="h-6 bg-slate-100 rounded-lg"></div>
+            <div class="h-6 bg-slate-100 rounded-lg"></div>
+            <div class="h-6 bg-slate-100 rounded-lg"></div>
+          </div>
+        </div>
+      </div>
+      <div class="lg:col-span-8">
+        <div class="h-[460px] bg-white border border-slate-200/60 rounded-[2.5rem] p-8 shadow-xs space-y-4">
+          <div class="h-10 bg-slate-100 rounded-2xl w-full"></div>
+          <div class="h-64 bg-slate-50 border border-slate-100 rounded-2xl"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1174,12 +1270,97 @@
       </div>
     </DialogContent>
   </Dialog>
+
+  <!-- Car Document Lightbox Modal -->
+  <Dialog :open="!!selectedDocImage" @update:open="selectedDocImage = null">
+    <DialogContent hideClose class="max-w-6xl p-0 border-none bg-transparent shadow-none max-h-[95vh] overflow-hidden">
+      <div class="relative w-full aspect-video flex items-center justify-center p-8">
+        <div class="absolute top-8 right-8 z-50 flex items-center gap-3">
+          <button 
+            v-if="selectedDocKey && authStore.isAdmin && !car.disabled"
+            type="button"
+            @click="editFromLightbox" 
+            class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
+            title="Modifier / Recadrer / Pivoter"
+          >
+            <Pencil class="w-6 h-6 sm:w-7 sm:h-7" />
+          </button>
+          <button 
+            type="button"
+            @click="downloadImage(selectedDocImage, selectedDocTitle)" 
+            class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
+            title="Télécharger l'image"
+          >
+            <Download class="w-6 h-6 sm:w-7 sm:h-7" />
+          </button>
+          <button 
+            type="button"
+            @click="selectedDocImage = null" 
+            class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
+            title="Fermer"
+          >
+            <X class="w-6 h-6 sm:w-7 sm:h-7" />
+          </button>
+        </div>
+        
+        <img 
+          :src="selectedDocImage || ''" 
+          class="max-w-full max-h-full object-contain rounded-[3rem] shadow-[0_40px_100px_rgba(0,0,0,0.5)] p-0 animate-in zoom-in-95 duration-500" 
+        />
+      </div>
+    </DialogContent>
+  </Dialog>
+
+  <!-- Car Document Cropper Dialog -->
+  <Dialog v-if="showCropper" :open="showCropper" @update:open="showCropper = $event">
+    <DialogContent hideClose class="max-w-[95vw] md:max-w-4xl h-[90vh] flex flex-col bg-white border-none shadow-2xl rounded-[2.5rem] p-6 md:p-10 overflow-hidden">
+      <div class="space-y-6 flex flex-col h-full">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div class="flex items-center gap-4">
+            <div class="p-3 bg-indigo-50 rounded-2xl">
+              <ShieldCheck class="w-6 h-6 text-indigo-600" />
+            </div>
+            <div>
+              <DialogTitle class="text-2xl font-black text-slate-900 uppercase tracking-tight">Ajuster le <span class="text-indigo-600 italic">Document</span></DialogTitle>
+              <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Recadrer ou pivoter le document du véhicule</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <Button @click="rotate(-90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à gauche (-90°)">
+              <RotateCcw class="w-5 h-5 text-indigo-600" />
+            </Button>
+            <Button @click="rotate(90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à droite (+90°)">
+              <RotateCw class="w-5 h-5 text-indigo-600" />
+            </Button>
+          </div>
+        </div>
+
+        <div class="flex-1 min-h-0 rounded-3xl overflow-hidden border-2 border-slate-100 bg-slate-50 relative">
+          <Cropper
+            ref="cropperRef"
+            :src="croppingImage"
+            class="h-full w-full"
+          />
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-3 pt-2">
+          <Button @click="saveCroppedImage" :disabled="croppingSaving" class="flex-1 h-12 sm:h-14 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-widest text-[10px] rounded-2xl shadow-xl shadow-indigo-100 transition-all gap-2">
+            <Check v-if="!croppingSaving" class="w-4 h-4" />
+            <Loader2 v-else class="w-4 h-4 animate-spin" />
+            Appliquer les Modifications
+          </Button>
+          <Button variant="ghost" @click="cancelCropper" class="h-12 sm:h-14 text-slate-400 font-black uppercase text-[9px] tracking-widest">Annuler</Button>
+        </div>
+      </div>
+    </DialogContent>
+  </Dialog>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
+import { useDataCacheStore } from '@/stores/dataCache';
 import { usePasswordGuard, handlePasswordError } from '@/composables/usePasswordGuard';
 import { useToast } from 'primevue/usetoast';
 import { 
@@ -1187,8 +1368,10 @@ import {
 } from '@/api';
 import { formatDate } from '@/lib/utils';
 import { 
-  ChevronLeft, ArrowRight, Wallet, Pencil, Check, X, ShieldAlert, Trash2, Eye, EyeOff, Upload, FileText, ExternalLink, Lock, ChevronDown, Car, CalendarClock, CalendarDays, Loader2, Printer, Download, Filter
+  ChevronLeft, ArrowRight, Wallet, Pencil, Check, X, ShieldAlert, Trash2, Eye, EyeOff, Upload, FileText, ExternalLink, Lock, ChevronDown, Car, CalendarClock, CalendarDays, Loader2, Printer, Download, Filter, RotateCw, RotateCcw, ShieldCheck
 } from 'lucide-vue-next';
+import { Cropper } from 'vue-advanced-cropper';
+import 'vue-advanced-cropper/dist/style.css';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import Card from '@/components/ui/card/Card.vue';
@@ -1209,10 +1392,28 @@ import CarMonthlyCalendar from '@/components/CarMonthlyCalendar.vue';
 const router = useRouter();
 const route = useRoute();
 const authStore = useAuthStore();
+const dataCache = useDataCacheStore();
 const toast = useToast();
 const guard = usePasswordGuard();
 const showCarCalendar = ref(false);
-const car = ref<any>(null);
+
+const currentCarId = computed(() => (route.params.id as string) || '');
+const findCachedCar = () => dataCache.cars.find((c: any) => c._id === currentCarId.value);
+const cachedCar = findCachedCar();
+const car = ref<any>(
+  cachedCar
+    ? {
+        ...cachedCar,
+        reservations: [],
+        contrats: [],
+        depenses: [],
+        visites: [],
+        vidanges: [],
+        documents: cachedCar.documents || [],
+      }
+    : null
+);
+const refreshingRelations = ref(true);
 
 // ── STATUS CHANGE WITH PASSWORD REQUIREMENT ──
 const statusSaving = ref(false);
@@ -1486,9 +1687,113 @@ const getDocument = (type: string) => {
 
 const isPdf = (url: string) => url?.split('?')[0].toLowerCase().endsWith('.pdf');
 
-const handleUploadDocument = async (type: string, event: any) => {
-  const file = event.target.files?.[0];
+const selectedDocImage = ref<string | null>(null);
+const selectedDocTitle = ref<string>('document');
+const selectedDocKey = ref<string | null>(null);
+
+const cropperRef = ref<any>(null);
+const showCropper = ref(false);
+const croppingImage = ref<any>(null);
+const croppingType = ref<string | null>(null);
+const originalUploadName = ref<string>('');
+const croppingSaving = ref(false);
+const dragOverType = ref<string | null>(null);
+
+const rotate = (angle = 90) => {
+  if (cropperRef.value) {
+    cropperRef.value.rotate(angle);
+  }
+};
+
+const cancelCropper = () => {
+  showCropper.value = false;
+  croppingImage.value = null;
+  croppingType.value = null;
+  originalUploadName.value = '';
+};
+
+const openCropper = (type: string, doc: any) => {
+  if (!doc?.url || isPdf(doc.url)) return;
+  originalUploadName.value = doc.originalName || `${type}.jpg`;
+  croppingType.value = type;
+  croppingImage.value = getImageUrl(doc.url);
+  showCropper.value = true;
+};
+
+const editFromLightbox = () => {
+  if (!selectedDocKey.value) return;
+  const key = selectedDocKey.value;
+  const doc = getDocument(key);
+  selectedDocImage.value = null;
+  if (doc) {
+    openCropper(key, doc);
+  }
+};
+
+const openDocPreview = (doc: any, label?: string, typeKey?: string) => {
+  if (!doc?.url) return;
+  if (isPdf(doc.url)) {
+    window.open(getImageUrl(doc.url), '_blank');
+    return;
+  }
+  selectedDocImage.value = getImageUrl(doc.url);
+  selectedDocKey.value = typeKey || doc.type || null;
+  const matricule = car.value?.matricule || 'vehicule';
+  selectedDocTitle.value = `${matricule}_${label || doc.type || 'document'}`;
+};
+
+const downloadImage = async (url: string | null, defaultName = 'document') => {
+  if (!url) return;
+  try {
+    const fullUrl = getImageUrl(url);
+    const response = await fetch(fullUrl);
+    const blob = await response.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    let ext = 'jpg';
+    if (blob.type === 'image/png') ext = 'png';
+    else if (blob.type === 'image/jpeg') ext = 'jpg';
+    else if (blob.type === 'image/webp') ext = 'webp';
+    else if (blob.type === 'application/pdf') ext = 'pdf';
+    else {
+      const match = url.match(/\.([a-zA-Z0-9]+)(?:\?|$)/);
+      if (match) ext = match[1];
+    }
+    const cleanName = (defaultName || 'document').trim().replace(/[^a-zA-Z0-9_ -]/g, '_');
+    link.download = `${cleanName}.${ext}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(blobUrl);
+    toast.add({ severity: 'success', summary: 'Téléchargement', detail: 'Image téléchargée avec succès.', life: 2500 });
+  } catch (err) {
+    console.error('Download error:', err);
+    const fallbackLink = document.createElement('a');
+    fallbackLink.href = getImageUrl(url);
+    fallbackLink.target = '_blank';
+    fallbackLink.download = `${defaultName}.jpg`;
+    fallbackLink.click();
+  }
+};
+
+const processSelectedFile = async (type: string, file: File) => {
   if (!file) return;
+
+  // If it's an image, open cropper modal directly so user can rotate and crop
+  if (file.type.startsWith('image/')) {
+    originalUploadName.value = file.name;
+    croppingType.value = type;
+    const reader = new FileReader();
+    reader.onload = (e: any) => {
+      croppingImage.value = e.target?.result;
+      showCropper.value = true;
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
+
+  // If it's a PDF, upload directly
   uploadingType.value = type;
   try {
     const res = await uploadApi.upload(file);
@@ -1498,13 +1803,94 @@ const handleUploadDocument = async (type: string, event: any) => {
       pendingDeletes.value.push(existing._id);
     }
     pendingAdds.value.push({ type, url: res.url, originalName: file.name });
+    toast.add({
+      severity: 'info',
+      summary: 'Fichier Prêt',
+      detail: 'Cliquez sur « Enregistrer » pour valider avec votre mot de passe.',
+      life: 4000,
+    });
   } catch (err) {
     console.error('Document upload failed', err);
-    alert("Erreur lors du téléversement du document.");
+    toast.add({ severity: 'error', summary: 'Erreur', detail: 'Échec du téléversement du document.', life: 4000 });
   } finally {
     uploadingType.value = null;
-    event.target.value = '';
   }
+};
+
+const handleFileInputChange = (type: string, event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) {
+    processSelectedFile(type, file);
+  }
+  input.value = '';
+};
+
+const handleDropDocument = (type: string, event: DragEvent) => {
+  dragOverType.value = null;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) {
+    processSelectedFile(type, file);
+  }
+};
+
+const handleDragLeave = (type: string) => {
+  if (dragOverType.value === type) {
+    dragOverType.value = null;
+  }
+};
+
+const saveCroppedImage = async () => {
+  if (!cropperRef.value || !croppingType.value) return;
+  const { canvas } = cropperRef.value.getResult();
+  if (!canvas) return;
+
+  croppingSaving.value = true;
+  try {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    if (!blob) throw new Error("Erreur de conversion de l'image");
+
+    const type = croppingType.value;
+    const docMeta = documentTypes.find(d => d.key === type);
+    const fileName = `${type}_${Date.now()}.jpg`;
+    const file = new File([blob], fileName, { type: 'image/jpeg' });
+
+    const res = await uploadApi.upload(file);
+
+    pendingAdds.value = pendingAdds.value.filter((d: any) => d.type !== type);
+
+    const existing = car.value?.documents?.find((d: any) => d.type === type);
+    if (existing && !pendingDeletes.value.includes(existing._id)) {
+      pendingDeletes.value.push(existing._id);
+    }
+
+    pendingAdds.value.push({ 
+      type, 
+      url: res.url, 
+      originalName: originalUploadName.value || `${docMeta?.label || type}.jpg` 
+    });
+
+    cancelCropper();
+
+    toast.add({ 
+      severity: 'success', 
+      summary: 'Document Prêt', 
+      detail: 'Image ajustée. N\'oubliez pas de cliquer sur « Enregistrer » pour appliquer.', 
+      life: 5000 
+    });
+  } catch (err) {
+    console.error('Failed to crop/upload image', err);
+    toast.add({ severity: 'error', summary: 'Erreur', detail: 'Échec de l\'enregistrement de l\'image modifiée.', life: 4000 });
+  } finally {
+    croppingSaving.value = false;
+  }
+};
+
+const handleUploadDocument = async (type: string, event: any) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  await processSelectedFile(type, file);
+  event.target.value = '';
 };
 
 const deleteDocument = (doc: any) => {
@@ -2496,32 +2882,59 @@ const downloadCarBilanPdf = () => {
   toast.add({ severity: 'success', summary: 'Bilan PDF Téléchargé', detail: 'Bilan complet généré avec succès.', life: 3000 });
 };
 
-onMounted(async () => {
+const refreshCarData = async () => {
+  const id = currentCarId.value || (route.params.id as string);
+  if (!id) return;
+  refreshingRelations.value = true;
   try {
-    const id = route.params.id as string;
-    const [fetchedCar, fetchedReservations, fetchedContrats, fetchedDepenses, fetchedVisites, fetchedVidanges, fetchedAgences] = await Promise.all([
+    const results = await Promise.allSettled([
       carApi.getOne(id),
       reservationApi.getAll({ carId: id }),
       contratApi.getAll({ carId: id }),
       depenseApi.getAll(id),
       visiteApi.getAll({ carId: id }),
       vidangeApi.getAll({ carId: id }),
-      agenceApi.getAll()
+      agences.value.length ? agences.value : dataCache.getAgences()
     ]);
-    agences.value = fetchedAgences || [];
+
+    const fetchedCar = results[0].status === 'fulfilled' ? results[0].value : null;
+    const fetchedReservations = results[1].status === 'fulfilled' ? results[1].value : [];
+    const fetchedContrats = results[2].status === 'fulfilled' ? results[2].value : [];
+    const fetchedDepenses = results[3].status === 'fulfilled' ? results[3].value : [];
+    const fetchedVisites = results[4].status === 'fulfilled' ? results[4].value : [];
+    const fetchedVidanges = results[5].status === 'fulfilled' ? results[5].value : [];
+    const cachedAgences = results[6].status === 'fulfilled' ? results[6].value : [];
+
+    if (cachedAgences && Array.isArray(cachedAgences) && cachedAgences.length) {
+      agences.value = cachedAgences;
+    }
+
+    const baseCar = fetchedCar || car.value || {};
     
-    fetchedCar.reservations = fetchedReservations;
-    fetchedCar.contrats = fetchedContrats;
-    
-    // Merge maintenance into depenses only for legacy data (not yet synced in backend)
+    const finalReservations = (fetchedReservations && fetchedReservations.length > 0)
+      ? fetchedReservations
+      : (baseCar.reservations || []);
+
+    const finalContrats = (fetchedContrats && fetchedContrats.length > 0)
+      ? fetchedContrats
+      : (baseCar.contrats || []);
+
+    const finalVisites = (fetchedVisites && fetchedVisites.length > 0)
+      ? fetchedVisites
+      : (baseCar.visites || []);
+
+    const finalVidanges = (fetchedVidanges && fetchedVidanges.length > 0)
+      ? fetchedVidanges
+      : (baseCar.vidanges || []);
+
     const mDepenses = [
-      ...fetchedVidanges.map((v: any) => ({
+      ...(finalVidanges || []).map((v: any) => ({
         ...v,
         amount: v.amount || v.cost || 0,
         category: 'VIDANGE',
         description: `Vidange auto: ${v.oilType} | KM: ${v.mileageAtChange || v.mileageAtVidange}`
       })),
-      ...fetchedVisites.map((v: any) => ({
+      ...(finalVisites || []).map((v: any) => ({
         ...v,
         amount: v.cost || 0,
         category: 'VISITE',
@@ -2529,9 +2942,13 @@ onMounted(async () => {
       }))
     ];
 
-    const fDepenses = [...fetchedDepenses];
+    const rawDepenses = (fetchedDepenses && fetchedDepenses.length > 0)
+      ? fetchedDepenses
+      : (baseCar.depenses || []);
+
+    const fDepenses = [...rawDepenses];
     mDepenses.forEach(m => {
-      const exists = fetchedDepenses.some((d: any) => 
+      const exists = rawDepenses.some((d: any) => 
         d.category === m.category && 
         new Date(d.date).toDateString() === new Date(m.date).toDateString() &&
         Math.abs((d.amount || d.cost || 0) - (m.amount || 0)) < 0.01
@@ -2539,13 +2956,39 @@ onMounted(async () => {
       if (!exists) fDepenses.push(m);
     });
 
-    fetchedCar.depenses = fDepenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    fetchedCar.visites = fetchedVisites;
-    fetchedCar.vidanges = fetchedVidanges;
-    car.value = fetchedCar;
+    car.value = {
+      ...(car.value || {}),
+      ...baseCar,
+      reservations: finalReservations,
+      contrats: finalContrats,
+      visites: finalVisites,
+      vidanges: finalVidanges,
+      depenses: fDepenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+      documents: baseCar.documents || car.value?.documents || []
+    };
   } catch (err) {
-    console.error(err);
+    console.error('Failed to load vehicle data', err);
+  } finally {
+    refreshingRelations.value = false;
   }
+};
+
+onMounted(async () => {
+  if (!car.value) {
+    const fromCache = findCachedCar();
+    if (fromCache) {
+      car.value = {
+        ...fromCache,
+        reservations: [],
+        contrats: [],
+        depenses: [],
+        visites: [],
+        vidanges: [],
+        documents: fromCache.documents || []
+      };
+    }
+  }
+  await refreshCarData();
 });
 
 const toDateInput = (value: any): string => {
@@ -2741,51 +3184,6 @@ const saveVisite = async () => {
   }
 };
 
-const refreshCarData = async () => {
-    const id = route.params.id as string;
-    const [fetchedCar, fetchedReservations, fetchedContrats, fetchedDepenses, fetchedVisites, fetchedVidanges] = await Promise.all([
-      carApi.getOne(id),
-      reservationApi.getAll({ carId: id }),
-      contratApi.getAll({ carId: id }),
-      depenseApi.getAll(id),
-      visiteApi.getAll({ carId: id }),
-      vidangeApi.getAll({ carId: id })
-    ]);
-    
-    fetchedCar.reservations = fetchedReservations;
-    fetchedCar.contrats = fetchedContrats;
-    
-    const mDepenses = [
-      ...fetchedVidanges.map((v: any) => ({
-        ...v,
-        amount: v.amount || v.cost || 0,
-        category: 'VIDANGE',
-        description: `Vidange auto: ${v.oilType} | KM: ${v.mileageAtChange || v.mileageAtVidange}`
-      })),
-      ...fetchedVisites.map((v: any) => ({
-        ...v,
-        amount: v.cost || 0,
-        category: 'VISITE',
-        description: `Visite Technique auto | KM: ${v.mileageAtVisit}`
-      }))
-    ];
-
-    const fDepenses = [...fetchedDepenses];
-    mDepenses.forEach(m => {
-      const exists = fetchedDepenses.some((d: any) => 
-        d.category === m.category && 
-        new Date(d.date).toDateString() === new Date(m.date).toDateString() &&
-        Math.abs((d.amount || d.cost || 0) - (m.amount || 0)) < 0.01
-      );
-      if (!exists) fDepenses.push(m);
-    });
-
-    fetchedCar.depenses = fDepenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    fetchedCar.visites = fetchedVisites;
-    fetchedCar.vidanges = fetchedVidanges;
-    car.value = fetchedCar;
-};
-
 // Update existing delete logic to handle different types
 const executeDelete = async () => {
   if (!adminPassword.value) return;
@@ -2818,6 +3216,24 @@ const executeDelete = async () => {
     submittingAction.value = false;
   }
 };
+
+watch(() => route.params.id as string, (newId: string) => {
+  if (newId) {
+    const fromCache = dataCache.cars.find((c: any) => c._id === newId);
+    if (fromCache) {
+      car.value = {
+        ...fromCache,
+        reservations: [],
+        contrats: [],
+        depenses: [],
+        visites: [],
+        vidanges: [],
+        documents: fromCache.documents || []
+      };
+    }
+    refreshCarData();
+  }
+});
 </script>
 
 <style scoped>

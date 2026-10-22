@@ -103,6 +103,67 @@ export class LotContratService {
       .exec();
   }
 
+  async getNextAvailableNumber(agenceId?: string): Promise<{
+    recommendedStart: number;
+    recommendedEnd: number;
+    formattedStart: string;
+    formattedEnd: string;
+    lastUsedNumber: number;
+    highestCarnetEnd: number;
+  }> {
+    let query: any = {};
+    if (agenceId && Types.ObjectId.isValid(agenceId)) {
+      query = { agence: new Types.ObjectId(agenceId) };
+    }
+
+    const carnets = await this.lotModel
+      .find(query)
+      .select('startNumber endNumber currentNumber numberPadding')
+      .exec();
+
+    let highestCarnetEnd = 0;
+    let highestCarnetCurrent = 0;
+    let defaultPadding = 6;
+
+    for (const c of carnets) {
+      if (c.endNumber > highestCarnetEnd) highestCarnetEnd = c.endNumber;
+      if (c.currentNumber > highestCarnetCurrent) highestCarnetCurrent = c.currentNumber;
+      if (c.numberPadding) defaultPadding = c.numberPadding;
+    }
+
+    // Inspect contracts in system to find highest existing numeric reference
+    const contracts = await this.contratModel
+      .find({}, 'reference car')
+      .populate('car', 'agence')
+      .exec();
+
+    let highestContractRef = 0;
+    for (const contrat of contracts) {
+      const num = this.extractRefNumber(contrat.reference);
+      if (num !== null && num > highestContractRef) {
+        highestContractRef = num;
+      }
+    }
+
+    const lastUsedNumber = Math.max(
+      highestCarnetEnd,
+      highestContractRef,
+      highestCarnetCurrent > 0 ? highestCarnetCurrent - 1 : 0,
+    );
+
+    const recommendedStart = lastUsedNumber > 0 ? lastUsedNumber + 1 : 1;
+    const recommendedEnd = recommendedStart + 49;
+
+    return {
+      recommendedStart,
+      recommendedEnd,
+      formattedStart: String(recommendedStart).padStart(defaultPadding, '0'),
+      formattedEnd: String(recommendedEnd).padStart(defaultPadding, '0'),
+      lastUsedNumber,
+      highestCarnetEnd,
+    };
+  }
+
   async create(data: {
     name: string;
     agence: string;
@@ -233,7 +294,8 @@ export class LotContratService {
               {
                 amount: totalTimbreAmount,
                 date: new Date(),
-                description: `Frais de timbre fiscal carnet « ${lot.name} » (${agence?.name || 'Agence'}) : ${totalDays} jour(s) de location (${validContratsCount} contrats à ${timbreValue} TND/jour)`,
+                category: 'Frais sur contrat',
+                description: `Frais sur contrat carnet « ${lot.name} » (${agence?.name || 'Agence'}) : ${totalDays} jour(s) de location (${validContratsCount} contrats à ${timbreValue} TND/jour)`,
               },
               { new: true },
             );
@@ -243,8 +305,8 @@ export class LotContratService {
             const created = new this.depenseModel({
               date: new Date(),
               amount: totalTimbreAmount,
-              category: 'Timbre fiscal',
-              description: `Frais de timbre fiscal carnet « ${lot.name} » (${agence?.name || 'Agence'}) : ${totalDays} jour(s) de location (${validContratsCount} contrats à ${timbreValue} TND/jour)`,
+              category: 'Frais sur contrat',
+              description: `Frais sur contrat carnet « ${lot.name} » (${agence?.name || 'Agence'}) : ${totalDays} jour(s) de location (${validContratsCount} contrats à ${timbreValue} TND/jour)`,
             });
             savedDepense = await created.save();
           }
@@ -445,6 +507,74 @@ export class LotContratService {
     }
 
     return lot.save();
+  }
+
+  async recalculateCurrentNumber(lotId: string): Promise<LotContratDocument> {
+    const lot = await this.lotModel
+      .findById(lotId)
+      .populate('agence')
+      .populate(this.populateContrats)
+      .exec();
+
+    if (!lot) {
+      throw new NotFoundException(`Carnet #${lotId} not found`);
+    }
+
+    // 1. Gather all contract references attached to this carnet
+    const attachedRefs: number[] = [];
+    if (lot.contrats && lot.contrats.length > 0) {
+      for (const c of lot.contrats as any[]) {
+        if (!c || c.isDeleted) continue;
+        const ref = typeof c === 'object' ? c.reference : undefined;
+        const num = this.extractRefNumber(ref);
+        if (num !== null && num >= lot.startNumber && num <= lot.endNumber) {
+          attachedRefs.push(num);
+        }
+      }
+    }
+
+    // 2. Also check if there are existing contracts in the database within [startNumber, endNumber]
+    // that should be linked to this carnet
+    const inRangeContracts = await this.contratModel
+      .find({})
+      .select('_id reference lot')
+      .exec();
+
+    if (!lot.contrats) lot.contrats = [];
+
+    for (const c of inRangeContracts) {
+      const num = this.extractRefNumber(c.reference);
+      if (num !== null && num >= lot.startNumber && num <= lot.endNumber) {
+        if (!attachedRefs.includes(num)) {
+          attachedRefs.push(num);
+        }
+        const alreadyInLot = (lot.contrats as any[]).some(
+          (lc) => (lc._id ? lc._id.toString() : lc.toString()) === c._id.toString(),
+        );
+        if (!alreadyInLot) {
+          lot.contrats.push(c._id as any);
+          if (!c.lot || c.lot.toString() !== lot._id.toString()) {
+            c.lot = lot._id as any;
+            await c.save();
+          }
+        }
+      }
+    }
+
+    // 3. Compute the next sequential number
+    let calculatedNext = lot.startNumber;
+    if (attachedRefs.length > 0) {
+      const maxUsed = Math.max(...attachedRefs);
+      calculatedNext = maxUsed + 1;
+    }
+
+    lot.currentNumber = calculatedNext;
+    if (lot.currentNumber > lot.endNumber) {
+      lot.status = 'ferme';
+    }
+
+    await lot.save();
+    return this.findOne(lotId);
   }
 
   async removeContratFromLot(

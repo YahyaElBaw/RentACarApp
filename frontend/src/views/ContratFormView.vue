@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed, watch } from 'vue';
+import { ref, reactive, onMounted, onActivated, computed, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { carApi, clientApi, contratApi, getImageUrl, settingApi, agenceApi, lotContratApi } from '@/api';
 import { formatDate } from '@/lib/utils';
@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { 
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter
 } from '@/components/ui/dialog';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useAuthStore } from '@/stores/auth';
@@ -543,10 +543,23 @@ const startConfiguration = () => {
   }
 };
 
+const closeRefModal = () => {
+  isRefModalOpen.value = false;
+  manualReference.value = '';
+  router.push('/contrats');
+};
+
 // Auto-redirect if modal closed without reference
 watch(isRefModalOpen, (isOpen) => {
   if (!isOpen && !manualReference.value && !route.query.contractNumber) {
     router.push('/contrats');
+  }
+});
+
+onActivated(() => {
+  if (!route.query.contractNumber && (!manualReference.value || manualReference.value.toString().length !== 6)) {
+    manualReference.value = '';
+    isRefModalOpen.value = true;
   }
 });
 </script>
@@ -1121,7 +1134,12 @@ watch(isRefModalOpen, (isOpen) => {
 
     <!-- IDENTIFICATION MODAL (Code Contrat) -->
     <Dialog v-model:open="isRefModalOpen">
-      <DialogContent hideClose class="sm:max-w-xl bg-white border border-slate-200/80 shadow-[0_25px_70px_-15px_rgba(15,23,42,0.25)] p-0 overflow-hidden text-slate-900 rounded-[2.5rem] max-h-[92vh] flex flex-col z-[250]">
+      <DialogContent 
+        hideClose 
+        @pointer-down-outside.prevent="closeRefModal"
+        @escape-key-down="closeRefModal"
+        class="sm:max-w-xl bg-white border border-slate-200/80 shadow-[0_25px_70px_-15px_rgba(15,23,42,0.25)] p-0 overflow-hidden text-slate-900 rounded-[2.5rem] max-h-[92vh] flex flex-col z-[250]"
+      >
         
         <!-- Header Banner -->
         <div class="px-8 py-6 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white relative overflow-hidden shrink-0 flex items-center justify-between border-b border-white/10">
@@ -1141,11 +1159,11 @@ watch(isRefModalOpen, (isOpen) => {
           </div>
           <button 
             type="button" 
-            @click="router.push('/contrats')" 
-            class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white flex items-center justify-center transition-all active:scale-90"
+            @click="closeRefModal" 
+            class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white flex items-center justify-center transition-all duration-300 hover:rotate-90 active:scale-90 cursor-pointer relative z-20"
             title="Fermer et retourner à la liste"
           >
-            <X class="w-4 h-4" />
+            <X class="w-5 h-5" />
           </button>
         </div>
 
@@ -1396,8 +1414,8 @@ watch(isRefModalOpen, (isOpen) => {
           <Button 
             type="button"
             variant="ghost" 
-            @click="router.push('/contrats')"
-            class="w-full sm:w-auto px-5 h-12 text-slate-400 hover:text-slate-800 font-black uppercase text-[10px] tracking-widest rounded-xl transition-all flex items-center justify-center gap-2"
+            @click="closeRefModal"
+            class="w-full sm:w-auto px-5 h-12 text-slate-400 hover:text-slate-800 font-black uppercase text-[10px] tracking-widest rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <ArrowLeft class="w-3.5 h-3.5" /> Annuler
           </Button>

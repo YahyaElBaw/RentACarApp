@@ -6,7 +6,7 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem('token') || localStorage.getItem('token');
+  const token = sessionStorage.getItem('token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -16,11 +16,20 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && !error.config.url.includes('/auth/login') && !error.config.url.includes('/auth/logout')) {
+    const errorMsg = String(error.response?.data?.message || '').toLowerCase();
+    const isPasswordError = errorMsg.includes('mot de passe') || errorMsg.includes('password');
+    if (
+      error.response?.status === 401 &&
+      !isPasswordError &&
+      !error.config?.url?.includes('/auth/login') &&
+      !error.config?.url?.includes('/auth/logout')
+    ) {
       sessionStorage.removeItem('token');
       sessionStorage.removeItem('user');
+      sessionStorage.removeItem('loginAt');
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      localStorage.removeItem('loginAt');
       window.dispatchEvent(new CustomEvent('auth:logout'));
       router.push('/login');
     }
@@ -57,39 +66,52 @@ export const dashboardApi = {
   getStats: (params?: any) => api.get('/dashboard', { params }).then(res => res.data),
   getAlerts: () => api.get('/dashboard/alerts').then(res => res.data),
   getAppVersion: () => api.get('/version').then(res => res.data),
-  dismissAlert: (key: string, password: string, alertData?: { code?: string; type?: string; message?: string; metadata?: any }) =>
-    api.post('/dashboard/alerts/dismiss', { key, password, ...alertData }).then(res => res.data),
-  bulkDismissAlert: (alerts: Array<{ key: string; code?: string; type?: string; message?: string; metadata?: any }>, password: string) =>
-    api.post('/dashboard/alerts/bulk-dismiss', { alerts, password }).then(res => res.data),
+  getExchangeRates: async () => {
+    try {
+      const res = await api.get('/dashboard/exchange-rates');
+      if (res?.data && res.data.rates) {
+        return res.data;
+      }
+    } catch {}
+
+    // Fallback 1: open.er-api.com
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch('https://open.er-api.com/v6/latest/TND', { signal: controller.signal });
+      clearTimeout(timeoutId);
+      const data = await res.json();
+      if (data?.rates) return data;
+    } catch {}
+
+    // Fallback 2: exchangerate-api v4
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch('https://api.exchangerate-api.com/v4/latest/TND', { signal: controller.signal });
+      clearTimeout(timeoutId);
+      const data = await res.json();
+      if (data?.rates) return data;
+    } catch {}
+
+    return null;
+  },
+  dismissAlert: (key: string, password?: string, alertData?: { code?: string; type?: string; message?: string; metadata?: any }) =>
+    api.post('/dashboard/alerts/dismiss', { key, ...(password ? { password } : {}), ...alertData }).then(res => res.data),
+  bulkDismissAlert: (alerts: Array<{ key: string; code?: string; type?: string; message?: string; metadata?: any }>, password?: string) =>
+    api.post('/dashboard/alerts/bulk-dismiss', { alerts, ...(password ? { password } : {}) }).then(res => res.data),
   getRemovedAlerts: (code?: string) =>
     api.get('/dashboard/alerts/removed', { params: { code } }).then(res => res.data),
   getDismissedKeys: () =>
     api.get('/dashboard/alerts/dismissed-keys').then(res => res.data),
   restoreAlert: (id: string) =>
     api.patch(`/dashboard/alerts/restore/${id}`).then(res => res.data),
-  permanentDeleteAlert: (id: string) =>
-    api.delete(`/dashboard/alerts/permanent/${id}`).then(res => res.data),
+  permanentDeleteAlert: (id: string, password?: string) =>
+    api.delete(`/dashboard/alerts/permanent/${id}`, { data: { password }, params: { password } }).then(res => res.data),
   bulkRestoreAlerts: (ids: string[]) =>
     api.post('/dashboard/alerts/bulk-restore', { ids }).then(res => res.data),
-  bulkPermanentDeleteAlerts: (ids: string[]) =>
-    api.post('/dashboard/alerts/bulk-permanent-delete', { ids }).then(res => res.data),
-};
-
-export const gpsApi = {
-  getPositions: () => api.get('/gps/positions').then(res => res.data),
-  getSpeedAlerts: (limit = 50) => api.get('/gps/speed-alerts', { params: { limit } }).then(res => res.data),
-  deleteSpeedAlert: (id: string) => api.delete(`/gps/speed-alerts/${id}`).then(res => res.data),
-  getKmToday: () => api.get('/gps/km-today').then(res => res.data),
-  testSpeedAlert: (carId: string) => api.post('/gps/test-speed-alert', { carId }).then(res => res.data),
-  deleteMileageAlert: (id: string) => api.delete(`/gps/km-alerts/${id}`).then(res => res.data),
-  getHistory: (carId: string, from?: string, to?: string, limit = 10000) =>
-    api.get(`/gps/history/${carId}`, { params: { from, to, limit } }).then(res => res.data),
-  getHistoryStats: (carId: string, from?: string, to?: string) =>
-    api.get(`/gps/history/${carId}/stats`, { params: { from, to } }).then(res => res.data),
-  startTracking: (clientId?: string) => api.post('/gps/tracking/start', { clientId }).then(res => res.data),
-  stopTracking: (clientId?: string) => api.post('/gps/tracking/stop', { clientId }).then(res => res.data),
-  pingTracking: (clientId?: string) => api.post('/gps/tracking/ping', { clientId }).then(res => res.data),
-  getTrackingStatus: () => api.get('/gps/tracking/status').then(res => res.data),
+  bulkPermanentDeleteAlerts: (ids: string[], password?: string) =>
+    api.post('/dashboard/alerts/bulk-permanent-delete', { ids, password }).then(res => res.data),
 };
 
 export const carApi = {
@@ -112,7 +134,7 @@ export const contratApi = {
   getPdf: (id: string) => api.get(`/contrats/${id}/pdf`, { responseType: 'blob' }).then(res => res.data),
   close: (id: string, data: any) => api.patch(`/contrats/${id}/close`, data).then(res => res.data),
   update: (id: string, data: any) => api.patch(`/contrats/${id}`, data).then(res => res.data),
-  remove: (id: string, password: string) => api.delete(`/contrats/${id}`, { data: { password } }).then(res => res.data),
+  remove: (id: string, password?: string) => api.delete(`/contrats/${id}`, { data: { password } }).then(res => res.data),
   restore: (id: string) => api.patch(`/contrats/${id}/restore`).then(res => res.data),
   permanentDelete: (id: string, password?: string) => api.delete(`/contrats/${id}/permanent`, { data: { password } }).then(res => res.data),
 };
@@ -205,6 +227,10 @@ export const lotContratApi = {
   },
   detachContrat: (lotId: string, contratId: string) =>
     api.post(`/lot-contrats/${lotId}/detach-contrat`, { contratId }).then(res => res.data),
+  getNextNumber: (agenceId?: string) =>
+    api.get('/lot-contrats/next-number', { params: { agenceId } }).then(res => res.data),
+  recalculateCurrentNumber: (lotId: string) =>
+    api.post(`/lot-contrats/${lotId}/recalculate-current-number`).then(res => res.data),
   cleanupOutOfRange: () =>
     api.post('/lot-contrats/cleanup-out-of-range').then(res => res.data),
 };
@@ -213,6 +239,16 @@ export const presenceApi = {
   online: () => api.get('/presence/online').then(res => res.data),
   heartbeat: (data?: any) => api.post('/presence/heartbeat', data || {}).then(res => res.data),
   logout: () => api.post('/presence/logout').then(res => res.data),
+};
+
+export const databaseApi = {
+  getStatus: () => api.get('/database/status').then(res => res.data),
+  resolveUri: (uri: string) => api.post('/database/resolve', { uri }).then(res => res.data),
+  addDatabase: (data: { name: string; uri: string; autoClone?: boolean }) => api.post('/database/add', data).then(res => res.data),
+  syncDatabase: (id: string) => api.post(`/database/sync/${id}`).then(res => res.data),
+  failoverDatabase: (id: string) => api.post(`/database/failover/${id}`).then(res => res.data),
+  deleteDatabase: (id: string) => api.delete(`/database/${id}`).then(res => res.data),
+  updateSettings: (data: { autoFailover?: boolean; realtimeSync?: boolean; maxLatencyMs?: number }) => api.patch('/database/settings', data).then(res => res.data),
 };
 
 export const getImageUrl = (path: string) => {

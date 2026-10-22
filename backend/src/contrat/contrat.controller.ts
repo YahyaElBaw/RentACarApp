@@ -134,6 +134,15 @@ export class ContratController {
       name: `${user.firstName} ${user.lastName}`,
     };
 
+    // Only super_admin can alter contract reference number
+    if (
+      (contratData.reference !== undefined || contratData.contractNumber !== undefined) &&
+      user.role !== 'super_admin'
+    ) {
+      delete contratData.reference;
+      delete contratData.contractNumber;
+    }
+
     return this.contratService.update(id, contratData, actor);
   }
 
@@ -151,15 +160,12 @@ export class ContratController {
       throw new ForbiddenException('Only administrators can delete contracts');
     }
 
-    if (!password) {
-      throw new UnauthorizedException(
-        'Password is required to delete a contract',
-      );
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      throw new BadRequestException('Invalid password');
+    // Password optional for soft delete (moving to trash)
+    if (password) {
+      const isMatch = await bcrypt.compare(password, user.password);
+      if (!isMatch) {
+        throw new BadRequestException('Invalid password');
+      }
     }
 
     const actor = {
@@ -206,11 +212,15 @@ export class ContratController {
       throw new ForbiddenException('Only super administrators can permanently delete contracts');
     }
 
-    if (password) {
-      const isMatch = await bcrypt.compare(password, user.password);
-      if (!isMatch) {
-        throw new BadRequestException('Invalid password');
-      }
+    if (!password) {
+      throw new BadRequestException(
+        'Password is required to permanently delete a contract',
+      );
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      throw new BadRequestException('Invalid password');
     }
 
     const actor = {

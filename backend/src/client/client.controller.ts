@@ -29,7 +29,7 @@ export class ClientController {
   @Post()
   @UseGuards(JwtAuthGuard)
   create(@Body() createClientDto: any, @Request() req: any) {
-    return this.clientService.create(createClientDto, req.user.id);
+    return this.clientService.create(createClientDto, req.user);
   }
 
   @Get()
@@ -83,7 +83,7 @@ export class ClientController {
       if (!isMatch) throw new BadRequestException('Invalid admin password');
     }
 
-    return this.clientService.update(id, updateClientDto);
+    return this.clientService.update(id, updateClientDto, req.user);
   }
 
   @Delete(':id')

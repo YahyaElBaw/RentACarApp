@@ -13,18 +13,6 @@ import {
   SpeedAlert,
   SpeedAlertSchema,
 } from './schemas/speed-alert.schema';
-import {
-  CarKmDay,
-  CarKmDaySchema,
-} from './schemas/car-km-day.schema';
-import {
-  MileageAlert,
-  MileageAlertSchema,
-} from './schemas/mileage-alert.schema';
-import {
-  GpsHistory,
-  GpsHistorySchema,
-} from './schemas/gps-history.schema';
 import { Contrat, ContratSchema } from '../contrat/schemas/contrat.schema';
 import { Setting, SettingSchema } from '../setting/schemas/setting.schema';
 
@@ -35,9 +23,6 @@ import { GpsLiveTrackerService } from './gps-live-tracker.service';
     MongooseModule.forFeature([
       { name: CarPosition.name, schema: CarPositionSchema },
       { name: SpeedAlert.name, schema: SpeedAlertSchema },
-      { name: CarKmDay.name, schema: CarKmDaySchema },
-      { name: MileageAlert.name, schema: MileageAlertSchema },
-      { name: GpsHistory.name, schema: GpsHistorySchema },
       { name: Contrat.name, schema: ContratSchema },
       { name: Setting.name, schema: SettingSchema },
     ]),

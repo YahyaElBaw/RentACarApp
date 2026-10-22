@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import { useComptabiliteLock } from '@/composables/useComptabiliteLock';
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -41,9 +42,7 @@ const router = createRouter({
     },
     {
       path: '/fleet-map',
-      name: 'fleet-map',
-      component: () => import('../views/FleetMapView.vue'),
-      meta: { title: 'Suivi Flotte' }
+      redirect: '/'
     },
     {
       path: '/clients',
@@ -81,7 +80,7 @@ const router = createRouter({
     {
       path: '/depenses',
       name: 'depenses',
-      component: () => import('../views/DepenseListView.vue')
+      redirect: { path: '/comptabilite', query: { tab: 'depenses' } }
     },
     {
       path: '/comptabilite',
@@ -124,6 +123,12 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   const authStore = useAuthStore();
+
+  // Enforce 3h forced auto logout check on navigation
+  if (authStore.isAuthenticated && authStore.checkSessionExpiration()) {
+    return { name: 'login', query: { expired: '3h' } };
+  }
+
   const isAuthenticated = authStore.isAuthenticated;
   const isAdmin = authStore.isAdmin;
 
@@ -140,6 +145,14 @@ router.beforeEach((to) => {
     if (to.meta.admin && !isAdmin) return { name: 'dashboard' };
     if (to.meta.superAdmin && !authStore.isSuperAdmin) return { name: 'dashboard' };
     return true;
+  }
+});
+
+router.afterEach((to) => {
+  // Lock Comptabilité whenever leaving the /comptabilite route
+  if (to.path !== '/comptabilite') {
+    const { lock } = useComptabiliteLock();
+    lock();
   }
 });
 

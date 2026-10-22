@@ -44,22 +44,25 @@ export class AuthService {
     }
 
     console.log(`Login successful for CIN: ${cin}`);
-    await this.logService.add({
+    // Record login audit log asynchronously without blocking login response
+    this.logService.add({
       action: 'LOGIN',
       actorId: user._id.toString(),
       actorName: `${user.firstName} ${user.lastName}`,
       role: user.role,
       detail: `Connexion réussie pour ${user.firstName} ${user.lastName} (${cin})`,
-    });
+    }).catch(err => console.error('Background logService error:', err));
 
     const fullName = `${user.firstName} ${user.lastName}`;
-    await this.presenceService.heartbeat(
+    // Send presence heartbeat and events asynchronously without blocking login response
+    this.presenceService.heartbeat(
       user._id.toString(),
       fullName,
       user.role,
       device,
-    );
-    this.eventsGateway.broadcastOnlineUsers();
+    ).then(() => {
+      this.eventsGateway.broadcastOnlineUsers();
+    }).catch(err => console.error('Background presenceService error:', err));
 
     this.eventsGateway.broadcastDataChange('user:login', {
       userId: user._id.toString(),

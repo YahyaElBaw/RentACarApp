@@ -11,8 +11,8 @@ import {
   XCircle, AlertCircle,
   ChevronRight, ClipboardList,
   ShieldAlert, Lock, Eye, EyeOff, Printer,
-  ChevronDown, User, MapPin, Fuel,
-  CalendarClock, Banknote, NotepadText, X, BookOpen, Edit, Trash2
+  ChevronDown, User, MapPin, Fuel, Search,
+  CalendarClock, Banknote, NotepadText, X, BookOpen, Edit, Trash2, Hash
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,12 +23,14 @@ import {
 } from '@/components/ui/dialog';
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog';
 import { useAuthStore } from '@/stores/auth';
+import { useDataCacheStore } from '@/stores/dataCache';
 import { usePasswordGuard, handlePasswordError } from '@/composables/usePasswordGuard';
 import { useToast } from 'primevue/usetoast';
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const cacheStore = useDataCacheStore();
 const toast = useToast();
 const guard = usePasswordGuard();
 const contrat = ref<any>(null);
@@ -64,33 +66,31 @@ const onCarnetUpdated = async () => {
 
 // Deletion State
 const showDeleteDialog = ref(false);
-const deletePassword = ref('');
-const showDeletePassword = ref(false);
-const deleteError = ref('');
 
 const openDeleteDialog = () => {
-  deletePassword.value = '';
-  deleteError.value = '';
   showDeleteDialog.value = true;
 };
 
 const submitDelete = async () => {
-  if (!deletePassword.value) {
-    deleteError.value = 'Le mot de passe est obligatoire.';
-    return;
-  }
-
   deleting.value = true;
-  deleteError.value = '';
   try {
-    await contratApi.remove(contrat.value._id, deletePassword.value);
-    guard.reset();
+    await contratApi.remove(contrat.value._id);
     showDeleteDialog.value = false;
+    toast.add({
+      severity: 'success',
+      summary: 'Corbeille',
+      detail: `Le contrat #${contrat.value.reference} a été déplacé dans la corbeille.`,
+      life: 3000
+    });
     router.push('/contrats');
   } catch (err: any) {
-    console.error('Erreur lors de la suppression:', err);
-    if (handlePasswordError(err, toast)) return;
-    deleteError.value = err.response?.data?.message || 'Une erreur est survenue.';
+    console.error('Erreur lors du déplacement dans la corbeille:', err);
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur',
+      detail: err.response?.data?.message || 'Une erreur est survenue lors de la suppression.',
+      life: 4000
+    });
   } finally {
     deleting.value = false;
   }
@@ -109,6 +109,7 @@ const clients = ref<any[]>([]);
 const selectedClient1 = ref('');
 const selectedClient2 = ref('');
 const editForm = ref({
+  reference: '',
   car: '',
   carDailyRate: 0,
   clients: [] as string[],
@@ -149,8 +150,37 @@ const isRefWithinSelectedLot = computed(() => {
   return num >= selectedLotInfo.value.startNumber && num <= selectedLotInfo.value.endNumber;
 });
 
+const clientSearch = ref('');
+const displayClients = computed(() => {
+  const query = clientSearch.value.trim().toLowerCase();
+  const sel1 = selectedClient1.value;
+  const sel2 = selectedClient2.value;
+  const list = clients.value;
+  if (!list || list.length === 0) return [];
+
+  if (!query) {
+    const top = list.slice(0, 60);
+    for (const c of list) {
+      if ((c._id === sel1 || c._id === sel2) && !top.some((t: any) => t._id === c._id)) {
+        top.unshift(c);
+      }
+    }
+    return top;
+  }
+
+  return list.filter((c: any) => {
+    if (c._id === sel1 || c._id === sel2) return true;
+    const full = `${c.lastName || ''} ${c.firstName || ''} ${c.cin || ''} ${c.phone || ''}`.toLowerCase();
+    return full.includes(query);
+  }).slice(0, 80);
+});
+
+let openingEditDialog = false;
 const openEditDialog = async () => {
+  if (openingEditDialog || showEditDialog.value) return;
+  openingEditDialog = true;
   editError.value = '';
+  clientSearch.value = '';
   
   if (contrat.value) {
     const startObj = new Date(contrat.value.startDate);
@@ -164,6 +194,7 @@ const openEditDialog = async () => {
 
     skipCarWatch.value = true;
     editForm.value = {
+      reference: contrat.value.reference || '',
       car: contrat.value.car?._id || '',
       carDailyRate: contrat.value.carDailyRate !== undefined ? contrat.value.carDailyRate : (contrat.value.car?.dailyRate || 0),
       clients: contrat.value.clients ? contrat.value.clients.map((c: any) => c._id) : [],
@@ -196,15 +227,15 @@ const openEditDialog = async () => {
   showEditDialog.value = true;
   
   try {
-    const [carsData, clientsData, settingsData, lotsData] = await Promise.all([
-      carApi.getAll(),
-      clientApi.getAll(),
-      settingApi.get(),
-      lotContratApi.getAll().catch(() => [])
+    const [carsData, clientsData, lotsData, settingsData] = await Promise.all([
+      cars.value.length > 0 ? cars.value : cacheStore.getCars(),
+      clients.value.length > 0 ? clients.value : cacheStore.getClients(),
+      availableLots.value.length > 0 ? availableLots.value : lotContratApi.getAll().catch(() => []),
+      agencies.value.length > 0 ? null : settingApi.get().catch(() => null)
     ]);
-    cars.value = carsData.filter((c: any) => !c.disabled);
-    clients.value = clientsData.filter((c: any) => !c.disabled);
-    availableLots.value = lotsData || [];
+    cars.value = (carsData || []).filter((c: any) => !c.disabled);
+    clients.value = (clientsData || []).filter((c: any) => !c.disabled);
+    if (lotsData) availableLots.value = lotsData;
     if (settingsData?.agencies) {
       agencies.value = settingsData.agencies;
     }
@@ -220,6 +251,8 @@ const openEditDialog = async () => {
     }
   } catch (err) {
     console.error('Erreur lors du chargement des voitures/clients/lots:', err);
+  } finally {
+    openingEditDialog = false;
   }
 };
 
@@ -300,13 +333,21 @@ const submitEdit = async (force = false) => {
   try {
     const payload = {
       ...editForm.value,
+      reference: editForm.value.reference !== undefined ? String(editForm.value.reference).trim() : undefined,
       startDate: new Date(`${editForm.value.startDate}T${editForm.value.startTime}:00`).toISOString(),
       endDate: new Date(`${editForm.value.endDate}T${editForm.value.endTime}:00`).toISOString(),
       lot: editForm.value.lot || null,
       force: force
     };
     const updated = await contratApi.update(contrat.value._id, payload);
-    if (updated) contrat.value = updated;
+    if (updated) {
+      contrat.value = updated;
+      closureForm.value.returnMileage = updated.car?.mileage || 0;
+      closureForm.value.isPaid = updated.isPaid || false;
+    }
+    cacheStore.invalidateContrats();
+    cacheStore.invalidateDashboard();
+    window.dispatchEvent(new CustomEvent('contract:change', { detail: updated }));
     showEditDialog.value = false;
     toast.add({
       severity: 'success',
@@ -314,7 +355,6 @@ const submitEdit = async (force = false) => {
       detail: force ? 'Modification enregistrée (conflit forcé).' : 'Le contrat a été mis à jour avec succès.',
       life: 3000
     });
-    await fetchContrat();
   } catch (err: any) {
     console.error('Erreur lors de la modification:', err);
     if (handlePasswordError(err, toast)) {
@@ -421,7 +461,7 @@ const submitReturnMileage = async () => {
   }
   savingReturnMileage.value = true;
   try {
-    await contratApi.close(contrat.value._id, {
+    const updated = await contratApi.close(contrat.value._id, {
       closureType: contrat.value.closureType || 'terminé',
       returnMileage: returnMileageInput.value,
       carStateAtReturn: contrat.value.carStateAtReturn || 'disponible',
@@ -429,7 +469,10 @@ const submitReturnMileage = async () => {
       isPaid: contrat.value.isPaid || false
     });
     showReturnMileageAlert.value = false;
-    await fetchContrat();
+    if (updated) {
+      contrat.value = { ...contrat.value, ...updated, returnMileage: returnMileageInput.value };
+    }
+    await fetchContrat(false);
   } catch (err) {
     console.error('Erreur lors de la sauvegarde du kilométrage:', err);
     alert('Une erreur est survenue lors de la sauvegarde.');
@@ -443,11 +486,12 @@ const openClientModal = (client: any) => {
   showClientModal.value = true;
 };
 
-const fetchContrat = async () => {
-  loading.value = true;
+const fetchContrat = async (showLoading = true) => {
+  if (showLoading) loading.value = true;
   try {
     const id = route.params.id as string;
-    contrat.value = await contratApi.getOne(id);
+    const res = await contratApi.getOne(id);
+    contrat.value = res;
     if (contrat.value) {
       closureForm.value.returnMileage = contrat.value.car?.mileage || 0;
       closureForm.value.isPaid = contrat.value.isPaid || false;
@@ -455,7 +499,7 @@ const fetchContrat = async () => {
   } catch (err) {
     console.error('Erreur lors du chargement du contrat:', err);
   } finally {
-    loading.value = false;
+    if (showLoading) loading.value = false;
   }
 };
 
@@ -482,6 +526,12 @@ onMounted(async () => {
   }
   if (route.query.edit === 'true' || route.query.edit === '1') {
     openEditDialog();
+  }
+});
+
+watch(() => route.params.id as string, (newId: string) => {
+  if (newId) {
+    fetchContrat();
   }
 });
 
@@ -539,7 +589,7 @@ const getPrintFieldValue = (fieldKey: string, customVal = '') => {
     case 'client1LastName': return client1?.lastName || '';
     case 'client1Cin': return client1?.cin || '';
     case 'client1CinDate': return client1?.cinDate ? formatDate(client1.cinDate) : '';
-    case 'client1Phone': return (client1?.phoneCountryCode || '+216') + ' ' + (client1?.phone || '');
+    case 'client1Phone': return client1?.phone ? ((client1.phoneCountryCode ? client1.phoneCountryCode + ' ' : '') + client1.phone) : '';
     case 'client1Birthday': return client1?.birthday ? formatDate(client1.birthday) : '';
     case 'client1License': return client1?.drivingLicense || '';
     case 'client1LicenseDate': return client1?.licenseDate ? formatDate(client1.licenseDate) : '';
@@ -552,7 +602,7 @@ const getPrintFieldValue = (fieldKey: string, customVal = '') => {
     case 'client2LastName': return client2?.lastName || '';
     case 'client2Cin': return client2?.cin || '';
     case 'client2CinDate': return client2?.cinDate ? formatDate(client2.cinDate) : '';
-    case 'client2Phone': return client2 ? (client2.phoneCountryCode || '+216') + ' ' + (client2.phone || '') : '';
+    case 'client2Phone': return client2?.phone ? ((client2.phoneCountryCode ? client2.phoneCountryCode + ' ' : '') + client2.phone) : '';
     case 'client2Birthday': return client2?.birthday ? formatDate(client2.birthday) : '';
     case 'client2License': return client2?.drivingLicense || '';
     case 'client2LicenseDate': return client2?.licenseDate ? formatDate(client2.licenseDate) : '';
@@ -699,9 +749,27 @@ const submitCloture = async () => {
   }
   cloturing.value = true;
   try {
-    await contratApi.close(contrat.value._id, closureForm.value);
+    const updated = await contratApi.close(contrat.value._id, closureForm.value);
     showCloseDialog.value = false;
-    await fetchContrat();
+    if (updated) {
+      contrat.value = {
+        ...contrat.value,
+        ...updated,
+        status: updated.status || (closureForm.value.closureType === 'terminé' ? 'terminé' : 'clôturé'),
+        returnMileage: closureForm.value.returnMileage,
+        carStateAtReturn: closureForm.value.carStateAtReturn,
+        closureType: closureForm.value.closureType,
+        closureNotes: closureForm.value.closureNotes,
+        isPaid: closureForm.value.isPaid
+      };
+    }
+    toast.add({
+      severity: 'success',
+      summary: 'Contrat clôturé',
+      detail: 'Le contrat a été clôturé avec succès.',
+      life: 3000
+    });
+    await fetchContrat(false);
   } catch (err) {
     console.error('Erreur lors de la clôture du contrat:', err);
     alert('Une erreur est survenue lors de la clôture.');
@@ -1043,19 +1111,26 @@ const submitCloture = async () => {
 
       </div>
       <!-- DIALOGS -->
-      <PasswordConfirmDialog
-        v-model:open="showDeleteDialog"
-        v-model:password="deletePassword"
-        title="Accès"
-        subtitle="Administrateur"
-        description="Saisissez votre mot de passe pour supprimer ce contrat"
-        placeholder="••••••••"
-        confirm-label="Confirmer"
-        loading-label="Suppression..."
-        :loading="deleting"
-        :error="deleteError"
-        @confirm="submitDelete"
-      />
+      <!-- Soft Delete Confirmation Dialog -->
+      <Dialog v-model:open="showDeleteDialog">
+        <DialogContent class="max-w-md bg-white rounded-3xl p-6 text-foreground border border-slate-200 shadow-2xl">
+          <DialogHeader class="space-y-2">
+            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-2">
+              <Trash2 class="w-6 h-6 stroke-[2.2]" />
+            </div>
+            <DialogTitle class="text-xl font-black uppercase text-slate-900">Déplacer vers la corbeille</DialogTitle>
+            <DialogDescription class="text-xs text-slate-500 font-bold">
+              Le contrat #{{ contrat?.reference }} sera déplacé vers la corbeille. Le super administrateur pourra le restaurer ou le supprimer définitivement.
+            </DialogDescription>
+          </DialogHeader>
+          <div class="flex justify-end gap-3 mt-6">
+            <Button variant="outline" @click="showDeleteDialog = false" class="rounded-xl font-black text-xs uppercase">Annuler</Button>
+            <Button @click="submitDelete" :loading="deleting" class="bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-black text-xs uppercase">
+              Déplacer dans la corbeille
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <!-- EDIT CONTRAT DIALOG -->
       <Dialog v-if="showEditDialog" v-model:open="showEditDialog">
@@ -1081,6 +1156,39 @@ const submitCloture = async () => {
             <!-- Form Body -->
             <div class="p-10 space-y-9 overflow-y-auto flex-1 custom-scrollbar">
 
+               <!-- Numéro de Contrat (Référence) -->
+               <div class="bg-indigo-50/40 border border-indigo-100 rounded-2xl p-5 relative overflow-hidden">
+                  <div class="flex items-center justify-between mb-3">
+                     <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-xl bg-indigo-600/10 text-indigo-600 flex items-center justify-center shrink-0">
+                           <Hash class="w-4 h-4 stroke-[2.5]" />
+                        </div>
+                        <div>
+                           <label class="text-[10px] font-black uppercase tracking-wider text-slate-800">Numéro de Contrat</label>
+                           <p class="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Identifiant unique du contrat</p>
+                        </div>
+                     </div>
+                     <Badge v-if="authStore.isSuperAdmin" class="bg-indigo-600/10 text-indigo-700 border-indigo-200 text-[8px] font-black uppercase tracking-wider">
+                        Modifiable (Super Admin)
+                     </Badge>
+                     <Badge v-else class="bg-slate-200/80 text-slate-600 border-slate-300 text-[8px] font-black uppercase tracking-wider">
+                        Verrouillé
+                     </Badge>
+                  </div>
+                  <div class="relative">
+                     <input 
+                        type="text" 
+                        v-model="editForm.reference" 
+                        :disabled="!authStore.isSuperAdmin"
+                        :class="['form-field font-mono font-black text-sm tracking-wider uppercase', !authStore.isSuperAdmin ? 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200' : 'bg-white focus:border-indigo-600 text-slate-900 border-slate-300']"
+                        placeholder="ex: 000123"
+                     />
+                  </div>
+                  <p v-if="!authStore.isSuperAdmin" class="text-[9px] text-slate-400 font-bold uppercase tracking-wider mt-1.5 pl-1">
+                     Seul le Super Administrateur peut modifier le numéro officiel de contrat.
+                  </p>
+               </div>
+
                <!-- Affectation -->
                <div>
                   <div class="flex items-center gap-3 mb-6">
@@ -1101,10 +1209,13 @@ const submitCloture = async () => {
                         </div>
                      </div>
                      <div class="space-y-2">
-                        <label class="form-label">Cond. Principal</label>
+                        <div class="flex items-center justify-between">
+                           <label class="form-label">Cond. Principal</label>
+                           <span v-if="clients.length > 50" class="text-[8px] text-slate-400 font-bold uppercase">{{ displayClients.length }}/{{ clients.length }}</span>
+                        </div>
                         <div class="relative">
                            <select v-model="selectedClient1" class="form-field form-field-select">
-                              <option v-for="client in clients" :key="client._id" :value="client._id">
+                              <option v-for="client in displayClients" :key="client._id" :value="client._id">
                                  {{ client.lastName }} {{ client.firstName }} ({{ client.cin }})
                               </option>
                            </select>
@@ -1112,17 +1223,32 @@ const submitCloture = async () => {
                         </div>
                      </div>
                      <div class="space-y-2">
-                        <label class="form-label">Cond. Secondaire</label>
+                        <div class="flex items-center justify-between">
+                           <label class="form-label">Cond. Secondaire</label>
+                        </div>
                         <div class="relative">
                            <select v-model="selectedClient2" class="form-field form-field-select">
                               <option value="">Aucun</option>
-                              <option v-for="client in clients" :key="client._id" :value="client._id">
+                              <option v-for="client in displayClients" :key="client._id" :value="client._id">
                                  {{ client.lastName }} {{ client.firstName }} ({{ client.cin }})
                               </option>
                            </select>
                            <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
                         </div>
                      </div>
+                  </div>
+                  <!-- Driver Quick Filter Search (shows when client base is large) -->
+                  <div v-if="clients.length > 30" class="mt-3 relative">
+                     <Search class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                     <input 
+                        type="text" 
+                        v-model="clientSearch" 
+                        placeholder="Recherche rapide conducteur (Nom, Prénom, CIN)..." 
+                        class="w-full h-8 pl-9 pr-3 text-[10px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none transition-all placeholder:text-slate-400 font-medium" 
+                     />
+                     <button v-if="clientSearch" @click="clientSearch = ''" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                        <X class="w-3 h-3" />
+                     </button>
                   </div>
                </div>
 

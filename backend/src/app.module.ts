@@ -17,7 +17,6 @@ import { GpsModule } from './gps/gps.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { UploadModule } from './upload/upload.module';
-import { JourneeModule } from './journee/journee.module';
 import { SharedModule } from './shared/shared.module';
 import { SettingModule } from './setting/setting.module';
 import { AgenceModule } from './agence/agence.module';
@@ -26,6 +25,7 @@ import { LogModule } from './log/log.module';
 import { EventsModule } from './events/events.module';
 import { PresenceModule } from './presence/presence.module';
 import { PresenceInterceptor } from './presence/presence.interceptor';
+import { DatabaseModule } from './database/database.module';
 
 @Module({
   imports: [
@@ -37,8 +37,12 @@ import { PresenceInterceptor } from './presence/presence.interceptor';
           config.get<string>('MONGODB_URI') || 'mongodb://127.0.0.1:27017/rentacar',
         serverSelectionTimeoutMS: 5000,
         connectTimeoutMS: 5000,
+        maxPoolSize: 10, // Optimized for MongoDB Atlas M0 (Free Tier max 500 connections)
+        minPoolSize: 1,
+        maxIdleTimeMS: 30000, // Automatically close idle sockets after 30s
       }),
     }),
+    DatabaseModule,
     EventsModule,
     PresenceModule,
     SharedModule,
@@ -54,7 +58,6 @@ import { PresenceInterceptor } from './presence/presence.interceptor';
     AuthModule,
     UsersModule,
     UploadModule,
-    JourneeModule,
     SettingModule,
     AgenceModule,
     LotContratModule,

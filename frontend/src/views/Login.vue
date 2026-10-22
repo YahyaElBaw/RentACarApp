@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, computed } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { Car, IdCard, Loader2, ArrowRight, ShieldCheck, Lock, Eye, EyeOff } from 'lucide-vue-next'
+import { Car, IdCard, Loader2, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X, Clock } from 'lucide-vue-next'
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
+
+const isElectron = computed(() => !!(window as any).electronAPI)
+const closeApp = () => {
+  (window as any).electronAPI?.windowClose()
+}
 
 const credentials = reactive({
   cin: '',
@@ -37,6 +43,19 @@ const handleLogin = async () => {
 
 <template>
   <div class="relative min-h-screen w-full flex items-center justify-center bg-background overflow-hidden font-outfit transition-colors duration-700">
+    <!-- Electron Top-Right Exit Button -->
+    <button 
+      v-if="isElectron" 
+      @click="closeApp" 
+      type="button"
+      title="Fermer l'application"
+      class="fixed top-12 right-6 z-50 flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/90 hover:bg-rose-500 hover:text-white border border-slate-200/80 text-slate-600 shadow-sm transition-all text-xs font-bold cursor-pointer group backdrop-blur-md"
+      style="-webkit-app-region: no-drag"
+    >
+      <X class="w-4 h-4 text-slate-400 group-hover:text-white transition-colors" />
+      <span>Quitter</span>
+    </button>
+
     <!-- Dynamic background elements -->
     <div class="absolute inset-0 pointer-events-none">
       <div class="absolute -top-48 -left-48 w-[600px] h-[600px] bg-indigo-600/10 rounded-full blur-[120px] animate-pulse"></div>
@@ -49,7 +68,7 @@ const handleLogin = async () => {
       <div class="relative z-10 w-full max-w-md px-6 animate-in fade-in zoom-in-95 duration-1000">
         
         <!-- Branding -->
-        <div class="text-center mb-10 space-y-2">
+        <div class="text-center mb-8 space-y-2">
             <div class="mx-auto w-20 h-20 bg-primary rounded-[2.5rem] flex items-center justify-center shadow-2xl shadow-primary/20 rotate-3 transition-transform hover:rotate-0 duration-500">
                 <Car class="w-10 h-10 text-white stroke-[2.5]" />
             </div>
@@ -57,6 +76,22 @@ const handleLogin = async () => {
                 Rent<span class="text-primary italic">A</span>Car
             </h1>
             <p class="text-[10px] font-black text-slate-500 uppercase tracking-[0.4em]">Fleet Management Ecosystem</p>
+        </div>
+
+        <!-- Session Expired Notification (Auto logout after 3h) -->
+        <div 
+          v-if="route.query.expired === '3h'" 
+          class="mb-6 p-4 rounded-2xl bg-amber-500/10 border-2 border-amber-500/30 text-amber-900 text-xs font-bold flex items-center gap-3 shadow-md animate-in fade-in slide-in-from-top-4 duration-300"
+        >
+          <div class="w-8 h-8 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
+            <Clock class="w-4 h-4 text-amber-700" />
+          </div>
+          <div class="min-w-0">
+            <p class="font-black uppercase tracking-wider text-[10px] text-amber-800">Session expirée (3h)</p>
+            <p class="text-amber-700 font-semibold text-[11px] leading-tight mt-0.5">
+              Déconnexion automatique après 3 heures. Veuillez vous reconnecter.
+            </p>
+          </div>
         </div>
 
         <Card class="bg-white/70 backdrop-blur-3xl border-slate-200/60 shadow-3xl rounded-[3rem] overflow-hidden">
@@ -131,8 +166,6 @@ const handleLogin = async () => {
 </template>
 
 <style scoped>
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800;900&display=swap');
-
 .font-outfit {
   font-family: 'Outfit', sans-serif;
 }

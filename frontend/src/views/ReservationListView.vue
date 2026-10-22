@@ -774,7 +774,7 @@
 
     <!-- ===================== CONTRACT REF DIALOG ===================== -->
     <Dialog v-model:open="showContractRefDialog">
-      <DialogContent class="sm:max-w-md bg-white border-none shadow-2xl rounded-[2rem] p-8 max-h-[90vh] overflow-y-auto no-scrollbar">
+      <DialogContent close-variant="dark" class="sm:max-w-md bg-white border-none shadow-2xl rounded-[2rem] p-8 max-h-[90vh] overflow-y-auto no-scrollbar">
         <DialogHeader class="mb-4">
           <DialogTitle class="text-xl font-black text-slate-900 uppercase italic tracking-tighter">Numéro du <span class="text-indigo-600">Contrat</span></DialogTitle>
           <p class="text-[10px] font-bold text-slate-400 tracking-widest uppercase">Obligatoire pour planifier le contrat</p>
@@ -791,7 +791,7 @@
 
     <!-- ===================== ASSIGN CAR DIALOG ===================== -->
     <Dialog v-model:open="showAssignCarDialog">
-      <DialogContent class="sm:max-w-lg bg-white border-none shadow-2xl rounded-[2rem] p-8 max-h-[90vh] overflow-y-auto no-scrollbar">
+      <DialogContent close-variant="dark" class="sm:max-w-lg bg-white border-none shadow-2xl rounded-[2rem] p-8 max-h-[90vh] overflow-y-auto no-scrollbar">
         <DialogHeader class="mb-4">
           <DialogTitle class="text-xl font-black text-slate-900 uppercase italic tracking-tighter">
             {{ assignCarMode === 'change' ? 'Changer le ' : 'Assigner un ' }}<span class="text-indigo-600">Véhicule</span>
@@ -2415,9 +2415,15 @@ onMounted(async () => {
   }
 });
 
-onUnmounted(() => {
-  if (unsubscribeSocket) unsubscribeSocket();
-});
+  const handleWindowFocus = () => {
+    loadReservations(true);
+  };
+  window.addEventListener('focus', handleWindowFocus);
+
+  onUnmounted(() => {
+    if (unsubscribeSocket) unsubscribeSocket();
+    window.removeEventListener('focus', handleWindowFocus);
+  });
 
 watch(() => route.query.id, (newId) => {
   if (newId) {

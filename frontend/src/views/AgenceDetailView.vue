@@ -121,14 +121,87 @@ const loadCarnets = async () => {
   }
 }
 
-const openNewCarnetModal = () => {
+const detectingNextNumber = ref(false)
+const autoDetectedInfo = ref<string | null>(null)
+const recalculatingCarnet = ref(false)
+
+const detectNextCarnetNumbers = async () => {
+  detectingNextNumber.value = true
+  try {
+    const res = await lotContratApi.getNextNumber(agence.value?._id)
+    if (res && res.formattedStart) {
+      newCarnetForm.startNumber = res.formattedStart
+      newCarnetForm.endNumber = res.formattedEnd
+      autoDetectedInfo.value = res.lastUsedNumber > 0
+        ? `Détecté automatiquement : Dernier N° = ${String(res.lastUsedNumber).padStart(6, '0')}`
+        : 'Premier carnet : N° 000001'
+      return
+    }
+  } catch (err) {
+    console.warn('Backend getNextNumber failed, falling back to local detection', err)
+  } finally {
+    detectingNextNumber.value = false
+  }
+
+  // Fallback to client-side detection across carnets and contracts
+  let maxNum = 0
+  if (carnets.value && carnets.value.length > 0) {
+    for (const c of carnets.value) {
+      const end = Number(c.endNumber) || 0
+      const curr = Number(c.currentNumber) || 0
+      if (end > maxNum) maxNum = end
+      if (curr > maxNum) maxNum = curr
+    }
+  }
+  if (allContrats.value && allContrats.value.length > 0) {
+    for (const c of allContrats.value) {
+      if (c.reference && /^\d+$/.test(String(c.reference).trim())) {
+        const n = parseInt(String(c.reference).trim(), 10)
+        if (!isNaN(n) && n > maxNum) maxNum = n
+      }
+    }
+  }
+  const nextStart = maxNum > 0 ? maxNum + 1 : 1
+  newCarnetForm.startNumber = String(nextStart).padStart(6, '0')
+  newCarnetForm.endNumber = String(nextStart + 49).padStart(6, '0')
+  autoDetectedInfo.value = maxNum > 0
+    ? `Dernier N° détecté : ${String(maxNum).padStart(6, '0')}`
+    : 'Premier carnet : N° 000001'
+}
+
+const openNewCarnetModal = async () => {
   confirmCloseActiveCarnet.value = false
   const count = carnets.value.length + 1
   newCarnetForm.name = `Carnet #${count}`
-  newCarnetForm.startNumber = '000001'
-  newCarnetForm.endNumber = '000150'
   newCarnetForm.notes = ''
   showCreateCarnetModal.value = true
+  await detectNextCarnetNumbers()
+}
+
+const autoDetectCurrentNumber = async (carnetToSync?: any) => {
+  const target = carnetToSync || activeCarnet.value
+  if (!target?._id || recalculatingCarnet.value) return
+  recalculatingCarnet.value = true
+  try {
+    const updated = await lotContratApi.recalculateCurrentNumber(target._id)
+    toast.add({
+      severity: 'success',
+      summary: 'Numéro Auto-détecté',
+      detail: `Le prochain numéro de contrat a été synchronisé sur : ${String(updated.currentNumber).padStart(updated.numberPadding || 6, '0')}`,
+      life: 4000,
+    })
+    await loadCarnets()
+  } catch (err: any) {
+    console.error('Failed to recalculate current number', err)
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur',
+      detail: err.response?.data?.message || 'Impossible d\'auto-détecter le numéro actuel.',
+      life: 3000,
+    })
+  } finally {
+    recalculatingCarnet.value = false
+  }
 }
 
 const submitCreateCarnet = async () => {
@@ -821,7 +894,7 @@ const executeDelete = async () => {
               </div>
 
               <!-- Next Number Counter Box -->
-              <div class="flex items-center gap-5 bg-white p-4 rounded-2xl border border-indigo-100 shadow-xs" @click.stop>
+              <div class="flex items-center gap-4 bg-white p-4 rounded-2xl border border-indigo-100 shadow-xs" @click.stop>
                 <div>
                   <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest block">Prochain N° à émettre</span>
                   <span class="font-mono font-black text-2xl text-indigo-600 tracking-wider">
@@ -829,6 +902,18 @@ const executeDelete = async () => {
                   </span>
                 </div>
                 <div class="flex items-center gap-2">
+                  <Button 
+                    @click="autoDetectCurrentNumber(activeCarnet)" 
+                    :disabled="recalculatingCarnet"
+                    variant="outline" 
+                    size="sm" 
+                    title="Détecter automatiquement le prochain numéro selon les contrats émis"
+                    class="h-10 px-3.5 rounded-xl text-indigo-600 hover:bg-indigo-50 border-indigo-200 font-black uppercase text-[9px] tracking-wider transition-all active:scale-95 flex items-center gap-1.5"
+                  >
+                    <Loader2 v-if="recalculatingCarnet" class="w-3.5 h-3.5 animate-spin" />
+                    <Sparkles v-else class="w-3.5 h-3.5 text-indigo-600" />
+                    <span class="hidden sm:inline">Auto-détecter</span> N°
+                  </Button>
                   <Button 
                     @click="openCarnetManager(activeCarnet)" 
                     size="sm" 
@@ -1249,14 +1334,36 @@ const executeDelete = async () => {
             <Input v-model="newCarnetForm.name" placeholder="Ex: Carnet 2024 - Série A" class="h-11 bg-slate-50 border-slate-200 rounded-xl font-bold text-xs" />
           </div>
 
-          <div class="grid grid-cols-2 gap-4">
-            <div class="space-y-1.5">
-              <Label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Numéro de Début</Label>
-              <Input v-model="newCarnetForm.startNumber" placeholder="000001" class="h-11 bg-slate-50 border-slate-200 rounded-xl font-mono font-bold text-center text-xs" />
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <Label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Numérotation du Carnet</Label>
+              <button
+                type="button"
+                @click="detectNextCarnetNumbers"
+                :disabled="detectingNextNumber"
+                class="text-[10px] font-black uppercase text-indigo-600 hover:text-indigo-800 flex items-center gap-1.5 transition-colors cursor-pointer px-2 py-1 rounded-lg hover:bg-indigo-50"
+                title="Détecter automatiquement le prochain numéro disponible"
+              >
+                <Loader2 v-if="detectingNextNumber" class="w-3 h-3 animate-spin" />
+                <Sparkles v-else class="w-3 h-3 text-indigo-600" />
+                <span>Auto-détecter</span>
+              </button>
             </div>
-            <div class="space-y-1.5">
-              <Label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Numéro de Fin</Label>
-              <Input v-model="newCarnetForm.endNumber" placeholder="000150" class="h-11 bg-slate-50 border-slate-200 rounded-xl font-mono font-bold text-center text-xs" />
+
+            <div v-if="autoDetectedInfo" class="px-3 py-1.5 rounded-xl bg-indigo-50/80 border border-indigo-100 text-[10px] text-indigo-800 font-bold flex items-center gap-2">
+              <CheckCircle2 class="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>{{ autoDetectedInfo }}</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4 pt-1">
+              <div class="space-y-1.5">
+                <Label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Numéro de Début</Label>
+                <Input v-model="newCarnetForm.startNumber" placeholder="000001" class="h-11 bg-slate-50 border-slate-200 rounded-xl font-mono font-bold text-center text-xs" />
+              </div>
+              <div class="space-y-1.5">
+                <Label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Numéro de Fin</Label>
+                <Input v-model="newCarnetForm.endNumber" placeholder="000150" class="h-11 bg-slate-50 border-slate-200 rounded-xl font-mono font-bold text-center text-xs" />
+              </div>
             </div>
           </div>
 
