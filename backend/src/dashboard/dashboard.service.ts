@@ -141,6 +141,7 @@ export class DashboardService {
       this.reservationModel
         .find({
           ...matchQuery,
+          status: { $nin: ['cancelled', 'converted'] },
           contrat: null,
         })
         .select('startDate endDate status car clients client')

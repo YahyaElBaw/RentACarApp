@@ -25,14 +25,16 @@ export class AuthController {
     return this.authService.login(loginDto.cin, loginDto.phone, device);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Post('logout')
   async logout(@Req() req: any) {
     const ua: string = req?.headers?.['user-agent'] || '';
     const device = /okhttp|ReactNative|Expo|dart:io|Android|iPhone|iPad|Mobile/i.test(ua)
       ? 'phone'
       : 'pc';
-    await this.authService.logout(req.user, device);
+    // req.user may be undefined if token is expired — that's fine, still log out
+    if (req.user) {
+      await this.authService.logout(req.user, device);
+    }
     return { success: true };
   }
 

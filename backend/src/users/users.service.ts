@@ -142,7 +142,7 @@ export class UsersService implements OnModuleInit {
       }
     }
 
-    const { phone: _ignored, passwordText, ...rest } = userData;
+    const { passwordText, ...rest } = userData;
 
     if (passwordText) {
       const isSelf = actor?.id === id;
@@ -275,7 +275,11 @@ export class UsersService implements OnModuleInit {
       }
     }
 
-    const { phone, password, passwordText, role, ...rest } = data;
+    const { cin: _ignoredCin, password, passwordText, role, ...rest } = data;
+
+    if (data.phone !== undefined) {
+      user.phone = data.phone;
+    }
 
     Object.assign(user, rest);
     await user.save();

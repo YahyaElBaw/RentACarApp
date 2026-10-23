@@ -56,10 +56,15 @@ export class DatabaseConfigService {
   private registry: DatabaseRegistry;
 
   constructor(private readonly configService: ConfigService) {
-    this.secretKey = this.configService.get<string>('JWT_SECRET') || 'rentcar-secure-multi-db-key';
-    const configDir = resolve(process.cwd(), 'config');
-    if (!existsSync(configDir)) {
-      mkdirSync(configDir, { recursive: true });
+    const configDir = process.env.VERCEL
+      ? '/tmp/config'
+      : resolve(process.cwd(), 'config');
+    try {
+      if (!existsSync(configDir)) {
+        mkdirSync(configDir, { recursive: true });
+      }
+    } catch {
+      // Ignore on read-only environments (e.g. Vercel)
     }
     this.configPath = resolve(configDir, 'databases.json');
     this.registry = this.loadRegistry();

@@ -1623,9 +1623,21 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
                   </div>
                   <div class="flex items-center gap-1.5 text-emerald-600 text-[10px] font-black uppercase tracking-wider">
                     <span class="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-emerald-100 shadow-xs">
-                      <Smartphone v-if="devicesFor(u).includes('phone')" class="w-3 h-3" />
-                      <Monitor v-else class="w-3 h-3" />
-                      <span class="text-[9px]">{{ devicesFor(u).includes('phone') ? 'Tél' : 'PC' }}</span>
+                      <template v-if="devicesFor(u).some(d => d === 'phone' || d === 'mobile') && devicesFor(u).some(d => d === 'pc' || d === 'desktop')">
+                        <Monitor class="w-3 h-3 text-emerald-600" />
+                        <span class="text-[9px]">PC</span>
+                        <span class="text-slate-300 font-bold">•</span>
+                        <Smartphone class="w-3 h-3 text-emerald-600" />
+                        <span class="text-[9px]">Tél</span>
+                      </template>
+                      <template v-else-if="devicesFor(u).some(d => d === 'phone' || d === 'mobile')">
+                        <Smartphone class="w-3 h-3 text-emerald-600" />
+                        <span class="text-[9px]">Tél</span>
+                      </template>
+                      <template v-else>
+                        <Monitor class="w-3 h-3 text-emerald-600" />
+                        <span class="text-[9px]">PC</span>
+                      </template>
                     </span>
                   </div>
                 </div>

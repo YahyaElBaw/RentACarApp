@@ -82,6 +82,8 @@ export class AuthService {
         id: user._id,
         firstName: user.firstName,
         lastName: user.lastName,
+        cin: user.cin,
+        phone: user.phone,
         role: user.role,
       },
     };

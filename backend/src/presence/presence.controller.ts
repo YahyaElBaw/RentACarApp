@@ -14,7 +14,14 @@ export class PresenceController {
   @Post('heartbeat')
   async heartbeat(@Req() req: any) {
     const user = req.user;
-    await this.presenceService.heartbeat(user.id, user.name, user.role);
+    const ua: string = req?.headers?.['user-agent'] || '';
+    const customDev: string = req?.headers?.['x-device-type'] || req?.body?.device || '';
+    const isMobile =
+      customDev === 'phone' ||
+      customDev === 'mobile' ||
+      /okhttp|ReactNative|Expo|dart:io|Android|iPhone|iPad|Mobile/i.test(ua);
+    const device = isMobile ? 'phone' : 'pc';
+    await this.presenceService.heartbeat(user.id, user.name, user.role, device);
     return { ok: true };
   }
 

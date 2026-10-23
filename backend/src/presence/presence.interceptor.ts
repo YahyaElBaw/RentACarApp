@@ -17,9 +17,12 @@ export class PresenceInterceptor implements NestInterceptor {
     const url: string = req?.originalUrl || req?.url || '';
     if (user?.id && !url.includes('/presence')) {
       const ua: string = req?.headers?.['user-agent'] || '';
-      const device = /okhttp|ReactNative|Expo|dart:io|Android|iPhone|iPad|Mobile/i.test(ua)
-        ? 'phone'
-        : 'pc';
+      const customDev: string = req?.headers?.['x-device-type'] || '';
+      const isMobile =
+        customDev === 'phone' ||
+        customDev === 'mobile' ||
+        /okhttp|ReactNative|Expo|dart:io|Android|iPhone|iPad|Mobile/i.test(ua);
+      const device = isMobile ? 'phone' : 'pc';
       this.presenceService
         .touch(user.id, device, user.name, user.role)
         .catch(() => {

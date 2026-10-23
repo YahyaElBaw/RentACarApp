@@ -7,3 +7,6 @@ dist/
 .env*
 config/
 databases.json
+
+.vercel
+.env*
