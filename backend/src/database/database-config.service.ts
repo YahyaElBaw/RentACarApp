@@ -56,6 +56,9 @@ export class DatabaseConfigService {
   private registry: DatabaseRegistry;
 
   constructor(private readonly configService: ConfigService) {
+    this.secretKey =
+      this.configService.get<string>('JWT_SECRET') ||
+      'rentcar-secret-default-salt-key-2026';
     const configDir = process.env.VERCEL
       ? '/tmp/config'
       : resolve(process.cwd(), 'config');
@@ -94,16 +97,21 @@ export class DatabaseConfigService {
       this.configService.get<string>('MONGODB_URI') ||
       'mongodb://127.0.0.1:27017/rentacar';
 
-    // Support both single BACKUP_MONGODB_URI and comma-separated BACKUP_MONGODB_URIS (ideal for Vercel)
-    const backupEnvString =
-      this.configService.get<string>('BACKUP_MONGODB_URIS') ||
-      this.configService.get<string>('BACKUP_MONGODB_URI') ||
-      '';
-
-    const backupUris = backupEnvString
-      .split(',')
-      .map((u) => u.trim())
-      .filter((u) => u.startsWith('mongodb://') || u.startsWith('mongodb+srv://'));
+    const backupUris: string[] = [];
+    const singleBackup = this.configService.get<string>('BACKUP_MONGODB_URI')?.trim();
+    if (singleBackup && (singleBackup.startsWith('mongodb://') || singleBackup.startsWith('mongodb+srv://'))) {
+      backupUris.push(singleBackup);
+    }
+    const multiBackup = this.configService.get<string>('BACKUP_MONGODB_URIS')?.trim();
+    if (multiBackup) {
+      const splits = multiBackup
+        .split(/[;\n]/)
+        .map((u) => u.trim())
+        .filter((u) => u.startsWith('mongodb://') || u.startsWith('mongodb+srv://'));
+      for (const s of splits) {
+        if (!backupUris.includes(s)) backupUris.push(s);
+      }
+    }
 
     if (!registry) {
       const databases: DatabaseConfig[] = [

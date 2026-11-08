@@ -16,9 +16,13 @@ export class VisiteService {
   ) {}
 
   async create(createVisiteDto: any): Promise<VisiteDocument> {
-    const car = await this.carModel.findById(createVisiteDto.car).exec();
+    const carId = typeof createVisiteDto.car === 'object' && createVisiteDto.car?._id
+      ? createVisiteDto.car._id
+      : createVisiteDto.car;
+    const car = await this.carModel.findById(carId).exec();
     if (!car) throw new NotFoundException('Car not found');
 
+    createVisiteDto.car = car._id;
     const createdVisite = new this.visiteModel(
       createVisiteDto,
     ) as VisiteDocument;

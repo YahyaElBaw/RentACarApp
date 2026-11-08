@@ -14,7 +14,12 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('api-success'));
+    }
+    return response;
+  },
   (error) => {
     const errorMsg = String(error.response?.data?.message || '').toLowerCase();
     const isPasswordError = errorMsg.includes('mot de passe') || errorMsg.includes('password');
@@ -230,7 +235,9 @@ export const lotContratApi = {
   getNextNumber: (agenceId?: string) =>
     api.get('/lot-contrats/next-number', { params: { agenceId } }).then(res => res.data),
   recalculateCurrentNumber: (lotId: string) =>
-    api.post(`/lot-contrats/${lotId}/recalculate-current-number`).then(res => res.data),
+    api.post(`/lot-contrats/${lotId}/recalculate-current-number`).then(res => res.data),
+  deduplicate: (lotId: string) =>
+    api.post(`/lot-contrats/${lotId}/deduplicate`).then(res => res.data),
   cleanupOutOfRange: () =>
     api.post('/lot-contrats/cleanup-out-of-range').then(res => res.data),
 };

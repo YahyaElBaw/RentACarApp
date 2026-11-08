@@ -237,17 +237,19 @@ const rawCountries: CountryItem[] = [
   { code: 'ZW', name: 'Zimbabwe', dial: '+263', flag: '🇿🇼' },
 ];
 
-// Special super admin empty phone country code item
-const superAdminCountryItem: CountryItem = {
+const allowEmptyPhone = computed(() => authStore.isAdmin || authStore.isSuperAdmin);
+
+// Special admin empty phone country code item
+const emptyPhoneCountryItem: CountryItem = {
   code: '000',
-  name: 'Sans téléphone (Super Admin)',
+  name: 'Sans téléphone',
   dial: '000',
   flag: '🏳️',
 };
 
 const allCountries = computed<CountryItem[]>(() => {
-  if (authStore.isSuperAdmin) {
-    return [superAdminCountryItem, ...rawCountries];
+  if (allowEmptyPhone.value) {
+    return [emptyPhoneCountryItem, ...rawCountries];
   }
   return rawCountries;
 });
@@ -266,9 +268,9 @@ let keyTimer: any = null;
 const selectedCountry = computed(() => {
   const current = (props.modelValue || '').trim();
   if (!current) return null;
-  // Match super admin 000 or +000
+  // Match 000 or +000
   if (current === '000' || current === '+000') {
-    return superAdminCountryItem;
+    return emptyPhoneCountryItem;
   }
   // Match dial
   const found = allCountries.value.find(
@@ -507,7 +509,7 @@ onUnmounted(() => {
 
         <!-- Super Admin Shortcut Badge if super admin -->
         <div
-          v-if="authStore.isSuperAdmin && !search"
+          v-if="allowEmptyPhone && !search"
           @click="selectCountry('000')"
           class="mx-2 mt-2 p-2 rounded-xl bg-amber-50 hover:bg-amber-100/80 border border-amber-200 text-amber-900 cursor-pointer flex items-center justify-between text-xs font-bold transition-colors"
         >
@@ -518,7 +520,7 @@ onUnmounted(() => {
                 <span>000</span>
                 <span class="text-[10px] bg-amber-200 text-amber-900 px-1.5 py-0.2 rounded font-mono font-bold">Sans tél</span>
               </div>
-              <div class="text-[9px] text-amber-700 font-medium">Pour Super Admin uniquement</div>
+              <div class="text-[9px] text-amber-700 font-medium">Pour Administrateur &amp; Super Admin</div>
             </div>
           </div>
           <Check v-if="props.modelValue === '000' || props.modelValue === '+000'" class="w-4 h-4 text-amber-600" />

@@ -84,6 +84,13 @@ export class LotContratController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin', 'super_admin')
+  @Post(':id/deduplicate')
+  deduplicate(@Param('id') id: string) {
+    return this.lotContratService.deduplicateLot(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin', 'super_admin')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.lotContratService.remove(id);

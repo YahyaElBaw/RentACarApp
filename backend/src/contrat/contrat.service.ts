@@ -189,7 +189,7 @@ export class ContratService implements OnModuleInit {
 
     // Tax is an internal fee/expense (Depense), client doesn't pay it; relative to agency
     if (settings.contractTaxEnabled && isAgencyTimbreActive) {
-      taxAmount = currentTaxValue || 0;
+      taxAmount = Number(settings.contractTaxValue) || 0;
     } else {
       taxAmount = 0;
     }
@@ -274,8 +274,12 @@ export class ContratService implements OnModuleInit {
     if (targetLot) {
       createdContrat.lot = targetLot._id;
       const lotAgence = (targetLot as any)?.agence;
-      if (lotAgence && typeof lotAgence === 'object' && lotAgence.applyTimbreExpense === false) {
-        createdContrat.contractTaxValue = 0;
+      if (lotAgence && typeof lotAgence === 'object') {
+        if (lotAgence.applyTimbreExpense === false) {
+          createdContrat.contractTaxValue = 0;
+        } else if (settings.contractTaxEnabled) {
+          createdContrat.contractTaxValue = Number(settings.contractTaxValue) || 0;
+        }
       }
     }
 
@@ -459,7 +463,7 @@ export class ContratService implements OnModuleInit {
       .select('reference car clients client startDate endDate totalAmount depositAmount carDailyRate status createdBy notes startMileage returnMileage carStateAtReturn closureType closureNotes isPaid paymentMethod chequeNumber bankName reservation contractTaxValue tvaValue agency carburantLevel lieuDepart lieuRetour lot createdAt')
       .populate({
         path: 'car',
-        select: 'brand model matricule color agence',
+        select: 'brand model matricule color agence carburant',
         populate: { path: 'agence', model: 'Agence', select: 'name' },
       })
       .populate({ path: 'clients', model: 'Client', select: 'firstName lastName cin phone drivingLicense' })
@@ -786,6 +790,23 @@ export class ContratService implements OnModuleInit {
     if (updateContratDto.lieuRetour !== undefined) {
       contrat.lieuRetour = String(updateContratDto.lieuRetour).trim();
     }
+    if (updateContratDto.startMileage !== undefined) {
+      contrat.startMileage =
+        updateContratDto.startMileage === '' || updateContratDto.startMileage === null
+          ? undefined
+          : Number(updateContratDto.startMileage);
+    }
+    if (
+      updateContratDto.returnMileage !== undefined ||
+      updateContratDto.endMileage !== undefined
+    ) {
+      const rawEnd =
+        updateContratDto.returnMileage !== undefined
+          ? updateContratDto.returnMileage
+          : updateContratDto.endMileage;
+      contrat.returnMileage =
+        rawEnd === '' || rawEnd === null ? undefined : Number(rawEnd);
+    }
 
     // Handle carnet/lot reassignment if specified
     if (updateContratDto.lot !== undefined || updateContratDto.lotId !== undefined) {
@@ -813,6 +834,15 @@ export class ContratService implements OnModuleInit {
 
     await contrat.save();
 
+    // If return mileage is updated on a closed or terminated contract, keep car mileage synced
+    if (
+      contrat.returnMileage !== undefined &&
+      contrat.returnMileage > 0 &&
+      (newStatus === 'terminé' || newStatus === 'clôturé')
+    ) {
+      await this.carModel.findByIdAndUpdate(carId, { mileage: contrat.returnMileage }).exec();
+    }
+
     // Auto-update car's dailyRate if the contract rate changed
     if (dailyRate > 0 && dailyRate !== car.dailyRate) {
       await this.carModel.findByIdAndUpdate(carId, { dailyRate }).exec();
@@ -832,12 +862,17 @@ export class ContratService implements OnModuleInit {
       }
     }
 
+    const mileageInfo =
+      contrat.startMileage !== undefined || contrat.returnMileage !== undefined
+        ? ` (KM Début: ${contrat.startMileage ?? '--'}, KM Retour: ${contrat.returnMileage ?? '--'})`
+        : '';
+
     await this.logService.add({
       action: 'CONTRAT_UPDATED',
       actorId: actor?.id,
       actorName: actor?.name,
       role: actor?.role,
-      detail: `Modification du contrat ${contrat.reference} — statut: ${newStatus}`,
+      detail: `Modification du contrat ${contrat.reference} — statut: ${newStatus}${mileageInfo}`,
     });
 
     this.eventsGateway.broadcastDataChange('contract:change', {
@@ -853,7 +888,7 @@ export class ContratService implements OnModuleInit {
       .find({ isDeleted: true })
       .populate({
         path: 'car',
-        select: 'brand model matricule color agence',
+        select: 'brand model matricule color agence carburant',
         populate: { path: 'agence', model: 'Agence', select: 'name' },
       })
       .populate({ path: 'clients', model: 'Client', select: 'firstName lastName cin phone' })

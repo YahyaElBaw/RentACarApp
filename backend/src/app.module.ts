@@ -12,7 +12,6 @@ import { VisiteModule } from './visite/visite.module';
 import { VidangeModule } from './vidange/vidange.module';
 import { DepenseModule } from './depense/depense.module';
 import { DashboardModule } from './dashboard/dashboard.module';
-import { GpsModule } from './gps/gps.module';
 
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
@@ -22,6 +21,7 @@ import { SettingModule } from './setting/setting.module';
 import { AgenceModule } from './agence/agence.module';
 import { LotContratModule } from './lot-contrat/lot-contrat.module';
 import { LogModule } from './log/log.module';
+import { AiModule } from './ai/ai.module';
 import { EventsModule } from './events/events.module';
 import { PresenceModule } from './presence/presence.module';
 import { PresenceInterceptor } from './presence/presence.interceptor';
@@ -54,7 +54,6 @@ import { DatabaseModule } from './database/database.module';
     VidangeModule,
     DepenseModule,
     DashboardModule,
-    GpsModule,
     AuthModule,
     UsersModule,
     UploadModule,
@@ -62,6 +61,7 @@ import { DatabaseModule } from './database/database.module';
     AgenceModule,
     LotContratModule,
     LogModule,
+    AiModule,
   ],
   controllers: [AppController],
   providers: [

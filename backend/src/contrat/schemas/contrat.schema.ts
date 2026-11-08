@@ -41,10 +41,10 @@ export class Contrat {
 
   // Closure & Bilan Fields
   @Prop()
-  startMileage: number;
+  startMileage?: number;
 
   @Prop()
-  returnMileage: number;
+  returnMileage?: number;
 
   @Prop()
   carStateAtReturn: string;

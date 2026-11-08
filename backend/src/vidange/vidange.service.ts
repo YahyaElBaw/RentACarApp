@@ -16,9 +16,13 @@ export class VidangeService {
   ) {}
 
   async create(createVidangeDto: any): Promise<VidangeDocument> {
-    const car = await this.carModel.findById(createVidangeDto.car).exec();
+    const carId = typeof createVidangeDto.car === 'object' && createVidangeDto.car?._id
+      ? createVidangeDto.car._id
+      : createVidangeDto.car;
+    const car = await this.carModel.findById(carId).exec();
     if (!car) throw new NotFoundException('Car not found');
 
+    createVidangeDto.car = car._id;
     const createdVidange = new this.vidangeModel(
       createVidangeDto,
     ) as VidangeDocument;

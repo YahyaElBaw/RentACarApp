@@ -22,7 +22,7 @@
               <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 uppercase italic">
                 {{ client.firstName }} <span class="text-indigo-600">{{ client.lastName }}</span>
               </h1>
-              <button v-if="authStore.isAdmin" @click="isEditing = true" class="opacity-0 group-hover:opacity-100 p-1.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all" title="Modifier le nom">
+              <button v-if="authStore.isAdmin" @click="openEditModal" class="opacity-0 group-hover:opacity-100 p-1.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all" title="Modifier le nom">
                 <Pencil class="w-4 h-4 text-slate-600" />
               </button>
             </template>
@@ -53,7 +53,7 @@
         </Button>
         <Button 
           variant="outline" 
-          @click="isEditing = true" 
+          @click="openEditModal" 
           class="h-11 px-5 rounded-xl border-slate-200 hover:bg-slate-50 text-slate-700 font-black uppercase text-[10px] tracking-wider transition-all shadow-2xs active:scale-95"
         >
           <Pencil class="w-3.5 h-3.5 mr-1" />
@@ -475,36 +475,15 @@
       </div>
     </div>
 
-    <!-- Lightbox Modal Redux -->
-    <Dialog :open="!!selectedImage" @update:open="selectedImage = null">
-      <DialogContent hideClose class="max-w-6xl p-0 border-none bg-transparent shadow-none max-h-[95vh] overflow-hidden">
-        <div class="relative w-full aspect-video flex items-center justify-center p-8">
-          <div class="absolute top-8 right-8 z-50 flex items-center gap-3">
-            <button 
-              type="button"
-              @click="downloadImage(selectedImage, selectedImageTitle)" 
-              class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
-              title="Télécharger l'image"
-            >
-              <Download class="w-6 h-6 sm:w-7 sm:h-7" />
-            </button>
-            <button 
-              type="button"
-              @click="selectedImage = null" 
-              class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
-              title="Fermer"
-            >
-              <X class="w-6 h-6 sm:w-7 sm:h-7" />
-            </button>
-          </div>
-          
-          <img 
-            :src="selectedImage || ''" 
-            class="max-w-full max-h-full object-contain rounded-[3rem] shadow-[0_40px_100px_rgba(0,0,0,0.5)] p-0 animate-in zoom-in-95 duration-500" 
-          />
-        </div>
-      </DialogContent>
-    </Dialog>
+    <!-- Lightbox Modal Redux (2-Side Rotation Left & Right) -->
+    <ImageLightboxModal
+      :open="!!selectedImage"
+      @update:open="selectedImage = $event ? selectedImage : null"
+      :images="clientDocsGallery"
+      :initial-index="selectedDocIndex"
+      :image-url="selectedImage || ''"
+      :title="selectedImageTitle"
+    />
 
     <!-- Finish Info Dialog -->
     <Dialog v-if="showFinishInfoDialog" :open="showFinishInfoDialog" @update:open="showFinishInfoDialog = $event">
@@ -516,6 +495,7 @@
             </div>
             <div class="min-w-0">
               <DialogTitle class="text-xl sm:text-2xl font-black text-slate-900 uppercase tracking-tight truncate">Compléter le <span class="text-amber-500 italic">Dossier Client</span></DialogTitle>
+              <DialogDescription class="sr-only">Compléter les informations manquantes du dossier client</DialogDescription>
               <p class="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1 truncate">Veuillez renseigner les informations manquantes</p>
             </div>
           </div>
@@ -639,95 +619,263 @@
 
     <!-- Edit Profile Dialog -->
     <Dialog v-if="isEditing" :open="isEditing" @update:open="isEditing = $event">
-      <DialogContent class="!top-0 !translate-y-0 !left-0 !translate-x-0 w-full h-full max-w-full max-h-full bg-white border-0 rounded-none p-0 sm:!top-[5%] sm:!left-1/2 sm:!-translate-x-1/2 sm:max-w-xl sm:max-h-[90vh] sm:rounded-[2.5rem] sm:border-none overflow-y-auto">
-        <div class="p-5 sm:p-10 space-y-6 sm:space-y-8 min-h-full sm:min-h-0">
-          <div class="flex items-center gap-3 sm:gap-4 border-b border-slate-100 pb-4 sm:pb-6">
-            <div class="p-2 sm:p-3 bg-indigo-50 rounded-xl sm:rounded-2xl shrink-0">
-              <ShieldCheck class="w-5 h-5 sm:w-6 sm:h-6 text-indigo-600" />
-            </div>
-            <div class="min-w-0">
-              <DialogTitle class="text-xl sm:text-2xl font-black text-slate-900 uppercase tracking-tight truncate">Modifier le <span class="text-indigo-600 italic">Profil Client</span></DialogTitle>
-              <p class="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1 truncate">Mise à jour des informations de base</p>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Prénom</label>
-              <Input v-model="editForm.firstName" class="h-10 sm:h-12 rounded-xl text-sm" />
-            </div>
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Nom</label>
-              <Input v-model="editForm.lastName" class="h-10 sm:h-12 rounded-xl text-sm" />
-            </div>
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Téléphone</label>
-              <div class="flex gap-2">
-                <CountryCodeSelect v-model="editForm.phoneCountryCode" placeholder="Indicatif" />
-                <Input v-model="editForm.phone" class="h-10 sm:h-12 rounded-xl text-sm flex-1" />
+      <DialogContent hideClose class="sm:max-w-4xl md:max-w-4xl w-[96vw] bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-foreground max-h-[92vh] flex flex-col">
+        <DialogDescription class="sr-only">Modifier les informations du profil client</DialogDescription>
+        
+        <!-- Header with Gradient Banner -->
+        <DialogHeader class="px-8 sm:px-10 py-6 bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 text-white relative overflow-hidden shrink-0">
+          <div class="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none"></div>
+          <div class="absolute bottom-0 left-32 w-28 h-28 bg-white/5 rounded-full blur-2xl pointer-events-none"></div>
+          <button
+            type="button"
+            @click="isEditing = false"
+            class="absolute top-5 right-5 z-20 w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white flex items-center justify-center transition-all duration-300 hover:rotate-90 active:scale-90 cursor-pointer"
+          >
+            <X class="w-5 h-5" />
+          </button>
+          
+          <div class="flex items-center justify-between relative z-10 pr-12">
+            <div class="flex items-center gap-4">
+              <div class="w-13 h-13 rounded-2xl bg-white/15 backdrop-blur border border-white/20 flex items-center justify-center shadow-lg shadow-indigo-900/20 shrink-0">
+                <Pencil class="w-6 h-6 text-white" />
+              </div>
+              <div class="min-w-0">
+                <p class="text-[9px] font-black uppercase tracking-[0.35em] text-indigo-200">Dossier Client</p>
+                <DialogTitle class="text-xl sm:text-2xl font-black uppercase tracking-tight leading-tight truncate">
+                  Modifier le Client
+                </DialogTitle>
+                <p class="text-white/80 font-bold uppercase tracking-widest text-[9.5px] mt-1 flex items-center gap-2">
+                  <span>{{ client?.firstName }} {{ client?.lastName }}</span>
+                  <span class="opacity-50">•</span>
+                  <span class="font-mono">#{{ client?._id?.slice(-6).toUpperCase() }}</span>
+                </p>
               </div>
             </div>
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Email</label>
-              <Input v-model="editForm.email" class="h-10 sm:h-12 rounded-xl text-sm" />
+
+            <!-- Status Pill in Header -->
+            <div class="hidden sm:flex items-center gap-2">
+              <Badge :class="['text-[9px] font-black uppercase tracking-wider px-3 py-1 rounded-full border shadow-xs', getStatusInfo(editForm.status).class]">
+                <div :class="['w-1.5 h-1.5 rounded-full mr-1.5 inline-block', getStatusInfo(editForm.status).dot]"></div>
+                <span>{{ getStatusInfo(editForm.status).label }}</span>
+              </Badge>
             </div>
-            <div class="space-y-1.5 sm:space-y-2 col-span-full">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Adresse Domicile</label>
-              <Input v-model="editForm.address" placeholder="Ex: 12 Rue des Oliviers, Tunis" class="h-10 sm:h-12 rounded-xl text-sm" />
+          </div>
+        </DialogHeader>
+
+        <!-- Body Form (Scrollable) -->
+        <div class="flex-1 overflow-y-auto custom-scrollbar p-6 sm:p-8 space-y-7 min-h-0 bg-white">
+          
+          <!-- 1. Coordonnées & État Civil -->
+          <div class="space-y-4">
+            <div class="flex items-center gap-2.5 pb-2 border-b border-slate-100">
+              <div class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <User class="w-4 h-4" />
+              </div>
+              <h4 class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-800">1. Coordonnées & État Civil</h4>
             </div>
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Lieu de Naissance</label>
-              <Input v-model="editForm.lieuNaissance" placeholder="Ex: Djerba" class="h-10 sm:h-12 rounded-xl text-sm" />
-            </div>
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Nationalité</label>
-              <Input v-model="editForm.nationality" placeholder="Ex: Tunisienne" class="h-10 sm:h-12 rounded-xl text-sm" />
-            </div>
-            <div class="space-y-1.5 sm:space-y-2 col-span-full">
-               <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Type de Pièce d'Identité</label>
-               <select v-model="editForm.idCardType" class="w-full h-10 sm:h-12 rounded-xl border border-slate-200 px-4 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 appearance-none bg-slate-50/50">
-                  <option value="cin">Carte d'Identité Nationale (CIN)</option>
-                  <option value="passport">Passeport</option>
-                  <option value="carte_sejour">Carte de Séjour</option>
-               </select>
-            </div>
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
-                {{ editForm.idCardType === 'passport' ? 'Date de délivrance Passeport' : (editForm.idCardType === 'carte_sejour' ? "Date d'émission Carte de Séjour" : "Date d'exportation CIN") }}
+
+            <!-- Security / Vigilance -->
+            <div class="mb-3">
+              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-1.5">
+                Sécurité & Vigilance
               </label>
-              <Input type="date" v-model="editForm.cinDate" class="h-10 sm:h-12 rounded-xl text-sm" />
+              <div class="flex gap-2.5">
+                <button
+                  v-for="s in [
+                    { id: 'WHITE_LIST', label: 'White List', color: 'bg-emerald-500' },
+                    { id: 'BLACK_LIST', label: 'Black List', color: 'bg-amber-500' },
+                    { id: 'BLOCK_LIST', label: 'Block List', color: 'bg-rose-500' }
+                  ]"
+                  :key="s.id"
+                  type="button"
+                  @click="editForm.status = s.id"
+                  :class="[
+                    'flex-1 py-2.5 px-3 rounded-xl border-2 transition-all duration-300 flex items-center justify-center gap-2 font-black text-[9px] uppercase tracking-[0.15em] cursor-pointer',
+                    editForm.status === s.id
+                      ? 'border-indigo-600 bg-indigo-600/5 text-indigo-600 shadow-sm'
+                      : 'border-slate-100 bg-slate-50 text-slate-400 opacity-60 hover:opacity-100 hover:border-slate-200'
+                  ]"
+                >
+                  <div :class="['w-2 h-2 rounded-full', s.color]"></div>
+                  {{ s.label }}
+                </button>
+              </div>
             </div>
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Date d'exportation Permis</label>
-              <Input type="date" v-model="editForm.licenseDate" class="h-10 sm:h-12 rounded-xl text-sm" />
-            </div>
-            <div class="space-y-1.5 sm:space-y-2">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Lieu de Permis</label>
-              <Input v-model="editForm.lieuPermis" placeholder="Ex: Djerba" class="h-10 sm:h-12 rounded-xl text-sm" />
-            </div>
-            <div class="space-y-1.5 sm:space-y-2 col-span-full">
-               <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Statut Client</label>
-               <select v-model="editForm.status" class="w-full h-10 sm:h-12 rounded-xl border border-slate-200 px-4 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 appearance-none bg-slate-50/50">
-                  <option value="WHITE_LIST">Dossier Conforme (White List)</option>
-                  <option value="BLACK_LIST">Surveillance Active (Black List)</option>
-                  <option value="BLOCK_LIST">Compte Restreint (Block List)</option>
-               </select>
-            </div>
-            <div class="space-y-1.5 sm:space-y-2 col-span-full">
-              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Notes Internes / Description</label>
-              <textarea v-model="editForm.description" class="w-full h-24 sm:h-32 rounded-xl border border-slate-200 p-3 sm:p-4 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20 bg-slate-50/50 resize-none"></textarea>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Prénom <span class="text-rose-500 font-bold">*</span>
+                </label>
+                <Input v-model="editForm.firstName" placeholder="Prénom" class="h-11 rounded-xl font-bold text-xs" />
+              </div>
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Nom de Famille <span class="text-rose-500 font-bold">*</span>
+                </label>
+                <Input v-model="editForm.lastName" placeholder="Nom de famille" class="h-11 rounded-xl font-bold text-xs" />
+              </div>
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Date de Naissance
+                </label>
+                <Input type="date" v-model="editForm.birthday" class="h-11 rounded-xl font-bold text-xs" @click.stop />
+              </div>
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Email
+                </label>
+                <div class="relative">
+                  <Mail class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />
+                  <Input v-model="editForm.email" placeholder="client@exemple.com" class="h-11 pl-10 rounded-xl font-bold text-xs lowercase" />
+                </div>
+              </div>
+              <div class="space-y-1.5 sm:col-span-2">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 flex items-center justify-between">
+                  <span>Numéro de Téléphone</span>
+                  <span v-if="isPhoneDisabled" class="text-[9px] font-black text-amber-600 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    Désactivé (000)
+                  </span>
+                </label>
+                <div class="flex gap-2">
+                  <CountryCodeSelect v-model="editForm.phoneCountryCode" placeholder="Indicatif" />
+                  <Input
+                    v-model="editForm.phone"
+                    :disabled="isPhoneDisabled"
+                    class="h-11 rounded-xl flex-1 tabular-nums font-black text-xs transition-all"
+                    :class="isPhoneDisabled ? 'bg-slate-100! text-slate-400! border-dashed cursor-not-allowed italic font-normal' : 'text-indigo-600'"
+                    :placeholder="isPhoneDisabled ? 'Sans téléphone (Non requis)' : '20 000 000'"
+                  />
+                </div>
+              </div>
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Nationalité
+                </label>
+                <Input v-model="editForm.nationality" placeholder="Ex: Tunisienne" class="h-11 rounded-xl font-bold text-xs" />
+              </div>
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Lieu de Naissance
+                </label>
+                <Input v-model="editForm.lieuNaissance" placeholder="Ex: Djerba" class="h-11 rounded-xl font-bold text-xs" />
+              </div>
+              <div class="space-y-1.5 sm:col-span-2">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Adresse de Résidence
+                </label>
+                <div class="relative">
+                  <MapPin class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />
+                  <Input v-model="editForm.address" placeholder="Ex: Rue 123, Tunis..." class="h-11 pl-10 rounded-xl font-bold text-xs" />
+                </div>
+              </div>
+              <div class="space-y-1.5 sm:col-span-2">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Notes Internes / Description
+                </label>
+                <textarea
+                  v-model="editForm.description"
+                  placeholder="Détails supplémentaires sur le client..."
+                  class="w-full h-20 rounded-xl border border-slate-200 p-3 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20 bg-slate-50/50 resize-none transition-all"
+                ></textarea>
+              </div>
             </div>
           </div>
 
-          <div class="flex flex-col gap-2 sm:gap-3 pt-3 sm:pt-4">
-             <Button @click="requestFormSave" :disabled="saving" class="h-11 sm:h-14 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-widest text-[9px] sm:text-[10px] rounded-xl sm:rounded-2xl shadow-xl shadow-indigo-100 transition-all gap-2">
-                <Check v-if="!saving" class="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                <Loader2 v-else class="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
-                Sauvegarder les Modifications
-             </Button>
-             <Button variant="ghost" @click="isEditing = false" class="text-slate-400 font-black uppercase text-[8px] sm:text-[9px] tracking-widest">Annuler</Button>
+          <!-- 2. Pièces d'Identité & Permis -->
+          <div class="space-y-4 pt-4 border-t border-slate-100">
+            <div class="flex items-center gap-2.5 pb-2 border-b border-slate-100">
+              <div class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <CreditCard class="w-4 h-4" />
+              </div>
+              <h4 class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-800">2. Pièces d'Identité & Permis</h4>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="space-y-1.5 sm:col-span-2">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Type de Pièce d'Identité
+                </label>
+                <div class="relative">
+                  <select v-model="editForm.idCardType" class="w-full h-11 rounded-xl border border-slate-200 px-4 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 appearance-none bg-slate-50/50">
+                    <option value="cin">Carte d'Identité Nationale (CIN)</option>
+                    <option value="passport">Passeport</option>
+                    <option value="carte_sejour">Carte de Séjour</option>
+                  </select>
+                  <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  {{ editForm.idCardType === 'passport' ? 'Numéro de Passeport' : (editForm.idCardType === 'carte_sejour' ? 'Numéro Carte de Séjour' : 'Identifiant National (CIN)') }}
+                  <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
+                </label>
+                <div class="relative">
+                  <CreditCard class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600/30" />
+                  <Input v-model="editForm.cin" class="h-11 pl-10 rounded-xl tabular-nums tracking-widest font-bold text-xs" :placeholder="editForm.idCardType === 'passport' ? 'Passeport' : '00000000'" />
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  {{ editForm.idCardType === 'passport' ? 'Date de Délivrance' : "Date d'Émission CIN" }}
+                </label>
+                <Input type="date" v-model="editForm.cinDate" class="h-11 rounded-xl font-bold text-xs" @click.stop />
+              </div>
+
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Numéro Permis de Conduire
+                  <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
+                </label>
+                <div class="relative">
+                  <Shield class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600/30" />
+                  <Input v-model="editForm.drivingLicense" class="h-11 pl-10 rounded-xl tabular-nums tracking-widest font-bold text-xs" placeholder="00/000000" />
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Date d'Exportation Permis
+                </label>
+                <Input type="date" v-model="editForm.licenseDate" class="h-11 rounded-xl font-bold text-xs" @click.stop />
+              </div>
+
+              <div class="space-y-1.5 sm:col-span-2">
+                <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">
+                  Lieu de Délivrance Permis
+                </label>
+                <Input v-model="editForm.lieuPermis" placeholder="Ex: Djerba" class="h-11 rounded-xl font-bold text-xs" />
+              </div>
+            </div>
           </div>
         </div>
+
+        <!-- Sticky Footer with Clean Modern Actions -->
+        <DialogFooter class="px-8 sm:px-10 py-4 sm:py-5 bg-slate-50/90 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+          <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider hidden sm:block">
+            Tous les changements sont sécurisés
+          </div>
+          <div class="flex items-center gap-3 w-full sm:w-auto">
+            <Button
+              variant="ghost"
+              @click="isEditing = false"
+              class="flex-1 sm:flex-none h-11 px-6 rounded-xl font-black uppercase text-[10px] text-slate-500 hover:bg-slate-100 transition-colors"
+            >
+              Annuler
+            </Button>
+            <Button
+              @click="requestFormSave"
+              :disabled="saving"
+              class="flex-1 sm:flex-none h-11 px-8 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-widest text-[10px] rounded-xl shadow-lg shadow-indigo-600/20 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Check v-if="!saving" class="w-4 h-4" />
+              <Loader2 v-else class="w-4 h-4 animate-spin" />
+              <span>Enregistrer les Modifications</span>
+            </Button>
+          </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
 
@@ -742,6 +890,7 @@
               </div>
               <div>
                 <DialogTitle class="text-2xl font-black text-slate-900 uppercase tracking-tight">Ajuster la <span class="text-indigo-600 italic">Photo</span></DialogTitle>
+                <DialogDescription class="sr-only">Recadrer ou pivoter l'image</DialogDescription>
                 <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Recadrer ou pivoter l'image</p>
               </div>
             </div>
@@ -793,7 +942,8 @@
     <input type="file" ref="replacementFileInput" class="hidden" accept="image/*" @change="handleReplacementFile" />
   </div>
 
-  <div v-else class="flex flex-col items-center justify-center p-20 space-y-6">
+  <!-- Loading State -->
+  <div v-else-if="loading" class="flex flex-col items-center justify-center p-20 space-y-6">
     <div class="relative flex items-center justify-center">
        <div class="w-16 h-16 border-[6px] border-indigo-100 rounded-full"></div>
        <div class="w-16 h-16 border-[6px] border-indigo-600 border-t-transparent rounded-full animate-spin absolute inset-0"></div>
@@ -803,6 +953,25 @@
        <p class="text-slate-300 font-bold italic text-[10px] uppercase tracking-widest">Veuillez patienter...</p>
     </div>
   </div>
+
+  <!-- Error / Not Found State -->
+  <div v-else class="flex flex-col items-center justify-center p-20 space-y-6 max-w-md mx-auto text-center">
+    <div class="w-20 h-20 rounded-3xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-500 shadow-xl shadow-rose-500/10">
+      <AlertCircle class="w-10 h-10" />
+    </div>
+    <div class="space-y-2">
+      <h3 class="text-lg font-black uppercase tracking-tight text-slate-900">Impossible de charger le dossier</h3>
+      <p class="text-xs text-slate-500 font-medium">Le client demandé est introuvable ou le serveur n'a pas répondu.</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <Button variant="outline" @click="router.push('/clients')" class="rounded-xl font-black uppercase text-[10px] tracking-wider border-slate-200 hover:bg-slate-50">
+        <ChevronLeft class="w-4 h-4 mr-1" /> Retour aux clients
+      </Button>
+      <Button @click="fetchClientData" class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black uppercase text-[10px] tracking-wider shadow-md">
+        Réessayer
+      </Button>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -810,6 +979,8 @@ import { ref, onMounted, computed, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clientApi, reservationApi, contratApi, uploadApi, getImageUrl } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { useDataCacheStore } from '@/stores/dataCache'
+import { useSocketStore } from '@/stores/socket'
 import { usePasswordGuard, handlePasswordError } from '@/composables/usePasswordGuard'
 import { formatDate } from '@/lib/utils'
 import { useToast } from 'primevue/usetoast'
@@ -817,7 +988,7 @@ import {
 ChevronLeft, Phone, Mail, MapPin, Globe,
 CreditCard, ShieldCheck, Calendar, 
 FileWarning, ExternalLink, Download, Pencil, RotateCw, RotateCcw, Upload, Trash2,
-Car as CarIcon, History as HistoryIcon, X, AlertCircle, Check, Loader2, Eye, EyeOff, Lock, User
+Car as CarIcon, History as HistoryIcon, X, AlertCircle, Check, Loader2, Eye, EyeOff, Lock, User, ChevronDown, Shield
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -830,10 +1001,11 @@ import {
   Avatar, AvatarFallback 
 } from '@/components/ui/avatar'
 import {
-  Dialog, DialogContent, DialogTitle
+  Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, DialogFooter
 } from '@/components/ui/dialog'
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog'
 import CountryCodeSelect from '@/components/CountryCodeSelect.vue'
+import ImageLightboxModal from '@/components/ImageLightboxModal.vue'
 import { Cropper } from 'vue-advanced-cropper'
 import 'vue-advanced-cropper/dist/style.css'
 
@@ -842,54 +1014,21 @@ const router = useRouter()
 const toast = useToast()
 const guard = usePasswordGuard()
 const authStore = useAuthStore()
+const cacheStore = useDataCacheStore()
+const socketStore = useSocketStore()
+
+// Core Reactive State
 const client = ref<any>(null)
 const reservations = ref<any[]>([])
 const contracts = ref<any[]>([])
 const loading = ref(true)
 const saving = ref(false)
-const selectedImage = ref<string | null>(null)
-const selectedImageTitle = ref<string>('document')
+const fetchError = ref(false)
 
-const openDocPreview = (docUrl: string, label?: string) => {
-  if (!docUrl) return
-  selectedImage.value = getImageUrl(docUrl)
-  selectedImageTitle.value = `${client.value?.firstName || 'client'}_${client.value?.lastName || ''}_${label || 'document'}`
-}
-
-const downloadImage = async (url: string | null, defaultName = 'document') => {
-  if (!url) return
-  try {
-    const fullUrl = getImageUrl(url)
-    const response = await fetch(fullUrl)
-    const blob = await response.blob()
-    const blobUrl = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = blobUrl
-    let ext = 'jpg'
-    if (blob.type === 'image/png') ext = 'png'
-    else if (blob.type === 'image/jpeg') ext = 'jpg'
-    else if (blob.type === 'image/webp') ext = 'webp'
-    else if (blob.type === 'application/pdf') ext = 'pdf'
-    else {
-      const match = url.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)
-      if (match) ext = match[1]
-    }
-    const cleanName = (defaultName || 'document').trim().replace(/[^a-zA-Z0-9_ -]/g, '_')
-    link.download = `${cleanName}.${ext}`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.URL.revokeObjectURL(blobUrl)
-    toast.add({ severity: 'success', summary: 'Téléchargement', detail: 'Image téléchargée avec succès.', life: 2500 })
-  } catch (err) {
-    console.error('Download error:', err)
-    const fallbackLink = document.createElement('a')
-    fallbackLink.href = getImageUrl(url)
-    fallbackLink.target = '_blank'
-    fallbackLink.download = `${defaultName}.jpg`
-    fallbackLink.click()
-  }
-}
+const draftClient = reactive<any>({})
+const clientDirty = ref(false)
+const pendingFormSave = ref(false)
+const pendingDelete = ref(false)
 
 const showFinishInfoDialog = ref(false)
 const isEditing = ref(false)
@@ -937,11 +1076,10 @@ const tempPhoneCountryCode = ref('')
 const showPasswordDialog = ref(false)
 const adminPassword = ref('')
 const showPassword = ref(false)
-const draftClient = reactive<any>({})
-const clientDirty = ref(false)
-const pendingFormSave = ref(false)
 
-const pendingDelete = ref(false)
+// Lightbox & Cropper state
+const selectedImage = ref<string | null>(null)
+const selectedImageTitle = ref<string>('document')
 const showCropper = ref(false)
 const croppingImage = ref<string | null>(null)
 const croppingField = ref<string | null>(null)
@@ -956,27 +1094,172 @@ const licenseBackInput = ref<HTMLInputElement | null>(null)
 const replacementFileInput = ref<HTMLInputElement | null>(null)
 const targetReplacementField = ref<string | null>(null)
 
+const isPhoneDisabled = computed(() => {
+  const code = editForm.phoneCountryCode
+  return (code === '000' || code === '+000') && (authStore.isAdmin || authStore.isSuperAdmin)
+})
+
+const openEditModal = () => {
+  if (!client.value) return
+  editForm.firstName = client.value.firstName || ''
+  editForm.lastName = client.value.lastName || ''
+  editForm.cin = client.value.cin || ''
+  editForm.drivingLicense = client.value.drivingLicense || ''
+  editForm.email = client.value.email || ''
+  editForm.phone = client.value.phone || ''
+  editForm.phoneCountryCode = client.value.phoneCountryCode || ''
+  editForm.address = client.value.address || ''
+  editForm.description = client.value.description || ''
+  editForm.birthday = toSafeIsoDate(client.value.birthday)
+  editForm.cinDate = toSafeIsoDate(client.value.cinDate)
+  editForm.licenseDate = toSafeIsoDate(client.value.licenseDate)
+  editForm.status = client.value.status || 'WHITE_LIST'
+  editForm.idCardType = client.value.idCardType || 'cin'
+  editForm.lieuNaissance = client.value.lieuNaissance || ''
+  editForm.lieuPermis = client.value.lieuPermis || ''
+  editForm.nationality = client.value.nationality || ''
+  isEditing.value = true
+}
+
+const toSafeIsoDate = (val: any): string => {
+  if (!val) return ''
+  try {
+    const d = new Date(val)
+    return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0]
+  } catch {
+    return ''
+  }
+}
+
+watch(() => editForm.phoneCountryCode, (code) => {
+  if ((code === '000' || code === '+000') && (authStore.isAdmin || authStore.isSuperAdmin)) {
+    editForm.phone = ''
+  }
+})
+
+const clientDocsGallery = computed(() => {
+  if (!client.value) return []
+  const docList = [
+    {
+      id: 'cinFront',
+      label: client.value.idCardType === 'passport' ? 'Passeport' : (client.value.idCardType === 'carte_sejour' ? 'Carte de Séjour (Recto)' : "Carte d'Identité (Recto)"),
+      sub: client.value.idCardType === 'passport' ? 'Page principale' : 'Photo & Identité'
+    },
+    ...(client.value.idCardType !== 'passport' ? [{
+      id: 'cinBack',
+      label: client.value.idCardType === 'carte_sejour' ? 'Carte de Séjour (Verso)' : "Carte d'Identité (Verso)",
+      sub: 'Adresse & Date de délivrance'
+    }] : []),
+    {
+      id: 'licenseFront',
+      label: 'Permis de Conduire (Recto)',
+      sub: 'Catégories & Date'
+    },
+    {
+      id: 'licenseBack',
+      label: 'Permis de Conduire (Verso)',
+      sub: 'Tableau des catégories'
+    }
+  ]
+
+  return docList
+    .map(doc => {
+      const rawUrl = draftClient[doc.id] || client.value?.[doc.id]
+      if (!rawUrl) return null
+      return {
+        url: getImageUrl(rawUrl),
+        title: `${client.value?.firstName || ''} ${client.value?.lastName || ''} — ${doc.label}`,
+        subtitle: doc.sub,
+        id: doc.id
+      }
+    })
+    .filter(Boolean) as Array<{ url: string; title: string; subtitle: string; id: string }>
+})
+
+const selectedDocIndex = computed(() => {
+  if (!selectedImage.value) return 0
+  const idx = clientDocsGallery.value.findIndex(item => item.url === selectedImage.value)
+  return idx >= 0 ? idx : 0
+})
+
+const openDocPreview = (docUrl: string, label?: string) => {
+  if (!docUrl) return
+  selectedImage.value = getImageUrl(docUrl)
+  selectedImageTitle.value = `${client.value?.firstName || 'client'}_${client.value?.lastName || ''}_${label || 'document'}`
+}
+
+const downloadImage = async (url: string | null, defaultName = 'document') => {
+  if (!url) return
+  try {
+    const fullUrl = getImageUrl(url)
+    const response = await fetch(fullUrl)
+    const blob = await response.blob()
+    const blobUrl = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = blobUrl
+    let ext = 'jpg'
+    if (blob.type === 'image/png') ext = 'png'
+    else if (blob.type === 'image/jpeg') ext = 'jpg'
+    else if (blob.type === 'image/webp') ext = 'webp'
+    else if (blob.type === 'application/pdf') ext = 'pdf'
+    else {
+      const match = url.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)
+      if (match) ext = match[1]
+    }
+    const cleanName = (defaultName || 'document').trim().replace(/[^a-zA-Z0-9_ -]/g, '_')
+    link.download = `${cleanName}.${ext}`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(blobUrl)
+    toast.add({ severity: 'success', summary: 'Téléchargement', detail: 'Image téléchargée avec succès.', life: 2500 })
+  } catch (err) {
+    console.error('Download error:', err)
+    const fallbackLink = document.createElement('a')
+    fallbackLink.href = getImageUrl(url)
+    fallbackLink.target = '_blank'
+    fallbackLink.download = `${defaultName}.jpg`
+    fallbackLink.click()
+  }
+}
+
 const fetchClientData = async () => {
   loading.value = true
+  fetchError.value = false
   try {
     const clientId = route.params.id as string
+    if (!clientId) {
+      throw new Error('ID client manquant')
+    }
+
     const [clientData, resData, contData] = await Promise.all([
       clientApi.getOne(clientId),
-      reservationApi.getAll({ clientId: clientId }),
-      contratApi.getAll({ clientId: clientId })
+      reservationApi.getAll({ clientId: clientId }).catch(err => {
+        console.warn('Failed to fetch reservations for client:', err)
+        return []
+      }),
+      contratApi.getAll({ clientId: clientId }).catch(err => {
+        console.warn('Failed to fetch contracts for client:', err)
+        return []
+      })
     ])
+
+    if (!clientData) {
+      throw new Error('Dossier client introuvable')
+    }
+
     client.value = clientData
     initDraft()
-    reservations.value = resData
-    contracts.value = contData
+    reservations.value = Array.isArray(resData) ? resData : []
+    contracts.value = Array.isArray(contData) ? contData : []
 
     // Initialize finish form
     finishForm.cin = clientData.cin || ''
     finishForm.drivingLicense = clientData.drivingLicense || ''
-    finishForm.birthday = clientData.birthday ? new Date(clientData.birthday).toISOString().split('T')[0] : ''
+    finishForm.birthday = toSafeIsoDate(clientData.birthday)
     finishForm.address = clientData.address || ''
-    finishForm.cinDate = clientData.cinDate ? new Date(clientData.cinDate).toISOString().split('T')[0] : ''
-    finishForm.licenseDate = clientData.licenseDate ? new Date(clientData.licenseDate).toISOString().split('T')[0] : ''
+    finishForm.cinDate = toSafeIsoDate(clientData.cinDate)
+    finishForm.licenseDate = toSafeIsoDate(clientData.licenseDate)
     finishForm.cinFront = clientData.cinFront || ''
     finishForm.cinBack = clientData.cinBack || ''
     finishForm.licenseFront = clientData.licenseFront || ''
@@ -995,9 +1278,9 @@ const fetchClientData = async () => {
     editForm.phoneCountryCode = clientData.phoneCountryCode || ''
     editForm.address = clientData.address || ''
     editForm.description = clientData.description || ''
-    editForm.birthday = clientData.birthday ? new Date(clientData.birthday).toISOString().split('T')[0] : ''
-    editForm.cinDate = clientData.cinDate ? new Date(clientData.cinDate).toISOString().split('T')[0] : ''
-    editForm.licenseDate = clientData.licenseDate ? new Date(clientData.licenseDate).toISOString().split('T')[0] : ''
+    editForm.birthday = toSafeIsoDate(clientData.birthday)
+    editForm.cinDate = toSafeIsoDate(clientData.cinDate)
+    editForm.licenseDate = toSafeIsoDate(clientData.licenseDate)
     editForm.status = clientData.status || ''
     editForm.idCardType = clientData.idCardType || 'cin'
     editForm.lieuNaissance = clientData.lieuNaissance || ''
@@ -1007,28 +1290,42 @@ const fetchClientData = async () => {
     if (route.query.finishInfo === 'true' && !isComplete.value) {
       showFinishInfoDialog.value = true
     }
-  } catch (err) {
+  } catch (err: any) {
     console.error('Failed to fetch client details', err)
+    fetchError.value = true
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur',
+      detail: err?.response?.data?.message || err?.message || 'Impossible de charger le dossier client.',
+      life: 5000
+    })
   } finally {
     loading.value = false
   }
 }
 
 const unifiedHistory = computed(() => {
-  // Extract IDs of reservations that are already converted to contracts
-  const linkedResIds = contracts.value
-    .map(c => c.reservation?._id || c.reservation)
-    .filter(Boolean);
+  const safeContracts = Array.isArray(contracts.value) ? contracts.value : []
+  const safeReservations = Array.isArray(reservations.value) ? reservations.value : []
 
-  const filteredReservations = reservations.value.filter(r => !linkedResIds.includes(r._id));
+  // Extract IDs of reservations that are already converted to contracts
+  const linkedResIds = safeContracts
+    .map(c => c?.reservation?._id || c?.reservation)
+    .filter(Boolean)
+
+  const filteredReservations = safeReservations.filter(r => r && !linkedResIds.includes(r._id))
 
   // Combine and sort
   const combined = [
-    ...contracts.value.map(c => ({ ...c, __type: 'contract' })),
+    ...safeContracts.map(c => ({ ...c, __type: 'contract' })),
     ...filteredReservations.map(r => ({ ...r, __type: 'reservation' }))
-  ];
+  ]
 
-  return combined.sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
+  return combined.sort((a, b) => {
+    const timeA = a.startDate ? new Date(a.startDate).getTime() : 0
+    const timeB = b.startDate ? new Date(b.startDate).getTime() : 0
+    return (isNaN(timeB) ? 0 : timeB) - (isNaN(timeA) ? 0 : timeA)
+  })
 });
 
 const deleteClient = () => {
@@ -1044,6 +1341,8 @@ const confirmDelete = async () => {
   saving.value = true
   try {
     await clientApi.delete(client.value._id, adminPassword.value)
+    cacheStore.invalidateClients()
+    socketStore.notifyDataChange('client:change', { action: 'removed' })
     guard.reset()
     router.push('/clients')
     toast.add({ severity: 'success', summary: 'Supprimé', detail: 'Le client a été désactivé.', life: 3000 })
@@ -1128,6 +1427,8 @@ const saveIncompleteInfo = async () => {
     console.log('[Frontend] Sending update payload:', JSON.stringify(payload, null, 2));
     const updatedClient = await clientApi.update(client.value._id, payload)
     console.log('[Frontend] Received update response:', JSON.stringify(updatedClient, null, 2));
+    cacheStore.invalidateClients();
+    socketStore.notifyDataChange('client:change', { action: 'updated' });
     
     // Update local state immediately
     client.value = updatedClient
@@ -1192,6 +1493,8 @@ const confirmFormSave = async () => {
     await fetchClientData()
     isEditing.value = false
     pendingFormSave.value = false
+    cacheStore.invalidateClients()
+    socketStore.notifyDataChange('client:change', { action: 'updated' })
     showPasswordDialog.value = false
     adminPassword.value = ''
     toast.add({ 
@@ -1221,7 +1524,7 @@ const startEditing = (field: string) => {
     tempPhoneCountryCode.value = draftClient.phoneCountryCode || ''
   }
   if ((field === 'birthday' || field === 'cinDate' || field === 'licenseDate') && tempValue.value) {
-    tempValue.value = new Date(tempValue.value).toISOString().split('T')[0]
+    tempValue.value = toSafeIsoDate(tempValue.value)
   }
 }
 
@@ -1317,6 +1620,8 @@ const confirmSave = async () => {
     return
   }
   await confirmDraftSave()
+  cacheStore.invalidateClients()
+  socketStore.notifyDataChange('client:change', { action: 'updated' })
 }
 
 const openCropper = (field: string) => {
@@ -1412,8 +1717,9 @@ watch(() => route.params.id as string, (newId: string) => {
   if (newId) fetchClientData()
 })
 
-const getStatusInfo = (status: string) => {
-  switch (status) {
+const getStatusInfo = (status?: string) => {
+  const s = (status || '').toUpperCase()
+  switch (s) {
     case 'WHITE_LIST':
       return { label: 'Dossier Conforme', class: 'bg-emerald-50 text-emerald-600 border-emerald-100/50', dot: 'bg-emerald-500' }
     case 'BLACK_LIST':
@@ -1425,8 +1731,8 @@ const getStatusInfo = (status: string) => {
   }
 }
 
-const getResStatusBadge = (status: string) => {
-  const s = status.toLowerCase();
+const getResStatusBadge = (status?: string) => {
+  const s = (status || '').toLowerCase()
   switch (s) {
     case 'confirmed':
     case 'executed':
@@ -1440,7 +1746,7 @@ const getResStatusBadge = (status: string) => {
     case 'cancelled':
       return { label: 'Annulé', class: 'bg-rose-50 text-rose-400 border-rose-100' }
     default:
-      return { label: status, class: 'bg-slate-50 text-slate-400' }
+      return { label: status || '—', class: 'bg-slate-50 text-slate-400' }
   }
 }
 

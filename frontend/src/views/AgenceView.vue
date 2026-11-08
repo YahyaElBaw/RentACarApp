@@ -44,18 +44,21 @@ const showDeleteModal = ref(false)
 const deletingAgency = ref(false)
 const deletePassword = ref('')
 const agencyToDelete = ref<any>(null)
+const appSettings = ref<any>(null)
 
 const loadData = async () => {
   loading.value = true
   try {
-    const [agenciesRes, carsRes, carnetsRes] = await Promise.all([
+    const [agenciesRes, carsRes, carnetsRes, settingsRes] = await Promise.all([
       agenceApi.getAll(),
       carApi.getAll().catch(() => []),
-      lotContratApi.getAll().catch(() => [])
+      lotContratApi.getAll().catch(() => []),
+      settingApi.get().catch(() => null)
     ])
     agenciesList.value = agenciesRes || []
     allCars.value = carsRes || []
     allCarnets.value = carnetsRes || []
+    appSettings.value = settingsRes
   } catch (err) {
     console.error('Failed to load agences', err)
     toast.add({
@@ -447,7 +450,7 @@ const executeDelete = async () => {
                     : 'bg-slate-100 text-slate-500 border-slate-200'
                 ]"
               >
-                Timbre : {{ agency.applyTimbreExpense !== false ? 'Actif' : 'Non' }}
+                Timbre : {{ agency.applyTimbreExpense !== false ? `Actif (${appSettings?.contractTaxValue || 0} TND)` : 'Désactivé (0 TND)' }}
               </Badge>
 
               <Badge 
@@ -573,7 +576,7 @@ const executeDelete = async () => {
                         : 'bg-slate-100 text-slate-500 border-slate-200'
                     ]"
                   >
-                    {{ agency.applyTimbreExpense !== false ? 'Actif' : 'Désactivé' }}
+                    {{ agency.applyTimbreExpense !== false ? `Actif (${appSettings?.contractTaxValue || 0} TND)` : 'Désactivé (0 TND)' }}
                   </Badge>
                 </td>
 

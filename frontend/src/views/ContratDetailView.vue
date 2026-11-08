@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { contratApi, carApi, clientApi, settingApi, getImageUrl, agenceApi, lotContratApi } from '@/api';
 import { formatDate } from '@/lib/utils';
 import CarnetDetailModal from '@/components/CarnetDetailModal.vue';
+import ImageLightboxModal from '@/components/ImageLightboxModal.vue';
 import { 
   ArrowLeft, Download, 
   Car, Calendar, Phone, 
@@ -12,7 +13,7 @@ import {
   ChevronRight, ClipboardList,
   ShieldAlert, Lock, Eye, EyeOff, Printer,
   ChevronDown, User, MapPin, Fuel, Search,
-  CalendarClock, Banknote, NotepadText, X, BookOpen, Edit, Trash2, Hash
+  CalendarClock, Banknote, NotepadText, X, BookOpen, Edit, Trash2, Hash, Gauge
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -24,6 +25,7 @@ import {
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog';
 import { useAuthStore } from '@/stores/auth';
 import { useDataCacheStore } from '@/stores/dataCache';
+import { useSocketStore } from '@/stores/socket';
 import { usePasswordGuard, handlePasswordError } from '@/composables/usePasswordGuard';
 import { useToast } from 'primevue/usetoast';
 
@@ -31,6 +33,7 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const cacheStore = useDataCacheStore();
+const socketStore = useSocketStore();
 const toast = useToast();
 const guard = usePasswordGuard();
 const contrat = ref<any>(null);
@@ -75,6 +78,12 @@ const submitDelete = async () => {
   deleting.value = true;
   try {
     await contratApi.remove(contrat.value._id);
+    cacheStore.invalidateContrats();
+    cacheStore.invalidateCars();
+    cacheStore.invalidateReservations();
+    cacheStore.invalidateDashboard();
+    socketStore.notifyDataChange('contract:change', { action: 'removed' });
+    socketStore.notifyDataChange('car:change', { action: 'updated' });
     showDeleteDialog.value = false;
     toast.add({
       severity: 'success',
@@ -130,6 +139,8 @@ const editForm = ref({
   carburantLevel: 50,
   lieuDepart: 'Djerba',
   lieuRetour: 'Djerba',
+  startMileage: 0 as number | string,
+  returnMileage: '' as number | string,
   lot: '',
   password: '',
 });
@@ -215,6 +226,12 @@ const openEditDialog = async () => {
       carburantLevel: contrat.value.carburantLevel ?? 50,
       lieuDepart: contrat.value.lieuDepart || 'Djerba',
       lieuRetour: contrat.value.lieuRetour || 'Djerba',
+      startMileage: contrat.value.startMileage !== undefined && contrat.value.startMileage !== null
+        ? contrat.value.startMileage
+        : (contrat.value.car?.mileage || 0),
+      returnMileage: contrat.value.returnMileage !== undefined && contrat.value.returnMileage !== null
+        ? contrat.value.returnMileage
+        : '',
       lot: contrat.value.lot?._id || (typeof contrat.value.lot === 'string' ? contrat.value.lot : ''),
       password: '',
     };
@@ -323,6 +340,25 @@ const submitEdit = async (force = false) => {
     return;
   }
 
+  const sMil =
+    editForm.value.startMileage !== '' &&
+    editForm.value.startMileage !== null &&
+    editForm.value.startMileage !== undefined
+      ? Number(editForm.value.startMileage)
+      : undefined;
+
+  const rMil =
+    editForm.value.returnMileage !== '' &&
+    editForm.value.returnMileage !== null &&
+    editForm.value.returnMileage !== undefined
+      ? Number(editForm.value.returnMileage)
+      : undefined;
+
+  if (sMil !== undefined && rMil !== undefined && rMil < sMil) {
+    editError.value = `Le kilométrage de retour (${rMil} km) ne peut pas être inférieur au kilométrage de départ (${sMil} km).`;
+    return;
+  }
+
   if (!editForm.value.password) {
     openEditPasswordDialog();
     return;
@@ -336,6 +372,8 @@ const submitEdit = async (force = false) => {
       reference: editForm.value.reference !== undefined ? String(editForm.value.reference).trim() : undefined,
       startDate: new Date(`${editForm.value.startDate}T${editForm.value.startTime}:00`).toISOString(),
       endDate: new Date(`${editForm.value.endDate}T${editForm.value.endTime}:00`).toISOString(),
+      startMileage: sMil,
+      returnMileage: rMil,
       lot: editForm.value.lot || null,
       force: force
     };
@@ -347,7 +385,10 @@ const submitEdit = async (force = false) => {
     }
     cacheStore.invalidateContrats();
     cacheStore.invalidateDashboard();
-    window.dispatchEvent(new CustomEvent('contract:change', { detail: updated }));
+    cacheStore.invalidateCars();
+    cacheStore.invalidateReservations();
+    socketStore.notifyDataChange('contract:change', { action: 'updated', data: updated });
+    socketStore.notifyDataChange('car:change', { action: 'updated' });
     showEditDialog.value = false;
     toast.add({
       severity: 'success',
@@ -381,6 +422,48 @@ const showCarModal = ref(false);
 const showClientModal = ref(false);
 const showImageModal = ref(false);
 const selectedImageUrl = ref('');
+const activeClientDocsGallery = computed(() => {
+  if (!activeClient.value) return [];
+  const list: Array<{ url: string; title: string; subtitle: string }> = [];
+  const clientName = `${activeClient.value.firstName || ''} ${activeClient.value.lastName || ''}`.trim() || 'Client';
+
+  if (activeClient.value.cinFront) {
+    list.push({
+      url: getImageUrl(activeClient.value.cinFront),
+      title: `${clientName} — ${activeClient.value.idCardType === 'passport' ? 'Passeport' : 'CIN (Recto)'}`,
+      subtitle: "Pièce d'identité"
+    });
+  }
+  if (activeClient.value.cinBack) {
+    list.push({
+      url: getImageUrl(activeClient.value.cinBack),
+      title: `${clientName} — CIN (Verso)`,
+      subtitle: 'Adresse & Délivrance'
+    });
+  }
+  if (activeClient.value.licenseFront) {
+    list.push({
+      url: getImageUrl(activeClient.value.licenseFront),
+      title: `${clientName} — Permis (Recto)`,
+      subtitle: 'Permis de conduire'
+    });
+  }
+  if (activeClient.value.licenseBack) {
+    list.push({
+      url: getImageUrl(activeClient.value.licenseBack),
+      title: `${clientName} — Permis (Verso)`,
+      subtitle: 'Tableau des catégories'
+    });
+  }
+  return list;
+});
+
+const selectedClientDocIndex = computed(() => {
+  if (!selectedImageUrl.value) return 0;
+  const idx = activeClientDocsGallery.value.findIndex(item => item.url === selectedImageUrl.value);
+  return idx >= 0 ? idx : 0;
+});
+
 const zoomLevel = ref(1);
 const activeClient = ref<any>(null);
 
@@ -469,6 +552,12 @@ const submitReturnMileage = async () => {
       isPaid: contrat.value.isPaid || false
     });
     showReturnMileageAlert.value = false;
+    cacheStore.invalidateContrats();
+    cacheStore.invalidateCars();
+    cacheStore.invalidateReservations();
+    cacheStore.invalidateDashboard();
+    socketStore.notifyDataChange('contract:change', { action: 'closed' });
+    socketStore.notifyDataChange('car:change', { action: 'updated' });
     if (updated) {
       contrat.value = { ...contrat.value, ...updated, returnMileage: returnMileageInput.value };
     }
@@ -623,7 +712,12 @@ const getPrintFieldValue = (fieldKey: string, customVal = '') => {
     case 'currentDate': return new Date().toLocaleDateString('fr-FR');
     case 'lieuDepart': return c.lieuDepart || 'Djerba';
     case 'lieuRetour': return c.lieuRetour || 'Djerba';
-    case 'carburantLevel': return (c.carburantLevel ?? 50) + '%';
+    case 'carburant': return c.car?.carburant || 'Essance';
+    case 'carburantLevel': {
+      const carb = c.car?.carburant || 'Essance';
+      const level = c.carburantLevel !== undefined && c.carburantLevel !== null ? c.carburantLevel : 50;
+      return `${carb} ( ${level}% )`;
+    }
     default: return '';
   }
 };
@@ -751,6 +845,12 @@ const submitCloture = async () => {
   try {
     const updated = await contratApi.close(contrat.value._id, closureForm.value);
     showCloseDialog.value = false;
+    cacheStore.invalidateContrats();
+    cacheStore.invalidateCars();
+    cacheStore.invalidateReservations();
+    cacheStore.invalidateDashboard();
+    socketStore.notifyDataChange('contract:change', { action: 'closed' });
+    socketStore.notifyDataChange('car:change', { action: 'updated' });
     if (updated) {
       contrat.value = {
         ...contrat.value,
@@ -1427,6 +1527,60 @@ const submitCloture = async () => {
                   </div>
                </div>
 
+               <!-- Kilométrage (Départ & Retour) -->
+               <div>
+                  <div class="flex items-center gap-3 mb-6">
+                     <div class="w-9 h-9 rounded-xl bg-indigo-600/10 text-indigo-600 flex items-center justify-center shrink-0"><Gauge class="w-4 h-4" /></div>
+                     <h4 class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-800">Kilométrage (Départ & Retour)</h4>
+                     <div class="h-px flex-1 bg-gradient-to-r from-slate-200 to-transparent"></div>
+                  </div>
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                     <div class="space-y-2">
+                        <label class="form-label flex items-center justify-between">
+                           <span>Kilométrage Départ (KM)</span>
+                           <span class="text-[9px] text-slate-400 font-normal">Début de location</span>
+                        </label>
+                        <div class="relative">
+                           <input 
+                              type="number" 
+                              v-model.number="editForm.startMileage" 
+                              min="0"
+                              placeholder="Ex: 45000" 
+                              class="form-field tabular-nums pr-12 font-bold" 
+                           />
+                           <span class="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 pointer-events-none">KM</span>
+                        </div>
+                     </div>
+                     <div class="space-y-2">
+                        <label class="form-label flex items-center justify-between">
+                           <span>Kilométrage Retour / Fin (KM)</span>
+                           <span class="text-[9px] text-slate-400 font-normal">Restitution</span>
+                        </label>
+                        <div class="relative">
+                           <input 
+                              type="number" 
+                              v-model.number="editForm.returnMileage" 
+                              min="0"
+                              placeholder="Ex: 45680" 
+                              class="form-field tabular-nums pr-12 font-bold" 
+                           />
+                           <span class="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400 pointer-events-none">KM</span>
+                        </div>
+                     </div>
+                  </div>
+                  <!-- Calcul distance parcourue dynamique -->
+                  <div 
+                     v-if="editForm.returnMileage && editForm.startMileage && Number(editForm.returnMileage) >= Number(editForm.startMileage)" 
+                     class="mt-3 px-4 py-2.5 bg-indigo-50/70 rounded-xl border border-indigo-100 flex items-center justify-between text-xs text-indigo-700 animate-in fade-in"
+                  >
+                     <span class="font-bold flex items-center gap-2">
+                        <span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
+                        Distance parcourue calculée :
+                     </span>
+                     <span class="font-black font-mono text-sm">{{ Number(editForm.returnMileage) - Number(editForm.startMileage) }} KM</span>
+                  </div>
+               </div>
+
                <!-- Observations -->
                <div>
                   <div class="flex items-center gap-3 mb-6">
@@ -1657,44 +1811,15 @@ const submitCloture = async () => {
          </DialogContent>
       </Dialog>
 
-      <!-- IMAGE LIGHTBOX DIALOG -->
-      <Dialog v-if="showImageModal" v-model:open="showImageModal">
-         <DialogContent 
-            class="max-w-[95vw] max-h-[95vh] bg-black/95 border-none shadow-none p-0 overflow-hidden flex items-center justify-center select-none" 
-         >
-            <div 
-               class="w-full h-full flex items-center justify-center relative select-none"
-               @click="showImageModal = false"
-               @wheel.prevent="handleZoom"
-               @mousemove="handleMouseMove"
-               @mouseup="handleMouseUp"
-               @mouseleave="handleMouseUp"
-            >
-               <div 
-                  class="relative will-change-transform flex items-center justify-center cursor-move"
-                  :style="{ 
-                     transform: `scale(${zoomLevel}) translate(${position.x / zoomLevel}px, ${position.y / zoomLevel}px)` 
-                  }"
-                  @mousedown.prevent="handleMouseDown"
-                  @click.stop="toggleZoom"
-               >
-                  <img 
-                     :src="selectedImageUrl" 
-                     class="max-w-full max-h-full object-contain pointer-events-none shadow-2xl" 
-                  />
-               </div>
-
-               <Button @click="showImageModal = false" variant="ghost" class="absolute top-6 right-6 text-white hover:bg-white/20 h-12 w-12 p-0 rounded-full border border-white/20 z-50">
-                  <XCircle class="w-8 h-8" />
-               </Button>
-               
-               <!-- Zoom Indicator -->
-               <div class="absolute bottom-12 left-1/2 -translate-x-1/2 px-6 py-3 bg-white/10 backdrop-blur-md rounded-full border border-white/20 text-white text-[10px] font-black uppercase tracking-[0.3em] pointer-events-none shadow-2xl z-50">
-                  Loupe: {{ (zoomLevel * 100).toFixed(0) }}% <span v-if="zoomLevel > 1" class="ml-4 opacity-50 italic">— Cliquer pour réinitialiser</span>
-               </div>
-            </div>
-          </DialogContent>
-      </Dialog>
+      <!-- Contract / Document Lightbox Modal with 2-Side Rotation (Left & Right) -->
+      <ImageLightboxModal
+        v-model:open="showImageModal"
+        :image-url="selectedImageUrl"
+        :images="activeClientDocsGallery"
+        :initial-index="selectedClientDocIndex"
+        title="Justificatif Document"
+        subtitle="Visualisation Haute Résolution"
+      />
 
       <!-- PRINT CONTRACT MODAL -->
       <Dialog v-if="showPrintModal" v-model:open="showPrintModal">

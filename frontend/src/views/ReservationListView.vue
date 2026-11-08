@@ -325,6 +325,13 @@
                   {{ getStatusLabel(selectedReservation.status) }}
                 </Badge>
                 <button
+                  @click="openReceiptModal(selectedReservation)"
+                  title="Imprimer le Reçu de Réservation"
+                  class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center transition-all active:scale-90 text-white ml-1 cursor-pointer"
+                >
+                  <Printer class="w-4 h-4 text-white" />
+                </button>
+                <button
                   v-if="authStore.isSuperAdmin"
                   @click="openEditReservation(selectedReservation)"
                   title="Modifier la Réservation"
@@ -495,6 +502,17 @@
 
           <!-- Panel Footer Actions -->
           <div class="border-t border-slate-100 px-10 py-5 bg-slate-50/60 flex items-center gap-3 shrink-0">
+            <!-- Print Receipt Button -->
+            <Button
+              variant="outline"
+              @click="openReceiptModal(selectedReservation)"
+              class="h-12 px-5 bg-white hover:bg-indigo-50/80 text-indigo-700 border-2 border-indigo-100 hover:border-indigo-300 font-black rounded-2xl uppercase tracking-widest text-[10px] flex items-center justify-center gap-2.5 transition-all active:scale-95 shrink-0 shadow-xs cursor-pointer group"
+              title="Imprimer le Reçu de Réservation"
+            >
+              <Printer class="w-4 h-4 text-indigo-600 transition-transform group-hover:scale-110" />
+              <span>Imprimer Reçu</span>
+            </Button>
+
             <!-- View linked contract -->
             <Button
               v-if="selectedReservation.contrat"
@@ -518,12 +536,16 @@
             <!-- Confirm (pending only) -->
             <Button
               v-if="selectedReservation.status === 'pending' && authStore.isAdmin"
+              :disabled="confirmingReservation"
               @click="selectedReservation.car ? confirmReservation(selectedReservation._id) : openAssignCarDialog()"
               :class="'h-12 text-white font-black rounded-2xl uppercase tracking-widest text-[10px] flex items-center justify-center gap-3 transition-all flex-1 ' + (selectedReservation.car ? 'bg-emerald-500 hover:bg-emerald-600 active:scale-95 shadow-lg shadow-emerald-200' : 'bg-amber-500 hover:bg-amber-600 active:scale-95 shadow-lg shadow-amber-200')"
             >
-              <CheckCircle2 v-if="selectedReservation.car" class="w-4 h-4" />
-              <CarIcon v-else class="w-4 h-4" />
-              {{ selectedReservation.car ? 'Confirmer' : 'Assigner & Confirmer' }}
+              <Loader2 v-if="confirmingReservation" class="w-4 h-4 animate-spin" />
+              <template v-else>
+                <CheckCircle2 v-if="selectedReservation.car" class="w-4 h-4" />
+                <CarIcon v-else class="w-4 h-4" />
+              </template>
+              {{ confirmingReservation ? 'Confirmation...' : (selectedReservation.car ? 'Confirmer' : 'Assigner & Confirmer') }}
             </Button>
 
             <!-- Cancel (not possible once converted to a contract) -->
@@ -545,6 +567,291 @@
               <AlertTriangle class="w-4 h-4" />
               Supprimer déf.
             </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <!-- ===================== RECEIPT PREVIEW & PRINT DIALOG ===================== -->
+    <Dialog :open="showReceiptModal" @update:open="(val) => { if (!val) showReceiptModal = false }">
+      <DialogContent class="sm:max-w-4xl bg-slate-900 border border-slate-800 shadow-3xl rounded-[2.5rem] p-0 overflow-hidden max-h-[94vh] flex flex-col no-print-dialog text-slate-100" hideClose>
+        <!-- Modal Top Bar -->
+        <div class="px-8 py-5 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4 shrink-0">
+          <div class="flex items-center gap-3.5">
+            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25">
+              <Printer class="w-5 h-5 stroke-[2.2]" />
+            </div>
+            <div>
+              <div class="flex items-center gap-2.5">
+                <h3 class="text-base font-black uppercase tracking-tight text-white">Reçu de Réservation</h3>
+                <span class="text-[10px] font-mono font-bold text-indigo-300 bg-indigo-500/20 border border-indigo-500/30 px-2.5 py-0.5 rounded-full">
+                  #{{ receiptTarget?._id?.slice(-8).toUpperCase() }}
+                </span>
+              </div>
+              <p class="text-[10px] uppercase tracking-widest font-bold text-slate-400">
+                Aperçu et impression du document officiel
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <!-- Agency Selection (Defaults to car's agency; Super Admin can change) -->
+            <div v-if="authStore.isSuperAdmin && allAgencies.length > 1" class="flex items-center gap-2 bg-slate-800/90 border border-indigo-500/40 rounded-xl px-3 py-1.5 shadow-sm">
+              <span class="text-[9px] font-black uppercase tracking-wider text-indigo-400 flex items-center gap-1 shrink-0" title="Super Admin uniquement">
+                <ShieldCheck class="w-3.5 h-3.5 text-indigo-400" /> Agence :
+              </span>
+              <select
+                v-model="selectedAgencyId"
+                class="h-8 bg-transparent text-slate-100 text-xs font-bold uppercase tracking-wider outline-none cursor-pointer focus:text-white"
+                title="Modifier l'agence (Super Admin)"
+              >
+                <option v-for="ag in allAgencies" :key="ag._id" :value="ag._id" class="bg-slate-900 text-white">
+                  {{ ag.name }}
+                </option>
+              </select>
+            </div>
+            <!-- Non Super Admin: Fixed to the car's agency -->
+            <div v-else class="flex items-center gap-2 bg-slate-800/70 border border-slate-700/60 rounded-xl px-3 py-2 text-xs font-bold text-slate-300">
+              <Building2 class="w-3.5 h-3.5 text-indigo-400" />
+              <span class="text-[9px] font-black uppercase tracking-wider text-slate-400">Agence :</span>
+              <span class="font-black text-white uppercase">{{ currentAgency?.name || 'DJERBA RENT A CAR' }}</span>
+            </div>
+
+            <!-- Print Action Button -->
+            <Button
+              @click="triggerPrintReceipt"
+              class="h-11 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black uppercase text-[10px] tracking-widest shadow-xl shadow-indigo-600/30 flex items-center gap-2 active:scale-95 transition-all cursor-pointer"
+            >
+              <Printer class="w-4 h-4 stroke-[2.5]" />
+              Lancer l'impression
+            </Button>
+
+            <!-- Close button -->
+            <button
+              @click="showReceiptModal = false"
+              class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition-all active:scale-90 cursor-pointer"
+            >
+              <X class="w-4 h-4 stroke-[2.5]" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Document Preview Canvas (Scrollable) -->
+        <div class="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-950/80 flex justify-center items-start">
+          <div
+            id="printable-reservation-receipt"
+            class="w-full max-w-2xl bg-white text-slate-900 rounded-3xl shadow-2xl p-8 sm:p-10 border border-slate-200/80 space-y-6 relative"
+          >
+            <!-- Watermark / Background Accent -->
+            <div class="absolute right-6 top-6 opacity-[0.03] pointer-events-none select-none font-black text-8xl text-slate-900 tracking-tighter">
+              RENT
+            </div>
+
+            <!-- Header Section -->
+            <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-6 pb-6 border-b-2 border-indigo-600">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-xs">
+                    RC
+                  </div>
+                  <h2 class="text-xl font-black uppercase tracking-tight text-slate-900">
+                    {{ currentAgency?.name || 'DJERBA RENT A CAR' }}
+                  </h2>
+                </div>
+                <p class="text-[9px] font-black uppercase tracking-widest text-indigo-600">
+                  {{ currentAgency?.tagline || 'Location de Voitures & Véhicules Utilitaires' }}
+                </p>
+                <div class="text-[10px] font-medium text-slate-500 pt-1.5 leading-relaxed space-y-0.5">
+                  <p class="font-bold text-slate-700">📍 {{ currentAgency?.address || "En face de l'hôtel Radisson Blu, Djerba" }}</p>
+                  <p class="font-bold text-slate-800">
+                    <span class="text-emerald-600 font-black">💬 WhatsApp / Tél :</span>
+                    <span class="font-mono text-slate-900 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded ml-1">22 435 397</span>
+                    <span class="text-slate-300 mx-1">&bull;</span>
+                    <span class="font-mono text-slate-900 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">99 578 238</span>
+                  </p>
+                </div>
+              </div>
+
+              <div class="sm:text-right space-y-1">
+                <div class="inline-block px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200/80 rounded-full text-[9px] font-black uppercase tracking-wider">
+                  Reçu &amp; Confirmation
+                </div>
+                <p class="text-lg font-black font-mono text-slate-900 tracking-tight">
+                  #REC-{{ receiptTarget?._id?.slice(-8).toUpperCase() }}
+                </p>
+                <p class="text-[10px] font-bold text-slate-400">
+                  Date d'émission : {{ formatDateShort(new Date().toISOString()) }}
+                </p>
+                <div class="pt-1">
+                  <span :class="['text-[9px] font-black uppercase tracking-widest px-3 py-1 rounded-full border', getStatusBadgeStyle(receiptTarget?.status)]">
+                    {{ getStatusLabel(receiptTarget?.status) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Client & Car Info Grid -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <!-- Client Card -->
+              <div class="bg-slate-50 border border-slate-200/70 rounded-2xl p-4 space-y-2">
+                <p class="text-[9px] font-black uppercase tracking-[0.2em] text-indigo-600 flex items-center gap-1.5 border-b border-slate-200/60 pb-2">
+                  <User class="w-3 h-3" /> Locataire (Client)
+                </p>
+                <div class="space-y-1 text-xs">
+                  <p class="font-black text-slate-900 text-sm uppercase">
+                    {{ (receiptTarget?.client || receiptTarget?.clients?.[0])?.lastName }} {{ (receiptTarget?.client || receiptTarget?.clients?.[0])?.firstName }}
+                  </p>
+                  <p class="text-[11px] text-slate-600 font-bold flex items-center gap-2">
+                    <span class="text-slate-400 uppercase text-[9px]">CIN / Pass. :</span>
+                    <span class="font-mono text-slate-900">{{ (receiptTarget?.client || receiptTarget?.clients?.[0])?.cin || '—' }}</span>
+                  </p>
+                  <p class="text-[11px] text-slate-600 font-bold flex items-center gap-2">
+                    <span class="text-slate-400 uppercase text-[9px]">Téléphone :</span>
+                    <span class="tabular-nums text-slate-900">{{ (receiptTarget?.client || receiptTarget?.clients?.[0])?.phone || '—' }}</span>
+                  </p>
+                  <p v-if="(receiptTarget?.client || receiptTarget?.clients?.[0])?.nationality" class="text-[11px] text-slate-600 font-bold flex items-center gap-2">
+                    <span class="text-slate-400 uppercase text-[9px]">Nationalité :</span>
+                    <span class="text-slate-900">{{ (receiptTarget?.client || receiptTarget?.clients?.[0])?.nationality }}</span>
+                  </p>
+                  <p v-if="receiptTarget?.clients?.[1]" class="text-[10px] text-indigo-600 font-bold pt-1 border-t border-slate-200/60 mt-1">
+                    2ème conducteur : {{ receiptTarget.clients[1].lastName }} {{ receiptTarget.clients[1].firstName }} ({{ receiptTarget.clients[1].cin || '—' }})
+                  </p>
+                </div>
+              </div>
+
+              <!-- Car Card -->
+              <div class="bg-slate-50 border border-slate-200/70 rounded-2xl p-4 space-y-2">
+                <p class="text-[9px] font-black uppercase tracking-[0.2em] text-indigo-600 flex items-center gap-1.5 border-b border-slate-200/60 pb-2">
+                  <CarIcon class="w-3 h-3" /> Véhicule Prévu
+                </p>
+                <div class="space-y-1 text-xs">
+                  <div v-if="receiptTarget?.car">
+                    <p class="font-black text-slate-900 text-sm uppercase italic">
+                      {{ receiptTarget.car.brand }} {{ receiptTarget.car.model }}
+                    </p>
+                    <p class="text-[11px] text-slate-600 font-bold flex items-center gap-2 mt-1">
+                      <span class="text-slate-400 uppercase text-[9px]">Immatriculation :</span>
+                      <span class="font-mono bg-white border border-slate-200 px-2 py-0.5 rounded-md text-slate-900 font-black">
+                        {{ receiptTarget.car.matricule }}
+                      </span>
+                    </p>
+                    <p v-if="receiptTarget.car.color" class="text-[11px] text-slate-600 font-bold flex items-center gap-2">
+                      <span class="text-slate-400 uppercase text-[9px]">Couleur :</span>
+                      <span class="text-slate-800">{{ receiptTarget.car.color }}</span>
+                    </p>
+                  </div>
+                  <div v-else class="py-2">
+                    <p class="font-black text-slate-500 text-sm uppercase italic">Non Assigné</p>
+                    <p class="text-[10px] text-slate-400">En cours d'affectation par l'agence</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Planning Schedule Hero -->
+            <div class="bg-gradient-to-r from-indigo-50/80 via-white to-violet-50/80 border border-indigo-100/80 rounded-2xl p-4">
+              <div class="flex items-center justify-between text-center gap-4">
+                <div class="text-left flex-1">
+                  <p class="text-[9px] font-black uppercase tracking-widest text-indigo-600">Prise en charge (Départ)</p>
+                  <p class="text-sm sm:text-base font-black text-slate-900 tabular-nums mt-0.5">
+                    {{ formatDateShort(receiptTarget?.startDate) }} &bull; {{ formatTime(receiptTarget?.startDate) }}
+                  </p>
+                  <p class="text-[9px] font-bold text-slate-400 uppercase">Lieu : Djerba</p>
+                </div>
+
+                <div class="flex flex-col items-center px-3">
+                  <span class="px-3 py-1 rounded-full bg-indigo-600 text-white font-black text-[10px] tracking-widest uppercase shadow-sm">
+                    {{ getDays(receiptTarget?.startDate, receiptTarget?.endDate) }} Jours
+                  </span>
+                  <div class="w-16 h-0.5 bg-indigo-200 mt-1.5"></div>
+                </div>
+
+                <div class="text-right flex-1">
+                  <p class="text-[9px] font-black uppercase tracking-widest text-indigo-600">Restitution (Retour)</p>
+                  <p class="text-sm sm:text-base font-black text-slate-900 tabular-nums mt-0.5">
+                    {{ formatDateShort(receiptTarget?.endDate) }} &bull; {{ formatTime(receiptTarget?.endDate) }}
+                  </p>
+                  <p class="text-[9px] font-bold text-slate-400 uppercase">Lieu : Djerba</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Financial Table -->
+            <div class="space-y-3">
+              <div class="overflow-hidden border border-slate-200 rounded-2xl">
+                <table class="w-full text-xs">
+                  <thead class="bg-slate-100 text-slate-500 font-black uppercase text-[9px] tracking-wider border-b border-slate-200">
+                    <tr>
+                      <th class="py-2.5 px-4 text-left">Désignation</th>
+                      <th class="py-2.5 px-4 text-center">Tarif / Jour</th>
+                      <th class="py-2.5 px-4 text-center">Durée</th>
+                      <th class="py-2.5 px-4 text-right">Montant</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    <tr>
+                      <td class="py-3 px-4 font-bold text-slate-800">
+                        Location véhicule {{ receiptTarget?.car ? receiptTarget.car.brand + ' ' + receiptTarget.car.model : 'de tourisme' }}
+                      </td>
+                      <td class="py-3 px-4 text-center font-mono font-bold text-slate-700">
+                        {{ getEffectiveDailyRate(receiptTarget) }} TND
+                      </td>
+                      <td class="py-3 px-4 text-center font-bold text-slate-700">
+                        {{ getDays(receiptTarget?.startDate, receiptTarget?.endDate) }} jours
+                      </td>
+                      <td class="py-3 px-4 text-right font-mono font-black text-slate-900">
+                        {{ receiptTarget?.car ? calcTotal(receiptTarget) : (getEffectiveDailyRate(receiptTarget) * getDays(receiptTarget?.startDate, receiptTarget?.endDate)) }} TND
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Total Callout -->
+              <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+                <div>
+                  <p class="text-xs font-black uppercase tracking-wider text-emerald-800">Total Estimé de la Réservation</p>
+                  <p class="text-[9px] font-bold text-emerald-600">Règlement du solde à la prise en charge du véhicule</p>
+                </div>
+                <div class="text-xl sm:text-2xl font-black font-mono text-emerald-700">
+                  {{ receiptTarget?.car ? calcTotal(receiptTarget) : (getEffectiveDailyRate(receiptTarget) * getDays(receiptTarget?.startDate, receiptTarget?.endDate)) }} TND
+                </div>
+              </div>
+            </div>
+
+            <!-- Notes if present -->
+            <div v-if="receiptTarget?.notes" class="bg-amber-50/80 border border-amber-200 rounded-xl p-3 text-xs">
+              <p class="text-[9px] font-black uppercase tracking-widest text-amber-700 mb-1 flex items-center gap-1.5">
+                <StickyNote class="w-3 h-3" /> Remarques / Instructions particulières
+              </p>
+              <p class="text-slate-700 italic font-medium">{{ receiptTarget.notes }}</p>
+            </div>
+
+            <!-- Terms & Conditions Note -->
+            <div class="border border-slate-200/80 rounded-xl p-3 bg-slate-50/60 text-[8.5px] text-slate-500 space-y-1 leading-normal">
+              <p class="font-black uppercase text-slate-700 tracking-wider">Conditions &amp; Rappels :</p>
+              <p>&bull; <strong>Pièces obligatoires :</strong> Permis de conduire valide (+2 ans) et pièce d'identité (CIN ou Passeport) à présenter impérativement au départ.</p>
+              <p>&bull; <strong>Caution :</strong> Une caution/dépôt de garantie est exigée à la signature du contrat officiel et restituée après restitution conforme du véhicule.</p>
+              <p>&bull; <strong>Ponctualité :</strong> Le véhicule doit être restitué aux date et heure indiquées ci-dessus. Tout retard non signalé sera facturé.</p>
+            </div>
+
+            <!-- Signatures Boxes -->
+            <div class="grid grid-cols-2 gap-6 pt-2">
+              <div class="border border-dashed border-slate-300 rounded-2xl p-4 h-24 flex flex-col justify-between bg-slate-50/40">
+                <p class="text-[9px] font-black uppercase tracking-widest text-slate-600">Signature du Locataire</p>
+                <p class="text-[8px] italic text-slate-400">« Lu, accepté &amp; bon pour réservation »</p>
+              </div>
+
+              <div class="border border-dashed border-slate-300 rounded-2xl p-4 h-24 flex flex-col justify-between bg-slate-50/40 text-right">
+                <p class="text-[9px] font-black uppercase tracking-widest text-slate-600">Pour l'Agence {{ currentAgency?.name || 'DJERBA RENT A CAR' }}</p>
+                <p class="text-[8px] italic text-slate-400">Signature autorisée</p>
+              </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="text-center pt-3 border-t border-slate-100 text-[8.5px] text-slate-400">
+              {{ currentAgency?.name || 'DJERBA RENT A CAR' }} &bull; En face de l'hôtel Radisson Blu, Djerba &bull; WhatsApp / Tél : 22 435 397 / 99 578 238 &bull; Document officiel de confirmation
+            </div>
           </div>
         </div>
       </DialogContent>
@@ -773,17 +1080,127 @@
     </Dialog>
 
     <!-- ===================== CONTRACT REF DIALOG ===================== -->
-    <Dialog v-model:open="showContractRefDialog">
+    <Dialog :open="showContractRefDialog" @update:open="(val) => { if (!val) closeContractRefDialog(); }">
       <DialogContent close-variant="dark" class="sm:max-w-md bg-white border-none shadow-2xl rounded-[2rem] p-8 max-h-[90vh] overflow-y-auto no-scrollbar">
         <DialogHeader class="mb-4">
-          <DialogTitle class="text-xl font-black text-slate-900 uppercase italic tracking-tighter">Numéro du <span class="text-indigo-600">Contrat</span></DialogTitle>
-          <p class="text-[10px] font-bold text-slate-400 tracking-widest uppercase">Obligatoire pour planifier le contrat</p>
+          <DialogTitle class="text-xl font-black text-slate-900 uppercase italic tracking-tighter">
+            Conversion en <span class="text-indigo-600">Contrat</span>
+          </DialogTitle>
+          <p class="text-[10px] font-bold text-slate-400 tracking-widest uppercase">
+            Génération du contrat avec le numéro de carnet
+          </p>
         </DialogHeader>
-        <div class="space-y-4">
-          <Input v-model="contractRefInput" placeholder="Ex: CTR-2026-001" class="h-14 bg-slate-50 border-slate-200 text-lg font-black uppercase text-center rounded-2xl" autofocus />
-          <div class="flex gap-2">
-            <Button variant="ghost" @click="showContractRefDialog = false" class="flex-1 h-12 uppercase text-[10px] tracking-widest font-black text-slate-500 rounded-xl">Annuler</Button>
-            <Button @click="proceedToContract" :disabled="!contractRefInput || !contractRefInput.trim()" class="flex-1 h-12 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl uppercase tracking-widest text-xs">Planifier Contrat</Button>
+
+        <div v-if="loadingContractRef" class="py-10 flex flex-col items-center justify-center gap-3">
+          <Loader2 class="w-8 h-8 text-indigo-600 animate-spin" />
+          <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Indexation du carnet en cours...</p>
+        </div>
+
+        <div v-else class="space-y-4">
+          <!-- Reservation & Car Quick Summary -->
+          <div v-if="convertingReservation || selectedReservation" class="p-3.5 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+                <CarIcon class="w-4 h-4" />
+              </div>
+              <div class="min-w-0">
+                <p class="text-xs font-black text-slate-900 uppercase truncate">
+                  {{ (convertingReservation || selectedReservation)?.car?.brand }} {{ (convertingReservation || selectedReservation)?.car?.model }}
+                </p>
+                <p class="text-[10px] font-bold text-slate-400 font-mono">
+                  {{ (convertingReservation || selectedReservation)?.car?.matricule || 'Véhicule assigné' }}
+                </p>
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-[10px] font-black uppercase text-indigo-600">
+                {{ (convertingReservation || selectedReservation)?.client?.lastName || (convertingReservation || selectedReservation)?.clients?.[0]?.lastName || 'Client' }}
+              </p>
+              <p class="text-[9px] font-bold text-slate-400 font-mono">
+                {{ formatDateShort((convertingReservation || selectedReservation)?.startDate) }}
+              </p>
+            </div>
+          </div>
+
+          <!-- Agency Selection -->
+          <div class="space-y-1.5">
+            <Label class="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center justify-between">
+              <span class="flex items-center gap-1.5">
+                <Building2 class="w-3.5 h-3.5 text-indigo-600" /> Agence associée
+              </span>
+              <span v-if="contractAgency" class="text-[9px] font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
+                Détectée
+              </span>
+            </Label>
+            <select
+              v-model="contractAgencyId"
+              class="w-full h-12 bg-slate-50 border border-slate-200 rounded-2xl px-4 text-xs font-bold text-slate-700 outline-none focus:ring-4 focus:ring-indigo-500/10"
+            >
+              <option value="" disabled>Sélectionner une agence</option>
+              <option v-for="agence in allAgencies" :key="agence._id" :value="agence._id">
+                {{ agence.name }}
+              </option>
+            </select>
+          </div>
+
+          <!-- Active Carnet Info Badge -->
+          <div v-if="selectedCarnet" class="p-3 bg-indigo-50/70 border border-indigo-100 rounded-2xl flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <FileText class="w-4 h-4 text-indigo-600 shrink-0" />
+              <div class="min-w-0">
+                <p class="text-[10px] font-black uppercase tracking-wider text-indigo-950 truncate">
+                  Carnet : {{ selectedCarnet.name || 'Principal' }}
+                </p>
+                <p class="text-[9px] font-bold text-indigo-600 font-mono">
+                  Plage : {{ String(selectedCarnet.startNumber).padStart(selectedCarnet.numberPadding || 6, '0') }} → {{ String(selectedCarnet.endNumber).padStart(selectedCarnet.numberPadding || 6, '0') }}
+                </p>
+              </div>
+            </div>
+            <span class="text-[10px] font-black bg-indigo-600 text-white px-2.5 py-1 rounded-xl shrink-0 font-mono">
+              N° {{ String(selectedCarnet.currentNumber).padStart(selectedCarnet.numberPadding || 6, '0') }}
+            </span>
+          </div>
+
+          <div v-else class="p-3 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-center gap-2 text-amber-800">
+            <AlertTriangle class="w-4 h-4 shrink-0 text-amber-600" />
+            <p class="text-[10px] font-bold">
+              Aucun carnet ouvert pour cette agence. Saisie manuelle possible.
+            </p>
+          </div>
+
+          <!-- Contract Reference Input -->
+          <div class="space-y-1.5">
+            <Label class="text-[10px] font-black uppercase tracking-wider text-slate-500">
+              Numéro du Contrat (Auto-rempli)
+            </Label>
+            <Input
+              v-model="contractRefInput"
+              placeholder="Ex: 000101"
+              class="h-14 bg-slate-50 border-slate-200 text-xl font-black uppercase text-center rounded-2xl tracking-widest text-slate-900 font-mono"
+              autofocus
+            />
+            <p class="text-[9px] font-bold text-slate-400 text-center uppercase tracking-wider">
+              Ce numéro sera pré-rempli dans le formulaire du contrat
+            </p>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="flex gap-2 pt-2">
+            <Button
+              variant="ghost"
+              @click="closeContractRefDialog"
+              class="flex-1 h-12 uppercase text-[10px] tracking-widest font-black text-slate-500 rounded-xl"
+            >
+              Annuler
+            </Button>
+            <Button
+              @click="proceedToContract"
+              :disabled="!contractRefInput || !contractRefInput.trim()"
+              class="flex-1 h-12 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl uppercase tracking-widest text-xs flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 active:scale-95 transition-all"
+            >
+              <span>Créer Contrat</span>
+              <ArrowRight class="w-4 h-4" />
+            </Button>
           </div>
         </div>
       </DialogContent>
@@ -1269,19 +1686,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, reactive, computed, watch, nextTick } from 'vue';
+import { ref, onMounted, onUnmounted, onActivated, reactive, computed, watch, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useDataCacheStore } from '@/stores/dataCache';
 import { useSocketStore } from '@/stores/socket';
-import { clientApi, carApi, reservationApi, contratApi } from '../api';
+import { clientApi, carApi, reservationApi, contratApi, agenceApi, lotContratApi } from '../api';
 import {
   Search, Plus, Calendar, CalendarDays, ArrowRight,
   Car as CarIcon, CheckCircle2, Trash2,
   FileText, X, User, StickyNote,
   CalendarX, Clock, TrendingUp, AlertTriangle,
   ArrowLeftRight, Pencil, PenLine, Filter,
-  Loader2, ShieldCheck, Banknote, Eye, EyeOff, Lock, ChevronDown
+  Loader2, ShieldCheck, Banknote, Eye, EyeOff, Lock, ChevronDown,
+  Printer, Download, Building2
 } from 'lucide-vue-next';
 import { useToast } from 'primevue/usetoast';
 import { usePasswordGuard, handlePasswordError, isPasswordError, LOCK_SECONDS } from '@/composables/usePasswordGuard';
@@ -1314,6 +1732,11 @@ const allContrats = ref<any[]>([]);
 const reservations = ref<any[]>([]);
 const selectedReservation = ref<any>(null);
 const activeTab = ref('all');
+const showReceiptModal = ref(false);
+const receiptTarget = ref<any>(null);
+const allAgencies = ref<any[]>([]);
+const selectedAgencyId = ref<string>('');
+const loadingReceipt = ref(false);
 const showConflictDialog = ref(false);
 const pendingConfirmId = ref<string | null>(null);
 const pendingConflicts = ref<{ reservations: any[], contracts: any[] }>({ reservations: [], contracts: [] });
@@ -1372,6 +1795,12 @@ const addOpen = ref(false);
 // Dialog states for Quick Actions
 const showContractRefDialog = ref(false);
 const contractRefInput = ref('');
+const convertingReservation = ref<any>(null);
+const contractAgency = ref<any>(null);
+const contractAgencyId = ref<string>('');
+const selectedCarnet = ref<any>(null);
+const loadingContractRef = ref(false);
+const activeLots = ref<any[]>([]);
 
 const showAssignCarDialog = ref(false);
 const assignCarInput = ref('');
@@ -1992,6 +2421,596 @@ const openDetail = (res: any) => {
   selectedReservation.value = res;
 };
 
+// ─── Receipt Management & Printing ──────────────────────────────────────────
+const resolveCarAgency = (res: any) => {
+  if (!res) return null;
+  const directCar = res.car;
+  if (!directCar) return null;
+
+  // 1. Direct agence from reservation.car (populated object or ID)
+  const rawAgence = directCar.agence;
+  if (rawAgence) {
+    if (typeof rawAgence === 'object' && rawAgence._id) {
+      const found = allAgencies.value.find(a => String(a._id) === String(rawAgence._id));
+      if (found) return found;
+      return rawAgence;
+    }
+    const agenceId = typeof rawAgence === 'string' ? rawAgence : String(rawAgence);
+    const found = allAgencies.value.find(a => String(a._id) === agenceId);
+    if (found) return found;
+  }
+
+  // 2. Lookup car in local cars pool or cacheStore
+  const carId = typeof directCar === 'object' ? directCar._id : directCar;
+  if (carId) {
+    const poolCar = cars.value.find(c => String(c._id) === String(carId)) || cacheStore.cars.find((c: any) => String(c._id) === String(carId));
+    if (poolCar?.agence) {
+      const pAgenceId = typeof poolCar.agence === 'object' ? poolCar.agence._id : poolCar.agence;
+      const found = allAgencies.value.find(a => String(a._id) === String(pAgenceId));
+      if (found) return found;
+    }
+  }
+
+  return null;
+};
+
+const currentAgency = computed(() => {
+  // If Super Admin has selected an agency manually, respect their selection
+  if (authStore.isSuperAdmin && selectedAgencyId.value) {
+    const found = allAgencies.value.find(a => a._id === selectedAgencyId.value);
+    if (found) return found;
+  }
+  // Otherwise, strictly default to the agency related to the car
+  const carAgency = resolveCarAgency(receiptTarget.value);
+  if (carAgency) return carAgency;
+
+  if (allAgencies.value.length > 0) return allAgencies.value[0];
+  return {
+    name: 'DJERBA RENT A CAR',
+    tagline: 'Location de Voitures & Véhicules Utilitaires',
+    phone: '22 435 397 / 99 578 238',
+    whatsapp: '22 435 397 / 99 578 238',
+    email: 'contact@djerbarentacar.com',
+    address: "En face de l'hôtel Radisson Blu, Djerba"
+  };
+});
+
+const openReceiptModal = async (res?: any) => {
+  const target = res || selectedReservation.value;
+  if (!target) return;
+  receiptTarget.value = target;
+  selectedAgencyId.value = '';
+  showReceiptModal.value = true;
+
+  // Load agencies list if empty
+  if (allAgencies.value.length === 0) {
+    try {
+      allAgencies.value = await agenceApi.getAll();
+    } catch (e) {
+      console.warn('Could not load agencies for receipt', e);
+    }
+  }
+
+  // Ensure cars pool is loaded for agency resolution
+  if (cars.value.length === 0) {
+    carApi.getAll().then(list => { cars.value = list || []; }).catch(() => {});
+  }
+
+  // Preselect the agency related to the car
+  const defaultAgency = resolveCarAgency(target);
+  if (defaultAgency?._id) {
+    selectedAgencyId.value = defaultAgency._id;
+  } else if (allAgencies.value.length > 0) {
+    selectedAgencyId.value = allAgencies.value[0]._id;
+  }
+
+  // Fetch full details of reservation if ID exists to ensure fully populated car & agence
+  if (target._id) {
+    loadingReceipt.value = true;
+    try {
+      const full = await reservationApi.getOne(target._id);
+      if (full) {
+        receiptTarget.value = full;
+        const enrichedAgency = resolveCarAgency(full);
+        if (enrichedAgency?._id) {
+          selectedAgencyId.value = enrichedAgency._id;
+        }
+      }
+    } catch (err) {
+      console.warn('Could not fetch enriched reservation details', err);
+    } finally {
+      loadingReceipt.value = false;
+    }
+  }
+};
+
+const triggerPrintReceipt = () => {
+  if (!receiptTarget.value) return;
+  const res = receiptTarget.value;
+  const agency = currentAgency.value || {};
+  const agencyName = agency.name || 'DJERBA RENT A CAR';
+  const agencyTagline = agency.tagline || 'Location de Voitures & Véhicules Utilitaires';
+  const agencyPhone = (agency.phone && !agency.phone.includes('+216 75 000 000'))
+    ? agency.phone
+    : '22 435 397 / 99 578 238';
+  const agencyEmail = agency.email || 'contact@djerbarentacar.com';
+  const agencyAddress = (agency.address && !agency.address.includes('Aéroport International'))
+    ? agency.address
+    : "En face de l'hôtel Radisson Blu, Djerba";
+
+  const client = res.clients?.[0] || res.client || {};
+  const client2 = res.clients?.[1];
+  const clientFullName = `${client.lastName || ''} ${client.firstName || ''}`.trim().toUpperCase() || res.clientName || '—';
+  const clientCin = client.cin || res.clientCin || '—';
+  const clientPhone = client.phone || res.clientPhone || '—';
+  const clientAddress = client.address || '—';
+  const clientNationality = client.nationality || 'Tunisienne';
+
+  const carLabel = res.car ? `${res.car.brand} ${res.car.model}` : 'Non Assigné';
+  const carMatricule = res.car?.matricule || 'En cours d\'affectation';
+  const carColor = res.car?.color || 'Standard';
+
+  const startDateFormatted = formatDate(res.startDate);
+  const endDateFormatted = formatDate(res.endDate);
+  const durationDays = getDays(res.startDate, res.endDate);
+  const dailyRateVal = getEffectiveDailyRate(res);
+  const totalAmountVal = res.car ? calcTotal(res) : (dailyRateVal * durationDays);
+
+  const receiptRef = `REC-${res._id?.slice(-8).toUpperCase()}`;
+  const dateEmission = new Date().toLocaleDateString('fr-FR', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  });
+
+  const printWindow = window.open('', '_blank', 'width=880,height=1100');
+  
+  const receiptHtml = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Reçu de Réservation - ${receiptRef}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 10mm 12mm;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      font-size: 11px;
+      line-height: 1.45;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+      padding: 0;
+    }
+    .receipt-container {
+      width: 100%;
+      max-width: 190mm;
+      margin: 0 auto;
+    }
+    .header-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 14px;
+      border-bottom: 2px solid #4f46e5;
+      padding-bottom: 12px;
+    }
+    .header-table td {
+      vertical-align: top;
+    }
+    .company-title {
+      font-size: 20px;
+      font-weight: 900;
+      color: #1e1b4b;
+      letter-spacing: -0.5px;
+      text-transform: uppercase;
+    }
+    .company-subtitle {
+      font-size: 9px;
+      font-weight: 800;
+      color: #4f46e5;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .company-contact {
+      font-size: 9px;
+      color: #64748b;
+      line-height: 1.45;
+    }
+    .receipt-badge-box {
+      text-align: right;
+    }
+    .receipt-main-title {
+      font-size: 14px;
+      font-weight: 900;
+      color: #4f46e5;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .receipt-number {
+      font-family: monospace;
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+      margin: 2px 0;
+    }
+    .status-pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 9999px;
+      font-size: 8.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      background: #eef2ff;
+      color: #4338ca;
+      border: 1px solid #c7d2fe;
+    }
+    .grid-2 {
+      display: table;
+      width: 100%;
+      table-layout: fixed;
+      margin-bottom: 12px;
+    }
+    .col-half {
+      display: table-cell;
+      width: 50%;
+      vertical-align: top;
+    }
+    .col-half:first-child {
+      padding-right: 6px;
+    }
+    .col-half:last-child {
+      padding-left: 6px;
+    }
+    .card-box {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #f8fafc;
+      height: 100%;
+    }
+    .card-title {
+      font-size: 9px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: #4f46e5;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+      margin-bottom: 8px;
+    }
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+      font-size: 10px;
+    }
+    .info-label {
+      color: #64748b;
+      font-weight: 600;
+    }
+    .info-value {
+      color: #0f172a;
+      font-weight: 700;
+      text-align: right;
+    }
+    .planning-banner {
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+    }
+    .planning-title {
+      font-size: 9px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+    .planning-grid {
+      display: table;
+      width: 100%;
+      table-layout: fixed;
+    }
+    .planning-col {
+      display: table-cell;
+      text-align: center;
+      vertical-align: middle;
+    }
+    .planning-date {
+      font-size: 13px;
+      font-weight: 900;
+      color: #0f172a;
+    }
+    .planning-sub {
+      font-size: 8.5px;
+      color: #64748b;
+      font-weight: 700;
+    }
+    .planning-divider {
+      display: table-cell;
+      width: 25%;
+      text-align: center;
+      vertical-align: middle;
+    }
+    .days-badge {
+      display: inline-block;
+      background: #4f46e5;
+      color: white;
+      font-size: 9px;
+      font-weight: 900;
+      padding: 3px 10px;
+      border-radius: 9999px;
+      letter-spacing: 1px;
+    }
+    .pricing-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 12px;
+    }
+    .pricing-table th {
+      background: #f8fafc;
+      color: #475569;
+      font-size: 8.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      padding: 7px 10px;
+      border: 1px solid #e2e8f0;
+      text-align: left;
+    }
+    .pricing-table td {
+      padding: 8px 10px;
+      border: 1px solid #e2e8f0;
+      font-size: 10px;
+    }
+    .text-center { text-align: center !important; }
+    .text-right { text-align: right !important; }
+    .total-box {
+      background: #f0fdf4;
+      border: 1.5px solid #86efac;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .total-label {
+      font-size: 11px;
+      font-weight: 900;
+      color: #166534;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .total-amount {
+      font-size: 18px;
+      font-weight: 900;
+      color: #15803d;
+      font-family: monospace;
+    }
+    .notes-box {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      font-size: 9.5px;
+      color: #92400e;
+    }
+    .terms-box {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+      font-size: 8px;
+      color: #64748b;
+      line-height: 1.4;
+    }
+    .terms-box p {
+      margin-bottom: 2px;
+    }
+    .terms-box strong {
+      color: #334155;
+    }
+    .signatures-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      margin-bottom: 14px;
+    }
+    .signatures-table td {
+      width: 50%;
+      vertical-align: top;
+      padding: 0 8px;
+    }
+    .signature-card {
+      border: 1px dashed #cbd5e1;
+      border-radius: 6px;
+      height: 85px;
+      padding: 8px 10px;
+      position: relative;
+      background: #fafafa;
+    }
+    .signature-title {
+      font-size: 8.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #334155;
+      margin-bottom: 2px;
+    }
+    .signature-mention {
+      font-size: 7.5px;
+      color: #94a3b8;
+      font-style: italic;
+    }
+    .footer-bar {
+      border-top: 1px solid #e2e8f0;
+      padding-top: 8px;
+      text-align: center;
+      font-size: 8px;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="receipt-container">
+    <table class="header-table">
+      <tr>
+        <td style="width: 60%;">
+          <div class="company-title">${agencyName}</div>
+          <div class="company-subtitle">${agencyTagline}</div>
+          <div class="company-contact">
+            📍 ${agencyAddress}<br>
+            💬 <strong>WhatsApp / Tél :</strong> 22 435 397 &bull; 99 578 238
+          </div>
+        </td>
+        <td style="width: 40%;" class="receipt-badge-box">
+          <div class="receipt-main-title">Reçu de Réservation</div>
+          <div class="receipt-number">N° ${receiptRef}</div>
+          <div style="font-size: 8.5px; color: #64748b; margin-bottom: 4px;">Émis le : ${dateEmission}</div>
+          <span class="status-pill">${getStatusLabel(res.status)}</span>
+        </td>
+      </tr>
+    </table>
+
+    <div class="grid-2">
+      <div class="col-half">
+        <div class="card-box">
+          <div class="card-title">Informations du Locataire</div>
+          <div class="info-row"><span class="info-label">Nom &amp; Prénom :</span><span class="info-value">${clientFullName}</span></div>
+          <div class="info-row"><span class="info-label">N° Pièce (CIN / Pass.) :</span><span class="info-value font-mono">${clientCin}</span></div>
+          <div class="info-row"><span class="info-label">Téléphone :</span><span class="info-value">${clientPhone}</span></div>
+          <div class="info-row"><span class="info-label">Nationalité :</span><span class="info-value">${clientNationality}</span></div>
+          ${clientAddress && clientAddress !== '—' ? `<div class="info-row"><span class="info-label">Adresse :</span><span class="info-value">${clientAddress}</span></div>` : ''}
+          ${client2 ? `<div class="info-row" style="margin-top:6px; border-top:1px dashed #e2e8f0; padding-top:4px;"><span class="info-label">2ème Conducteur :</span><span class="info-value">${client2.lastName || ''} ${client2.firstName || ''} (${client2.cin || '—'})</span></div>` : ''}
+        </div>
+      </div>
+      <div class="col-half">
+        <div class="card-box">
+          <div class="card-title">Véhicule Prévu</div>
+          <div class="info-row"><span class="info-label">Modèle :</span><span class="info-value" style="font-size:11px; font-weight:800; color:#4f46e5;">${carLabel}</span></div>
+          <div class="info-row"><span class="info-label">Immatriculation :</span><span class="info-value font-mono">${carMatricule}</span></div>
+          <div class="info-row"><span class="info-label">Couleur / Catégorie :</span><span class="info-value">${carColor}</span></div>
+          <div class="info-row"><span class="info-label">Lieu de prise / retour :</span><span class="info-value">Djerba, Tunisie</span></div>
+          <div class="info-row"><span class="info-label">Carburant au départ :</span><span class="info-value">Selon contrat</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="planning-banner">
+      <div class="planning-title">Période &amp; Horaires de la Réservation</div>
+      <div class="planning-grid">
+        <div class="planning-col" style="text-align: left;">
+          <div class="planning-sub">DATE &amp; HEURE DE PRISE EN CHARGE (DÉPART)</div>
+          <div class="planning-date">${startDateFormatted}</div>
+        </div>
+        <div class="planning-divider">
+          <span class="days-badge">${durationDays} JOURS</span>
+        </div>
+        <div class="planning-col" style="text-align: right;">
+          <div class="planning-sub">DATE &amp; HEURE DE RESTITUTION (RETOUR)</div>
+          <div class="planning-date">${endDateFormatted}</div>
+        </div>
+      </div>
+    </div>
+
+    <table class="pricing-table">
+      <thead>
+        <tr>
+          <th>Désignation de la prestation</th>
+          <th class="text-center" style="width: 20%;">Tarif Journalier</th>
+          <th class="text-center" style="width: 15%;">Durée</th>
+          <th class="text-right" style="width: 20%;">Total Estimé</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <strong>Location Véhicule de Tourisme</strong><br>
+            <span style="font-size: 8.5px; color: #64748b;">${carLabel} &bull; Réf : ${receiptRef}</span>
+          </td>
+          <td class="text-center font-mono"><strong>${dailyRateVal.toFixed(2)} TND</strong></td>
+          <td class="text-center font-bold">${durationDays} jour${durationDays > 1 ? 's' : ''}</td>
+          <td class="text-right font-mono" style="font-weight: 800; font-size: 11px;">${totalAmountVal.toFixed(2)} TND</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="total-box">
+      <div>
+        <div class="total-label">Montant Total Estimé de la Réservation</div>
+        <div style="font-size: 8px; color: #166534; margin-top: 1px;">Règlement du solde et dépôt de garantie requis lors de la livraison</div>
+      </div>
+      <div class="total-amount">${totalAmountVal.toFixed(2)} TND</div>
+    </div>
+
+    ${res.notes ? `
+    <div class="notes-box">
+      <strong>Notes &amp; Instructions :</strong> ${res.notes}
+    </div>` : ''}
+
+    <div class="terms-box">
+      <p><strong>CONDITIONS &amp; ENGAGEMENTS DE RÉSERVATION :</strong></p>
+      <p>&bull; <strong>Pièces requises :</strong> Le conducteur principal et les conducteurs additionnels doivent présenter leur permis de conduire original (en cours de validité depuis plus de 2 ans) ainsi qu'une pièce d'identité officielle (CIN ou passeport valide).</p>
+      <p>&bull; <strong>Dépôt de garantie :</strong> Une caution obligatoire sera demandée à la remise des clés sous forme d'empreinte bancaire ou chèque et restituée après inspection au retour.</p>
+      <p>&bull; <strong>Restitution :</strong> Le véhicule doit être rendu à la date, à l'heure et au lieu indiqués. Tout retard non convenu préalablement sera facturé au tarif en vigueur.</p>
+      <p>&bull; Cette confirmation valide votre réservation sous réserve de la signature du contrat officiel de location lors de la mise à disposition du véhicule.</p>
+    </div>
+
+    <table class="signatures-table">
+      <tr>
+        <td>
+          <div class="signature-card">
+            <div class="signature-title">Signature du Locataire</div>
+            <div class="signature-mention">« Lu, accepté et bon pour réservation »</div>
+          </div>
+        </td>
+        <td>
+          <div class="signature-card">
+            <div class="signature-title">Pour l'Agence ${agencyName}</div>
+            <div class="signature-mention">Cachet et signature autorisée</div>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <div class="footer-bar">
+      ${agencyName} &bull; En face de l'hôtel Radisson Blu, Djerba &bull; WhatsApp / Tél : 22 435 397 &bull; 99 578 238<br>
+      Document officiel de confirmation &bull; Date d'impression : ${dateEmission} &bull; Merci de votre confiance !
+    </div>
+  </div>
+
+  <script>
+    window.onload = function() {
+      setTimeout(function() {
+        window.print();
+      }, 350);
+    };
+  <\/script>
+</body>
+</html>`;
+
+  if (printWindow) {
+    printWindow.document.write(receiptHtml);
+    printWindow.document.close();
+  } else {
+    window.print();
+  }
+};
+
 // Tracks whether form dropdown data is still being fetched
 const formResourcesLoading = ref(false);
 
@@ -2088,6 +3107,11 @@ const submitReservation = async (force = false) => {
       payload.dailyRate = form.dailyRate;
     }
     await reservationApi.create(payload);
+    cacheStore.invalidateReservations();
+    cacheStore.invalidateCars();
+    cacheStore.invalidateDashboard();
+    socketStore.notifyDataChange('reservation:change', { action: 'created' });
+    socketStore.notifyDataChange('car:change', { action: 'updated' });
     showForm.value = false;
     showConflictDialog.value = false;
     await loadReservations();
@@ -2169,15 +3193,47 @@ const submitReservationEdit = () => {
   });
 };
 
+const confirmingReservation = ref(false);
+
 const confirmReservation = async (id: string, force = false) => {
+  confirmingReservation.value = true;
   try {
-    await reservationApi.confirm(id, force);
-    await loadReservations();
-    if (selectedReservation.value?._id === id) {
-      selectedReservation.value = reservations.value.find(r => r._id === id) || null;
+    const updated = await reservationApi.confirm(id, force);
+
+    // Immediate optimistic/reactive update so UI reflects the confirmed status instantly
+    const applyUpdate = (target: any) => {
+      if (!target) return;
+      target.status = 'confirmed';
+      if (updated && typeof updated === 'object') {
+        Object.assign(target, updated);
+      }
+    };
+
+    if (selectedReservation.value && selectedReservation.value._id === id) {
+      applyUpdate(selectedReservation.value);
     }
+    const local = reservations.value.find(r => r._id === id);
+    if (local) {
+      applyUpdate(local);
+    }
+
+    cacheStore.invalidateReservations();
+    await loadReservations(true);
+
+    if (selectedReservation.value?._id === id) {
+      const fresh = reservations.value.find(r => r._id === id);
+      if (fresh) selectedReservation.value = fresh;
+    }
+
     showConflictDialog.value = false;
     pendingConfirmId.value = null;
+
+    toast.add({
+      severity: 'success',
+      summary: 'Réservation confirmée',
+      detail: 'La réservation a été confirmée avec succès.',
+      life: 3000
+    });
   } catch (err: any) {
     if (err.response?.status === 409 && err.response?.data?.message === 'CAR_RESERVED_CONFLICT') {
       pendingConflicts.value = err.response.data.conflicts;
@@ -2185,8 +3241,15 @@ const confirmReservation = async (id: string, force = false) => {
       showConflictDialog.value = true;
     } else {
       console.error('Failed to confirm reservation', err);
-      alert('Erreur lors de la confirmation.');
+      toast.add({
+        severity: 'error',
+        summary: 'Erreur',
+        detail: err.response?.data?.message || 'Erreur lors de la confirmation.',
+        life: 4000
+      });
     }
+  } finally {
+    confirmingReservation.value = false;
   }
 };
 
@@ -2194,6 +3257,11 @@ const deleteReservation = async (id: string) => {
   if (!confirm('Souhaitez-vous vraiment annuler cette réservation ?')) return;
   try {
     await reservationApi.delete(id);
+    cacheStore.invalidateReservations();
+    cacheStore.invalidateCars();
+    cacheStore.invalidateDashboard();
+    socketStore.notifyDataChange('reservation:change', { action: 'deleted', id });
+    socketStore.notifyDataChange('car:change', { action: 'updated' });
     selectedReservation.value = null;
     await loadReservations();
   } catch (err) {
@@ -2217,6 +3285,11 @@ const executeForceDelete = async () => {
   forceDeleting.value = true;
   try {
     await reservationApi.forceDelete(forceDeleteId.value, forceDeletePassword.value);
+    cacheStore.invalidateReservations();
+    cacheStore.invalidateCars();
+    cacheStore.invalidateDashboard();
+    socketStore.notifyDataChange('reservation:change', { action: 'deleted', id: forceDeleteId.value });
+    socketStore.notifyDataChange('car:change', { action: 'updated' });
     guard.reset();
     toast.add({
       severity: 'success',
@@ -2260,28 +3333,116 @@ const executeForceDelete = async () => {
   }
 };
 
-const openContractRefDialog = (res: any) => {
+const loadActiveLots = async () => {
+  try {
+    activeLots.value = await lotContratApi.getActive();
+  } catch (err) {
+    console.error('Failed to load active lots', err);
+  }
+};
+
+const updateContractNumberForAgency = () => {
+  const agId = contractAgencyId.value;
+  const lot = activeLots.value.find(l => {
+    const lAgId = typeof l.agence === 'object' ? l.agence?._id : l.agence;
+    return String(lAgId) === String(agId);
+  }) || (activeLots.value.length === 1 ? activeLots.value[0] : null);
+
+  selectedCarnet.value = lot || null;
+  if (lot && lot.currentNumber) {
+    const pad = lot.numberPadding || 6;
+    contractRefInput.value = String(lot.currentNumber).padStart(pad, '0');
+  } else {
+    contractRefInput.value = '';
+  }
+};
+
+watch(contractAgencyId, (newId) => {
+  if (newId) {
+    const found = allAgencies.value.find(a => String(a._id) === String(newId));
+    if (found) {
+      contractAgency.value = found;
+    }
+  }
+  updateContractNumberForAgency();
+});
+
+const openContractRefDialog = async (res: any) => {
   if (!res) return;
   if (res.contrat) {
     alert('Cette réservation a déjà été planifiée avec un contrat.');
     return;
   }
-  selectedReservation.value = res;
   if (!res.car) {
+    selectedReservation.value = res;
     openAssignCarDialog();
     return;
   }
-  contractRefInput.value = '';
+
+  // Auto-close detail modal so it doesn't linger behind
+  selectedReservation.value = null;
+  convertingReservation.value = res;
+  loadingContractRef.value = true;
   showContractRefDialog.value = true;
+
+  try {
+    // 1. Ensure agencies and active lots are loaded
+    const promises: Promise<any>[] = [];
+    if (allAgencies.value.length === 0) {
+      promises.push(agenceApi.getAll().then(list => { allAgencies.value = list || []; }));
+    }
+    if (activeLots.value.length === 0) {
+      promises.push(loadActiveLots());
+    }
+    if (promises.length > 0) {
+      await Promise.all(promises);
+    }
+
+    // 2. Resolve relative agency from car
+    const agency = resolveCarAgency(res);
+    if (agency) {
+      contractAgencyId.value = agency._id;
+      contractAgency.value = agency;
+    } else if (allAgencies.value.length > 0) {
+      contractAgencyId.value = allAgencies.value[0]._id;
+      contractAgency.value = allAgencies.value[0];
+    } else {
+      contractAgencyId.value = '';
+      contractAgency.value = null;
+    }
+
+    // 3. Auto-fill current contract number from active carnet
+    updateContractNumberForAgency();
+  } catch (err) {
+    console.error('Error opening contract reference dialog', err);
+  } finally {
+    loadingContractRef.value = false;
+  }
+};
+
+const closeContractRefDialog = () => {
+  showContractRefDialog.value = false;
+  convertingReservation.value = null;
 };
 
 const proceedToContract = () => {
   const numContrat = contractRefInput.value ? contractRefInput.value.trim() : '';
-  if (!selectedReservation.value || !numContrat) {
+  const res = convertingReservation.value || selectedReservation.value;
+  if (!res) {
+    alert('Réservation non trouvée.');
+    return;
+  }
+  if (!numContrat) {
     alert('Le numéro de contrat est obligatoire pour planifier le contrat.');
     return;
   }
-  const res = selectedReservation.value;
+
+  const agencyName = contractAgency.value?.name || res.car?.agence?.name || '';
+
+  showContractRefDialog.value = false;
+  selectedReservation.value = null;
+  convertingReservation.value = null;
+
   router.push({
     name: 'contrat-new',
     query: {
@@ -2292,10 +3453,11 @@ const proceedToContract = () => {
       startTime: res.startDate ? new Date(res.startDate).toLocaleTimeString('en-GB') : undefined,
       endTime: res.endDate ? new Date(res.endDate).toLocaleTimeString('en-GB') : undefined,
       reservationId: res._id,
-      contractNumber: numContrat
+      contractNumber: numContrat,
+      agency: agencyName || undefined,
+      depositAmount: res.depositAmount || undefined,
     }
   });
-  showContractRefDialog.value = false;
 };
 
 const openAssignCarDialog = () => {
@@ -2419,10 +3581,20 @@ onMounted(async () => {
     loadReservations(true);
   };
   window.addEventListener('focus', handleWindowFocus);
+  window.addEventListener('reservation:change', handleWindowFocus);
+  window.addEventListener('contract:change', handleWindowFocus);
+  window.addEventListener('car:change', handleWindowFocus);
 
   onUnmounted(() => {
     if (unsubscribeSocket) unsubscribeSocket();
     window.removeEventListener('focus', handleWindowFocus);
+    window.removeEventListener('reservation:change', handleWindowFocus);
+    window.removeEventListener('contract:change', handleWindowFocus);
+    window.removeEventListener('car:change', handleWindowFocus);
+  });
+
+  onActivated(() => {
+    loadReservations(true);
   });
 
 watch(() => route.query.id, (newId) => {
@@ -2436,5 +3608,30 @@ watch(() => route.query.id, (newId) => {
   }
 });
 </script>
+
+<style scoped>
+@media print {
+  :deep(body *) {
+    visibility: hidden !important;
+  }
+  :deep(#printable-reservation-receipt),
+  :deep(#printable-reservation-receipt *) {
+    visibility: visible !important;
+  }
+  :deep(#printable-reservation-receipt) {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 10mm 12mm !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: white !important;
+    color: #0f172a !important;
+  }
+}
+</style>
 
 

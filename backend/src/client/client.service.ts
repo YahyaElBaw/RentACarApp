@@ -9,12 +9,14 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Client } from './schemas/client.schema';
 import { PdfService } from '../shared/pdf.service';
+import { EventsGateway } from '../events/events.gateway';
 
 @Injectable()
 export class ClientService implements OnModuleInit {
   constructor(
     @InjectModel(Client.name) private clientModel: Model<Client>,
     private readonly pdfService: PdfService,
+    private readonly eventsGateway: EventsGateway,
   ) {}
 
   async onModuleInit() {
@@ -131,7 +133,7 @@ export class ClientService implements OnModuleInit {
   }
 
   private processPhoneFields(dto: any, actor?: any, isUpdate = false): void {
-    const isSuperAdmin = actor?.role === 'super_admin';
+    const isPrivileged = actor?.role === 'super_admin' || actor?.role === 'admin';
     const hasPhone = dto.phone !== undefined;
     const hasCode = dto.phoneCountryCode !== undefined;
 
@@ -144,9 +146,9 @@ export class ClientService implements OnModuleInit {
         rawCode === '+000' ||
         rawPhone === '00000000';
 
-      if (isSuperAdmin) {
-        // Super Admin: (000) and (00000000) or blank phone means empty phone
-        if (isDummyEmpty || (!rawPhone && !rawCode)) {
+      if (isPrivileged) {
+        // Super Admin & Admin: (000) and (00000000) or blank phone means empty phone
+        if (isDummyEmpty || (!rawPhone && (rawCode === '000' || rawCode === '+000')) || (!rawPhone && !rawCode)) {
           dto.phone = '';
           dto.phoneCountryCode = '';
         }
@@ -178,7 +180,12 @@ export class ClientService implements OnModuleInit {
         ...sanitizedDto,
         addedBy: userId,
       });
-      return await createdClient.save();
+      const saved = await createdClient.save();
+      this.eventsGateway.broadcastDataChange('client:change', {
+        action: 'created',
+        id: saved._id,
+      });
+      return saved;
     } catch (error) {
       if (error.code === 11000) {
         throw new ConflictException('CIN or Driving License already exists');
@@ -251,6 +258,10 @@ export class ClientService implements OnModuleInit {
       throw new NotFoundException(`Client with ID ${id} not found`);
     }
     console.log(`[ClientService] Client ${id} updated successfully`);
+    this.eventsGateway.broadcastDataChange('client:change', {
+      action: 'updated',
+      id: updatedClient._id,
+    });
     return updatedClient;
   }
   async remove(id: string): Promise<any> {
@@ -258,6 +269,10 @@ export class ClientService implements OnModuleInit {
       .findByIdAndUpdate(id, { disabled: true }, { new: true })
       .exec();
     if (!result) throw new NotFoundException(`Client with ID ${id} not found`);
+    this.eventsGateway.broadcastDataChange('client:change', {
+      action: 'removed',
+      id,
+    });
     return result;
   }
 

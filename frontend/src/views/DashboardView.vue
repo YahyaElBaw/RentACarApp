@@ -647,7 +647,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, reactive, watch } from 'vue'
+import { ref, onMounted, onUnmounted, onActivated, computed, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { dashboardApi, contratApi, reservationApi, carApi, getImageUrl, authApi } from '@/api'
@@ -1306,6 +1306,9 @@ onMounted(async () => {
   window.addEventListener('contract:change', handleDataUpdate)
   window.addEventListener('reservation:change', handleDataUpdate)
   window.addEventListener('dashboard:refresh', handleDataUpdate)
+  window.addEventListener('car:change', handleDataUpdate)
+  window.addEventListener('depense:change', handleDataUpdate)
+  window.addEventListener('client:change', handleDataUpdate)
   window.addEventListener('focus', handleDataUpdate)
 
   if (cacheStore.dashboardData) {
@@ -1326,7 +1329,17 @@ onUnmounted(() => {
   window.removeEventListener('contract:change', handleDataUpdate)
   window.removeEventListener('reservation:change', handleDataUpdate)
   window.removeEventListener('dashboard:refresh', handleDataUpdate)
+  window.removeEventListener('car:change', handleDataUpdate)
+  window.removeEventListener('depense:change', handleDataUpdate)
+  window.removeEventListener('client:change', handleDataUpdate)
   window.removeEventListener('focus', handleDataUpdate)
+})
+
+onActivated(() => {
+  loadDashboardData(true)
+  if (dashboardViewMode.value === 'calendar') {
+    loadCalendarData()
+  }
 })
 </script>
 

@@ -5,6 +5,8 @@ import { DatabaseConfigService } from './database-config.service';
 import { DatabaseConfig } from './interfaces/database-config.interface';
 
 const EXCLUDED_COLLECTIONS = new Set([
+  'carpositions',
+  'carposition',
   'carkmdays',
   'gpshistories',
   'journees',
@@ -17,6 +19,7 @@ const EXCLUDED_COLLECTIONS = new Set([
 export class DatabaseReplicationService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseReplicationService.name);
   private backupConnections = new Map<string, mongoose.Connection>();
+  private failedConnectionCooldown = new Map<string, number>();
   private changeStream: any = null;
   private isReplicating = false;
   private isShuttingDown = false;
@@ -68,6 +71,12 @@ export class DatabaseReplicationService implements OnModuleInit, OnModuleDestroy
       if (existing.readyState === 1) return existing;
     }
 
+    const now = Date.now();
+    const cooldownUntil = this.failedConnectionCooldown.get(db.id) || 0;
+    if (now < cooldownUntil) {
+      return null;
+    }
+
     try {
       this.logger.log(`Connecting to backup database: ${db.name}...`);
       const conn = await mongoose.createConnection(db.uri, {
@@ -78,6 +87,7 @@ export class DatabaseReplicationService implements OnModuleInit, OnModuleDestroy
         maxIdleTimeMS: 30000,
       }).asPromise();
 
+      this.failedConnectionCooldown.delete(db.id);
       this.backupConnections.set(db.id, conn);
       this.configService.updateRuntimeStatus(db.id, {
         status: 'healthy',
@@ -86,6 +96,7 @@ export class DatabaseReplicationService implements OnModuleInit, OnModuleDestroy
       this.logger.log(`✓ Connected to backup database: ${db.name}`);
       return conn;
     } catch (err: any) {
+      this.failedConnectionCooldown.set(db.id, Date.now() + 60000); // 60s cooldown to avoid spamming
       this.logger.warn(`Failed to connect to backup ${db.name}: ${err?.message}`);
       this.configService.updateRuntimeStatus(db.id, {
         status: 'down',

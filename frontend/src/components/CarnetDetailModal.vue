@@ -87,6 +87,8 @@ const contratEditForm = reactive({
   lieuDepart: '',
   lieuRetour: '',
   carburantLevel: 100,
+  startMileage: 0 as number | string,
+  returnMileage: '' as number | string,
   notes: '',
 });
 
@@ -248,6 +250,8 @@ const openEditContrat = async (contrat: any) => {
   contratEditForm.lieuDepart = contrat.lieuDepart || '';
   contratEditForm.lieuRetour = contrat.lieuRetour || '';
   contratEditForm.carburantLevel = contrat.carburantLevel ?? 100;
+  contratEditForm.startMileage = contrat.startMileage !== undefined && contrat.startMileage !== null ? contrat.startMileage : (contrat.car?.mileage || 0);
+  contratEditForm.returnMileage = contrat.returnMileage !== undefined && contrat.returnMileage !== null ? contrat.returnMileage : '';
   contratEditForm.notes = contrat.notes || '';
 
   // Open modal immediately without waiting for network
@@ -269,6 +273,24 @@ const openEditContrat = async (contrat: any) => {
 };
 
 const promptConfirmContratEdit = () => {
+  const sMil =
+    contratEditForm.startMileage !== '' &&
+    contratEditForm.startMileage !== null &&
+    contratEditForm.startMileage !== undefined
+      ? Number(contratEditForm.startMileage)
+      : undefined;
+
+  const rMil =
+    contratEditForm.returnMileage !== '' &&
+    contratEditForm.returnMileage !== null &&
+    contratEditForm.returnMileage !== undefined
+      ? Number(contratEditForm.returnMileage)
+      : undefined;
+
+  if (sMil !== undefined && rMil !== undefined && rMil < sMil) {
+    alert(`Le kilométrage de retour (${rMil} km) ne peut pas être inférieur au kilométrage de départ (${sMil} km).`);
+    return;
+  }
   showPasswordDialog.value = true;
 };
 
@@ -281,11 +303,27 @@ const submitContratEdit = async () => {
   if (!editingContrat.value?._id || savingContrat.value) return;
   savingContrat.value = true;
   try {
+    const sMil =
+      contratEditForm.startMileage !== '' &&
+      contratEditForm.startMileage !== null &&
+      contratEditForm.startMileage !== undefined
+        ? Number(contratEditForm.startMileage)
+        : undefined;
+
+    const rMil =
+      contratEditForm.returnMileage !== '' &&
+      contratEditForm.returnMileage !== null &&
+      contratEditForm.returnMileage !== undefined
+        ? Number(contratEditForm.returnMileage)
+        : undefined;
+
     const payload = {
       ...contratEditForm,
       reference: contratEditForm.reference ? String(contratEditForm.reference).trim() : undefined,
       startDate: new Date(`${contratEditForm.startDate}T${contratEditForm.startTime}:00`).toISOString(),
       endDate: new Date(`${contratEditForm.endDate}T${contratEditForm.endTime}:00`).toISOString(),
+      startMileage: sMil,
+      returnMileage: rMil,
       password: editPassword.value,
     };
     await contratApi.update(editingContrat.value._id, payload);
@@ -319,7 +357,10 @@ const goToFullView = () => {
 };
 
 const printResume = () => {
-  window.print();
+  const id = lotData.value?._id || props.lotId;
+  if (!id) return;
+  isOpen.value = false;
+  router.push(`/carnets/${id}?print=true`);
 };
 
 // --- Super Admin: Attach Existing Contract to Carnet ---
@@ -359,6 +400,142 @@ const sortedCarnetContrats = computed(() => {
     return carnetSortOrder.value === 'asc' ? numA - numB : numB - numA;
   });
 });
+
+const fixingDuplicates = ref(false);
+const handleDeduplicateLot = async () => {
+  if (!lotData.value?._id || fixingDuplicates.value) return;
+  fixingDuplicates.value = true;
+  try {
+    const updated = await lotContratApi.deduplicate(lotData.value._id);
+    lotData.value = updated;
+    syncLotForm(updated);
+    emit('updated', updated);
+    alert('Doublons de rattachement résolus avec succès !');
+  } catch (err: any) {
+    console.error('Failed to deduplicate lot', err);
+    alert('Erreur lors du nettoyage : ' + (err.response?.data?.message || err.message));
+  } finally {
+    fixingDuplicates.value = false;
+  }
+};
+
+// Auto-detect duplicated references & missing contract numbers in sequence
+const carnetAnomalies = computed(() => {
+  const contrats = Array.isArray(lotData.value?.contrats) ? lotData.value.contrats : [];
+  const startNum = Number(lotData.value?.startNumber) || Number(lotForm.startNumber) || 0;
+  const endNum = Number(lotData.value?.endNumber) || Number(lotForm.endNumber) || 0;
+  const currentNum = Number(lotData.value?.currentNumber) || Number(lotForm.currentNumber) || 0;
+  const padding = Number(lotData.value?.numberPadding) || 6;
+
+  // Check if any contract ID is duplicated inside the array
+  const idCounts = new Map<string, number>();
+  let hasSameIdDuplicates = false;
+  for (const c of contrats) {
+    if (c?._id) {
+      const id = String(c._id);
+      idCounts.set(id, (idCounts.get(id) || 0) + 1);
+      if (idCounts.get(id)! > 1) {
+        hasSameIdDuplicates = true;
+      }
+    }
+  }
+
+  // 1. Group by reference
+  const refMap = new Map<string, any[]>();
+  for (const c of contrats) {
+    if (!c) continue;
+    const rawRef = String(c.reference || '').trim();
+    if (!rawRef) continue;
+    const normalized = rawRef.toLowerCase();
+    if (!refMap.has(normalized)) {
+      refMap.set(normalized, []);
+    }
+    refMap.get(normalized)!.push(c);
+  }
+
+  const duplicateGroups: Array<{ ref: string; count: number; contracts: any[] }> = [];
+  const duplicateContractIds = new Set<string>();
+
+  for (const [key, group] of refMap.entries()) {
+    if (group.length > 1) {
+      duplicateGroups.push({
+        ref: group[0].reference,
+        count: group.length,
+        contracts: group,
+      });
+      for (const c of group) {
+        if (c._id) duplicateContractIds.add(String(c._id));
+      }
+    }
+  }
+
+  // 2. Numbers present
+  const existingNumbers = new Set<number>();
+  let maxFoundNum = 0;
+
+  for (const c of contrats) {
+    if (!c) continue;
+    const refStr = String(c.reference || '').trim();
+    if (/^\d+$/.test(refStr)) {
+      const n = parseInt(refStr, 10);
+      if (!isNaN(n)) {
+        existingNumbers.add(n);
+        if (n > maxFoundNum) maxFoundNum = n;
+      }
+    } else {
+      const digits = refStr.match(/\d+/g);
+      if (digits && digits.length > 0) {
+        const lastDigits = digits[digits.length - 1];
+        const n = parseInt(lastDigits, 10);
+        if (!isNaN(n)) {
+          existingNumbers.add(n);
+          if (n > maxFoundNum) maxFoundNum = n;
+        }
+      }
+    }
+  }
+
+  // 3. Determine range
+  const isClosed = String(lotData.value?.status || lotForm.status || '').toLowerCase() === 'ferme';
+  let rangeEnd = 0;
+  if (isClosed && endNum > 0) {
+    rangeEnd = Math.max(endNum, maxFoundNum);
+  } else {
+    const potentialMax = currentNum > startNum ? currentNum - 1 : startNum;
+    rangeEnd = Math.max(maxFoundNum, potentialMax);
+  }
+
+  const missingNumbers: number[] = [];
+  if (startNum > 0 && rangeEnd >= startNum) {
+    for (let i = startNum; i <= rangeEnd; i++) {
+      if (!existingNumbers.has(i)) {
+        missingNumbers.push(i);
+      }
+    }
+  }
+
+  const missingFormatted = missingNumbers.map((n) => String(n).padStart(padding, '0'));
+
+  return {
+    hasAnomalies: duplicateGroups.length > 0 || missingNumbers.length > 0,
+    hasDuplicates: duplicateGroups.length > 0,
+    hasSameIdDuplicates,
+    duplicatesCount: duplicateGroups.reduce((acc, g) => acc + g.count - 1, 0),
+    duplicateGroupsCount: duplicateGroups.length,
+    duplicateGroups,
+    duplicateContractIds,
+    hasMissing: missingNumbers.length > 0,
+    missingCount: missingNumbers.length,
+    missingNumbers,
+    missingFormatted,
+    rangeChecked: { start: startNum, end: rangeEnd },
+  };
+});
+
+const isContractDuplicate = (c: any) => {
+  if (!c || !c._id) return false;
+  return carnetAnomalies.value.duplicateContractIds.has(String(c._id));
+};
 
 const loadAllExistingContracts = async () => {
   searchingContracts.value = true;
@@ -718,6 +895,85 @@ const handleDetachContrat = async (contrat: any) => {
             </div>
           </div>
 
+          <!-- Smooth Boxes & Notifications Auto-Detect Doublons et Manquants -->
+          <div v-if="carnetAnomalies.hasAnomalies" class="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <div class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></div>
+                Audit de Numérotation
+              </span>
+              <div class="flex items-center gap-1.5">
+                <Badge v-if="carnetAnomalies.hasDuplicates" class="bg-amber-100 text-amber-800 border-none text-[8px] font-black uppercase">
+                  {{ carnetAnomalies.duplicatesCount }} doublon(s)
+                </Badge>
+                <Badge v-if="carnetAnomalies.hasMissing" class="bg-rose-100 text-rose-800 border-none text-[8px] font-black uppercase">
+                  {{ carnetAnomalies.missingCount }} manquant(s)
+                </Badge>
+              </div>
+            </div>
+
+            <!-- Doublons Section -->
+            <div v-if="carnetAnomalies.hasDuplicates" class="p-3 rounded-xl bg-amber-50/60 border border-amber-200/60 space-y-2">
+              <div class="flex items-center justify-between flex-wrap gap-2">
+                <span class="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+                  <AlertTriangle class="w-3.5 h-3.5 text-amber-600" />
+                  Contrats avec le même numéro
+                </span>
+                <button
+                  v-if="carnetAnomalies.hasSameIdDuplicates"
+                  type="button"
+                  @click="handleDeduplicateLot"
+                  :disabled="fixingDuplicates"
+                  class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[9px] uppercase tracking-wider flex items-center gap-1 transition-all cursor-pointer shadow-xs active:scale-95"
+                >
+                  <Sparkles class="w-3 h-3" /> {{ fixingDuplicates ? 'Nettoyage...' : 'Dédoublonner (1 clic)' }}
+                </button>
+              </div>
+              <p class="text-[10px] text-slate-600 font-medium">
+                <template v-if="carnetAnomalies.hasSameIdDuplicates">
+                  Le même contrat est rattaché 2 fois dans les données du carnet. Cliquez sur <span class="font-bold text-amber-800">« Dédoublonner »</span> pour retirer le lien en trop.
+                </template>
+                <template v-else>
+                  Références en double :
+                </template>
+              </p>
+              <div class="flex flex-wrap items-center gap-1">
+                <span
+                  v-for="grp in carnetAnomalies.duplicateGroups"
+                  :key="grp.ref"
+                  class="px-2 py-0.5 rounded-lg bg-white border border-amber-200 text-amber-950 font-mono font-black text-[10px] shadow-2xs"
+                >
+                  N° {{ grp.ref }} ({{ grp.count }}×)
+                </span>
+              </div>
+            </div>
+
+            <!-- Missing Section -->
+            <div v-if="carnetAnomalies.hasMissing" class="p-3 rounded-xl bg-rose-50/60 border border-rose-200/60 space-y-1.5">
+              <span class="text-[10px] font-black uppercase tracking-wider text-rose-900 flex items-center gap-1.5">
+                <FileQuestion class="w-3.5 h-3.5 text-rose-600" />
+                Numéros sautés ou manquants
+              </span>
+              <p class="text-[10px] text-slate-600 font-medium">
+                Séquence N° {{ carnetAnomalies.rangeChecked.start }} → {{ carnetAnomalies.rangeChecked.end }} :
+              </p>
+              <div class="flex flex-wrap items-center gap-1 max-h-20 overflow-y-auto">
+                <span
+                  v-for="m in carnetAnomalies.missingFormatted"
+                  :key="m"
+                  class="px-1.5 py-0.5 rounded-md bg-white border border-rose-200 text-rose-950 font-mono font-black text-[9px] shadow-2xs"
+                >
+                  N° {{ m }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div v-else-if="sortedCarnetContrats.length > 0" class="p-3 rounded-2xl bg-slate-50 border border-slate-200/60 text-slate-600 text-xs font-bold flex items-center gap-2">
+            <CheckCircle2 class="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Numérotation saine : Aucun doublon, aucun contrat manquant.</span>
+          </div>
+
           <div v-if="sortedCarnetContrats.length === 0" class="text-center py-12 border-2 border-dashed border-slate-200 rounded-3xl opacity-70">
             <Hash class="w-8 h-8 text-slate-400 mx-auto mb-2" />
             <p class="font-black text-xs uppercase tracking-wider text-slate-600">Aucun contrat rattaché à ce carnet</p>
@@ -735,6 +991,13 @@ const handleDetachContrat = async (contrat: any) => {
                   <span class="font-mono font-black text-sm text-indigo-950">
                     N° {{ c.reference || (c._id ? String(c._id).slice(-6) : c) }}
                   </span>
+                  <Badge 
+                    v-if="isContractDuplicate(c)"
+                    class="text-[8px] font-black uppercase px-2 py-0.5 rounded-md border border-amber-300 bg-amber-100 text-amber-800 animate-pulse"
+                    title="Numéro en double dans ce carnet"
+                  >
+                    Doublon
+                  </Badge>
                   <Badge 
                     v-if="c.status"
                     class="text-[8px] font-black uppercase px-2 py-0.5 rounded-md border-none bg-indigo-100 text-indigo-700"
@@ -936,6 +1199,42 @@ const handleDetachContrat = async (contrat: any) => {
           <div class="space-y-1">
             <label class="text-[9px] font-black uppercase text-slate-500">Carburant (%)</label>
             <Input type="number" v-model.number="contratEditForm.carburantLevel" min="0" max="100" class="h-10 text-xs rounded-xl font-bold" />
+          </div>
+        </div>
+
+        <!-- Kilométrage Départ & Retour -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-100">
+          <div class="space-y-1">
+            <label class="text-[9px] font-black uppercase text-slate-500 flex items-center justify-between">
+              <span>Kilométrage Départ (KM)</span>
+              <span class="text-[8px] text-slate-400 font-normal">Début de location</span>
+            </label>
+            <div class="relative">
+              <Input 
+                type="number" 
+                v-model.number="contratEditForm.startMileage" 
+                min="0"
+                placeholder="Ex: 45000" 
+                class="h-10 text-xs rounded-xl font-bold pr-10" 
+              />
+              <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-400">KM</span>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <label class="text-[9px] font-black uppercase text-slate-500 flex items-center justify-between">
+              <span>Kilométrage Retour (KM)</span>
+              <span class="text-[8px] text-slate-400 font-normal">Restitution</span>
+            </label>
+            <div class="relative">
+              <Input 
+                type="number" 
+                v-model.number="contratEditForm.returnMileage" 
+                min="0"
+                placeholder="Ex: 45800" 
+                class="h-10 text-xs rounded-xl font-bold pr-10" 
+              />
+              <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-400">KM</span>
+            </div>
           </div>
         </div>
 

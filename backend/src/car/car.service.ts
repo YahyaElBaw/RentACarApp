@@ -1,25 +1,46 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Car, CarDocument } from './schemas/car.schema';
 import { Reservation, ReservationDocument } from '../reservation/schemas/reservation.schema';
 import { Contrat, ContratDocument } from '../contrat/schemas/contrat.schema';
 import { Visite, VisiteDocument } from '../visite/schemas/visite.schema';
+import { Vidange, VidangeDocument } from '../vidange/schemas/vidange.schema';
 import { Depense, DepenseDocument } from '../depense/schemas/depense.schema';
 import { BookingConflictService } from '../shared/booking-conflict.service';
 import { EventsGateway } from '../events/events.gateway';
 
 @Injectable()
-export class CarService {
+export class CarService implements OnModuleInit {
   constructor(
     @InjectModel(Car.name) private carModel: Model<CarDocument>,
     @InjectModel(Reservation.name) private reservationModel: Model<ReservationDocument>,
     @InjectModel(Contrat.name) private contratModel: Model<ContratDocument>,
     @InjectModel(Visite.name) private visiteModel: Model<VisiteDocument>,
+    @InjectModel(Vidange.name) private vidangeModel: Model<VidangeDocument>,
     @InjectModel(Depense.name) private depenseModel: Model<DepenseDocument>,
     private readonly bookingConflictService: BookingConflictService,
     private readonly eventsGateway: EventsGateway,
   ) {}
+
+  async onModuleInit() {
+    try {
+      await this.carModel
+        .updateMany(
+          {
+            $or: [
+              { carburant: { $exists: false } },
+              { carburant: null },
+              { carburant: '' },
+            ],
+          },
+          { $set: { carburant: 'Essance' } },
+        )
+        .exec();
+    } catch (err) {
+      console.error('CarService onModuleInit migration error:', err);
+    }
+  }
 
   async create(createCarDto: any): Promise<CarDocument> {
     const createdCar = new this.carModel(createCarDto) as CarDocument;
@@ -36,7 +57,7 @@ export class CarService {
     const [allCars, bookedByReservation, bookedByContract] = await Promise.all([
       this.carModel
         .find({ disabled: { $ne: true } })
-        .select('brand model matricule color dailyRate mileage isAvailable agence category departureDate nextTechnicalVisitDate nextOilChangeMileage insuranceDate disabled createdAt')
+        .select('brand model matricule color dailyRate mileage isAvailable agence category departureDate nextTechnicalVisitDate nextOilChangeMileage insuranceDate disabled createdAt carburant')
         .lean()
         .exec(),
       this.reservationModel
@@ -79,7 +100,7 @@ export class CarService {
 
     let cars = await this.carModel
       .find(query)
-      .select('brand model matricule color dailyRate mileage isAvailable agence category departureDate nextTechnicalVisitDate nextOilChangeMileage insuranceDate disabled documents createdAt')
+      .select('brand model matricule color dailyRate mileage isAvailable agence category departureDate nextTechnicalVisitDate nextOilChangeMileage insuranceDate disabled documents gpsImei gpsProvider createdAt carburant')
       .populate('agence', 'name')
       .lean()
       .exec();
@@ -133,33 +154,41 @@ export class CarService {
   }
 
   async findOne(id: string): Promise<any> {
-    const [car, contrats, visites, depenses, reservations] = await Promise.all([
+    const [car, contrats, visites, depenses, reservations, vidanges] = await Promise.all([
       this.carModel
         .findById(id)
+        .select('-depenses -reservations -visites -vidanges')
         .populate('agence', 'name')
-        .populate('vidanges')
         .lean()
         .exec(),
       this.contratModel
         .find({ car: id, isDeleted: { $ne: true } })
-        .populate({ path: 'clients', model: 'Client', select: 'firstName lastName cin phone' })
+        .select('_id')
         .sort({ startDate: -1 })
         .lean()
         .exec(),
       this.visiteModel
         .find({ car: id })
+        .select('_id')
         .sort({ date: -1 })
         .lean()
         .exec(),
       this.depenseModel
         .find({ car: id })
+        .select('_id')
         .sort({ date: -1 })
         .lean()
         .exec(),
       this.reservationModel
         .find({ car: id })
-        .populate({ path: 'clients', model: 'Client', select: 'firstName lastName cin phone' })
+        .select('_id')
         .sort({ startDate: -1 })
+        .lean()
+        .exec(),
+      this.vidangeModel
+        .find({ car: id })
+        .select('_id')
+        .sort({ date: -1 })
         .lean()
         .exec(),
     ]);
@@ -167,10 +196,23 @@ export class CarService {
     if (!car) throw new NotFoundException(`Car with ID ${id} not found`);
 
     const carData = car as any;
-    carData.contrats = contrats || [];
-    carData.visites = visites && visites.length > 0 ? visites : (carData.visites || []);
-    carData.depenses = depenses && depenses.length > 0 ? depenses : (carData.depenses || []);
-    carData.reservations = reservations && reservations.length > 0 ? reservations : (carData.reservations || []);
+
+    // Return only arrays of ID strings for high API performance
+    carData.contrats = (contrats || []).map((c: any) =>
+      c._id ? c._id.toString() : c.toString(),
+    );
+    carData.visites = (visites || []).map((v: any) =>
+      v._id ? v._id.toString() : v.toString(),
+    );
+    carData.depenses = (depenses || []).map((d: any) =>
+      d._id ? d._id.toString() : d.toString(),
+    );
+    carData.reservations = (reservations || []).map((r: any) =>
+      r._id ? r._id.toString() : r.toString(),
+    );
+    carData.vidanges = (vidanges || []).map((v: any) =>
+      v._id ? v._id.toString() : v.toString(),
+    );
     
     // Deduplicate documents: keep the latest valid entry per type
     if (carData.documents && Array.isArray(carData.documents) && carData.documents.length > 0) {

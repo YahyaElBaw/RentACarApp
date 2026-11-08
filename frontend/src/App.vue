@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useSocketStore } from '@/stores/socket'
 import { 
-  LayoutDashboard, Car, FileText, Users, Calendar, Wallet,
+  LayoutDashboard, Car, Navigation, FileText, Users, Calendar, Wallet,
   LogOut, ShieldCheck, X, Calculator, Bell, AlertCircle, CheckCircle2,
   RefreshCcw, Search, Settings, WifiOff, ScrollText, Radio, Building2,
   Eye as EyeIcon, EyeOff as EyeOffIcon, Monitor, Smartphone,
@@ -593,43 +593,51 @@ const askDismissAlert = async (alert: any) => {
   }
 }
 
-const isOffline = ref(!navigator.onLine)
+const isOffline = ref(false)
+const isNavigatorOnline = ref(typeof navigator !== 'undefined' ? navigator.onLine : true)
 const apiErrorCount = ref(0)
 const retrying = ref(false)
+const isDismissed = ref(false)
+const gpsAppUrl = import.meta.env.VITE_GPS_APP_URL || ''
 
 const handleOnline = () => {
+  isNavigatorOnline.value = true
   isOffline.value = false
+  isDismissed.value = false
   apiErrorCount.value = 0
 }
 
 const handleOffline = () => {
-  isOffline.value = true
+  isNavigatorOnline.value = false
+  apiErrorCount.value++
+  if (apiErrorCount.value >= 3) {
+    isOffline.value = true
+  }
+}
+
+const handleApiSuccess = () => {
+  apiErrorCount.value = 0
+  isOffline.value = false
+  isDismissed.value = false
 }
 
 const handleApiError = () => {
-  if (!navigator.onLine) {
+  apiErrorCount.value++
+  if (apiErrorCount.value >= 4) {
     isOffline.value = true
-  } else {
-    apiErrorCount.value++
-    if (apiErrorCount.value >= 3) {
-      isOffline.value = true
-    }
   }
+}
+
+const dismissOffline = () => {
+  isDismissed.value = true
 }
 
 const retryConnection = async () => {
   retrying.value = true
-  
-  if (!navigator.onLine) {
-    isOffline.value = true
-    toast.add({ severity: 'warn', summary: 'Connexion hors ligne', detail: 'Votre connexion Internet est toujours coupée.', life: 3000 })
-    retrying.value = false
-    return
-  }
-  
   try {
     await dashboardApi.getAppVersion()
     isOffline.value = false
+    isDismissed.value = false
     apiErrorCount.value = 0
     toast.add({ severity: 'success', summary: 'Rétabli', detail: 'Connexion établie avec succès !', life: 3000 })
   } catch (err) {
@@ -644,6 +652,7 @@ onMounted(() => {
   window.addEventListener('online', handleOnline)
   window.addEventListener('offline', handleOffline)
   window.addEventListener('api-network-error', handleApiError)
+  window.addEventListener('api-success', handleApiSuccess)
   if (isAuthenticated.value) {
     fetchSettings()
     fetchAlerts()
@@ -656,6 +665,7 @@ onUnmounted(() => {
   window.removeEventListener('online', handleOnline)
   window.removeEventListener('offline', handleOffline)
   window.removeEventListener('api-network-error', handleApiError)
+  window.removeEventListener('api-success', handleApiSuccess)
   socketStore.stopPresence()
   socketStore.disconnect()
 })
@@ -766,7 +776,8 @@ const submitAssurance = async () => {
     // 1. Update Car's insuranceDate
     if (assuranceForm.nextInsuranceDate) {
       await carApi.update(carId, {
-        insuranceDate: new Date(`${assuranceForm.nextInsuranceDate}T00:00:00.000Z`).toISOString()
+        insuranceDate: new Date(`${assuranceForm.nextInsuranceDate}T00:00:00.000Z`).toISOString(),
+        ...(authStore.user?.phone ? { password: authStore.user.phone } : {})
       })
     }
 
@@ -1013,6 +1024,21 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
               <div v-if="isActive" class="ml-auto w-1.5 h-1.5 rounded-full bg-white shadow-xs animate-pulse"></div>
             </div>
           </router-link>
+
+          <!-- Optional GPS Live Tracking Dedicated App (only displayed if VITE_GPS_APP_URL is configured) -->
+          <a
+            v-if="gpsAppUrl"
+            :href="gpsAppUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="flex items-center gap-3.5 px-4 py-3 rounded-2xl font-extrabold text-sm tracking-tight transition-all duration-200 group cursor-pointer hover:bg-indigo-50/90 text-indigo-700 hover:text-indigo-900 border border-indigo-200/60 bg-gradient-to-r from-indigo-50/40 to-violet-50/40 shadow-xs mt-2"
+          >
+            <Navigation class="w-5 h-5 text-indigo-600 group-hover:scale-110 transition-transform duration-200 shrink-0" />
+            <span class="truncate">Suivi GPS Flotte</span>
+            <span class="ml-auto text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500 text-white tracking-widest animate-pulse shadow-xs">
+              LIVE
+            </span>
+          </a>
 
           <!-- Administration Section -->
           <template v-if="authStore.isAdmin">
@@ -2137,7 +2163,7 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
     </Dialog>
 
     <div 
-      v-if="isOffline" 
+      v-if="isOffline && !isDismissed" 
       class="fixed inset-0 z-[999] flex flex-col items-center justify-center bg-slate-950/95 backdrop-blur-md text-white px-6 text-center animate-in fade-in duration-500 animate-out fade-out"
     >
       <div class="relative max-w-md w-full bg-slate-900/80 border border-slate-800 rounded-[3rem] p-10 shadow-2xl overflow-hidden flex flex-col items-center">
@@ -2157,24 +2183,34 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
          </p>
 
          <div class="bg-slate-950/50 border border-slate-850 p-6 rounded-2xl w-full text-left space-y-3 mb-8">
-            <p v-if="isOffline" class="text-xs text-slate-400 font-bold leading-relaxed flex items-center gap-2">
+            <p v-if="!isNavigatorOnline" class="text-xs text-slate-400 font-bold leading-relaxed flex items-center gap-2">
               <span class="w-1.5 h-1.5 rounded-full bg-destructive shrink-0"></span>
-              Votre appareil est hors ligne. Veuillez vérifier votre Wi-Fi ou vos données mobiles.
+              Votre connexion réseau est coupée ou indisponible.
             </p>
             <p v-else class="text-xs text-slate-400 font-bold leading-relaxed flex items-center gap-2">
               <span class="w-1.5 h-1.5 rounded-full bg-destructive shrink-0"></span>
-              Le serveur de l'application est injoignable ou temporairement indisponible.
+              Le serveur de données local ou distant ne répond pas.
             </p>
          </div>
 
-         <Button 
-           @click="retryConnection" 
-           :disabled="retrying"
-           class="w-full h-16 bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase tracking-widest rounded-2xl shadow-xl shadow-primary/20 flex items-center justify-center gap-3 active:scale-95 transition-all"
-         >
-           <RefreshCcw :class="['w-5 h-5', retrying ? 'animate-spin' : '']" />
-           {{ retrying ? 'Tentative de reconnexion...' : 'Réessayer de charger' }}
-         </Button>
+         <div class="w-full flex flex-col gap-3">
+           <Button 
+             @click="retryConnection" 
+             :disabled="retrying"
+             class="w-full h-14 bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase tracking-widest rounded-2xl shadow-xl shadow-primary/20 flex items-center justify-center gap-3 active:scale-95 transition-all cursor-pointer"
+           >
+             <RefreshCcw :class="['w-5 h-5', retrying ? 'animate-spin' : '']" />
+             {{ retrying ? 'Tentative de reconnexion...' : 'Réessayer de charger' }}
+           </Button>
+
+           <button 
+             type="button"
+             @click="dismissOffline"
+             class="w-full py-2 text-xs font-bold text-slate-400 hover:text-white transition-colors uppercase tracking-wider cursor-pointer"
+           >
+             Continuer quand même (Ignorer)
+           </button>
+         </div>
       </div>
     </div>
 

@@ -8,7 +8,7 @@ import {
   Printer, Download, Plus, Link, Unlink, RotateCcw, CheckCircle2,
   ChevronLeft, Edit, Eye, Layers, Search, ArrowDownAZ, ArrowUpAZ,
   FileText, Receipt, Coins, Clock, AlertCircle, Loader2, CheckSquare, Square,
-  Check, X, Lock, Sparkles
+  Check, X, Lock, Sparkles, AlertTriangle, FileQuestion
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -82,8 +82,13 @@ const loadCarnetData = async () => {
   }
 };
 
-onMounted(() => {
-  loadCarnetData();
+onMounted(async () => {
+  await loadCarnetData();
+  if (route.query.print === 'true') {
+    setTimeout(() => {
+      printCarnetResume();
+    }, 600);
+  }
 });
 
 // Contracts list for this carnet
@@ -183,6 +188,8 @@ const carnetStats = computed(() => {
   };
 });
 
+const hasTimbre = computed(() => Boolean(carnetStats.value.agencyAppliesTimbre && carnetStats.value.timbreEnabledInSettings));
+
 const calculateContractTimbre = (c: any) => {
   if (isContractCancelled(c)) return 0;
   if (!carnetStats.value.agencyAppliesTimbre) return 0;
@@ -211,6 +218,161 @@ const capacityStats = computed(() => {
     progressPercent,
   };
 });
+
+interface DuplicateGroup {
+  ref: string;
+  count: number;
+  contracts: any[];
+}
+
+// State for 1-click auto-deduplication
+const fixingDuplicates = ref(false);
+
+const handleDeduplicateLot = async () => {
+  if (!lot.value?._id || fixingDuplicates.value) return;
+  fixingDuplicates.value = true;
+  try {
+    const updated = await lotContratApi.deduplicate(lot.value._id);
+    lot.value = updated;
+    alert('Doublons de rattachement résolus avec succès ! La liste des contrats est maintenant saine.');
+  } catch (err: any) {
+    console.error('Failed to deduplicate lot', err);
+    alert('Erreur lors du nettoyage : ' + (err.response?.data?.message || err.message));
+  } finally {
+    fixingDuplicates.value = false;
+  }
+};
+
+// Auto-detect duplicated references & missing contract numbers in sequence
+const carnetAnomalies = computed(() => {
+  const contrats = rawContrats.value || [];
+  const startNum = Number(lot.value?.startNumber) || 0;
+  const endNum = Number(lot.value?.endNumber) || 0;
+  const currentNum = Number(lot.value?.currentNumber) || 0;
+  const padding = Number(lot.value?.numberPadding) || 6;
+
+  // Check if any contract ID is duplicated inside the array
+  const idCounts = new Map<string, number>();
+  let hasSameIdDuplicates = false;
+  for (const c of contrats) {
+    if (c?._id) {
+      const id = String(c._id);
+      idCounts.set(id, (idCounts.get(id) || 0) + 1);
+      if (idCounts.get(id)! > 1) {
+        hasSameIdDuplicates = true;
+      }
+    }
+  }
+
+  // 1. Group contracts by reference string
+  const refMap = new Map<string, any[]>();
+  for (const c of contrats) {
+    if (!c) continue;
+    const rawRef = String(c.reference || '').trim();
+    if (!rawRef) continue;
+    const normalized = rawRef.toLowerCase();
+    if (!refMap.has(normalized)) {
+      refMap.set(normalized, []);
+    }
+    refMap.get(normalized)!.push(c);
+  }
+
+  const duplicateGroups: DuplicateGroup[] = [];
+  const duplicateRefKeys = new Set<string>();
+  const duplicateContractIds = new Set<string>();
+
+  for (const [key, group] of refMap.entries()) {
+    if (group.length > 1) {
+      const uniqueIdsInGroup = new Set(group.map((c) => String(c?._id || '')));
+      const isArrayDuplicate = uniqueIdsInGroup.size < group.length;
+
+      duplicateGroups.push({
+        ref: group[0].reference,
+        count: group.length,
+        contracts: group,
+        isArrayDuplicate,
+        uniqueIdsCount: uniqueIdsInGroup.size,
+      } as any);
+
+      duplicateRefKeys.add(key);
+      for (const c of group) {
+        if (c._id) duplicateContractIds.add(String(c._id));
+      }
+    }
+  }
+
+  // 2. Identify all existing numbers in the carnet
+  const existingNumbers = new Set<number>();
+  let maxFoundNum = 0;
+
+  for (const c of contrats) {
+    if (!c) continue;
+    const refStr = String(c.reference || '').trim();
+    if (/^\d+$/.test(refStr)) {
+      const n = parseInt(refStr, 10);
+      if (!isNaN(n)) {
+        existingNumbers.add(n);
+        if (n > maxFoundNum) maxFoundNum = n;
+      }
+    } else {
+      const digits = refStr.match(/\d+/g);
+      if (digits && digits.length > 0) {
+        const lastDigits = digits[digits.length - 1];
+        const n = parseInt(lastDigits, 10);
+        if (!isNaN(n)) {
+          existingNumbers.add(n);
+          if (n > maxFoundNum) maxFoundNum = n;
+        }
+      }
+    }
+  }
+
+  // 3. Determine expected sequence range
+  const isClosed = String(lot.value?.status || '').toLowerCase() === 'ferme';
+  let rangeEnd = 0;
+  if (isClosed && endNum > 0) {
+    rangeEnd = Math.max(endNum, maxFoundNum);
+  } else {
+    const potentialMax = currentNum > startNum ? currentNum - 1 : startNum;
+    rangeEnd = Math.max(maxFoundNum, potentialMax);
+  }
+
+  const missingNumbers: number[] = [];
+  if (startNum > 0 && rangeEnd >= startNum) {
+    for (let i = startNum; i <= rangeEnd; i++) {
+      if (!existingNumbers.has(i)) {
+        missingNumbers.push(i);
+      }
+    }
+  }
+
+  const missingFormatted = missingNumbers.map((n) => String(n).padStart(padding, '0'));
+
+  return {
+    hasAnomalies: duplicateGroups.length > 0 || missingNumbers.length > 0,
+    hasDuplicates: duplicateGroups.length > 0,
+    hasSameIdDuplicates,
+    duplicatesCount: duplicateGroups.reduce((acc, g) => acc + g.count - 1, 0),
+    duplicateGroupsCount: duplicateGroups.length,
+    duplicateGroups,
+    duplicateRefKeys,
+    duplicateContractIds,
+    hasMissing: missingNumbers.length > 0,
+    missingCount: missingNumbers.length,
+    missingNumbers,
+    missingFormatted,
+    rangeChecked: { start: startNum, end: rangeEnd },
+  };
+});
+
+const isContractDuplicate = (c: any) => {
+  if (!c || !c._id) return false;
+  return carnetAnomalies.value.duplicateContractIds.has(String(c._id));
+};
+
+const filterByDuplicateRef = (ref: string) => {
+  contractSearchQuery.value = ref;
+};
 
 // Filtered and sorted contracts in carnet
 const filteredCarnetContrats = computed(() => {
@@ -768,6 +930,168 @@ const handleDetachContrat = async (contrat: any) => {
         </div>
       </div>
 
+      <!-- 2.bis Audit & Contrôle de Numérotation (Sleek Smooth Cards) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 print:hidden">
+        <!-- Smooth Box Doublons -->
+        <div class="p-6 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-2 transition-all hover:border-slate-300">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-[10px] font-black uppercase tracking-wider">Unicité des Contrats</span>
+            <div 
+              :class="[
+                'w-8 h-8 rounded-xl flex items-center justify-center transition-colors',
+                carnetAnomalies.hasDuplicates ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'
+              ]"
+            >
+              <AlertTriangle v-if="carnetAnomalies.hasDuplicates" class="w-4 h-4 stroke-[2.2]" />
+              <CheckCircle2 v-else class="w-4 h-4 stroke-[2.2]" />
+            </div>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span class="text-2xl font-black font-mono" :class="carnetAnomalies.hasDuplicates ? 'text-amber-600' : 'text-slate-900'">
+              {{ carnetAnomalies.hasDuplicates ? carnetAnomalies.duplicatesCount : 0 }}
+            </span>
+            <span class="text-xs font-bold" :class="carnetAnomalies.hasDuplicates ? 'text-amber-600' : 'text-slate-400'">
+              {{ carnetAnomalies.hasDuplicates ? 'doublon(s) détecté(s)' : 'doublon' }}
+            </span>
+          </div>
+          <div class="text-[10px] font-bold">
+            <span v-if="carnetAnomalies.hasDuplicates" class="text-amber-700 flex items-center gap-1.5 flex-wrap">
+              <span>Réf : {{ carnetAnomalies.duplicateGroups.map(g => 'N° ' + g.ref).slice(0, 3).join(', ') }}</span>
+              <button
+                v-if="carnetAnomalies.hasSameIdDuplicates"
+                type="button"
+                @click="handleDeduplicateLot"
+                :disabled="fixingDuplicates"
+                class="ml-auto px-2 py-0.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[9px] uppercase tracking-wider flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+              >
+                <Sparkles class="w-3 h-3" /> {{ fixingDuplicates ? 'Nettoyage...' : 'Réparer' }}
+              </button>
+            </span>
+            <span v-else class="text-emerald-600 flex items-center gap-1">
+              <CheckCircle2 class="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              Toutes les références sont uniques et conformes
+            </span>
+          </div>
+        </div>
+
+        <!-- Smooth Box Manquants -->
+        <div class="p-6 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-2 transition-all hover:border-slate-300">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-[10px] font-black uppercase tracking-wider">Continuité de Séquence</span>
+            <div 
+              :class="[
+                'w-8 h-8 rounded-xl flex items-center justify-center transition-colors',
+                carnetAnomalies.hasMissing ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
+              ]"
+            >
+              <FileQuestion v-if="carnetAnomalies.hasMissing" class="w-4 h-4 stroke-[2.2]" />
+              <CheckCircle2 v-else class="w-4 h-4 stroke-[2.2]" />
+            </div>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span class="text-2xl font-black font-mono" :class="carnetAnomalies.hasMissing ? 'text-rose-600' : 'text-slate-900'">
+              {{ carnetAnomalies.hasMissing ? carnetAnomalies.missingCount : 0 }}
+            </span>
+            <span class="text-xs font-bold" :class="carnetAnomalies.hasMissing ? 'text-rose-600' : 'text-slate-400'">
+              {{ carnetAnomalies.hasMissing ? 'numéro(s) manquant(s)' : 'manquant' }}
+            </span>
+          </div>
+          <div class="text-[10px] font-bold">
+            <span v-if="carnetAnomalies.hasMissing" class="text-rose-700 truncate block">
+              Séquence : {{ carnetAnomalies.missingFormatted.slice(0, 4).join(', ') }}{{ carnetAnomalies.missingFormatted.length > 4 ? ` (+${carnetAnomalies.missingFormatted.length - 4} autres)` : '' }}
+            </span>
+            <span v-else class="text-emerald-600 flex items-center gap-1">
+              <CheckCircle2 class="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              Séquence continue sans interruption
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Notification Banner (Ultra-Smooth Minimalist Alert) -->
+      <div v-if="carnetAnomalies.hasAnomalies" class="p-6 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-4 print:hidden">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <div class="flex items-center gap-2.5">
+            <div class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping"></div>
+            <h4 class="text-xs font-black uppercase tracking-wider text-slate-800">
+              Audit du Carnet : Anomalies de Numérotation Détectées
+            </h4>
+          </div>
+          <div class="flex items-center gap-2">
+            <Badge v-if="carnetAnomalies.hasDuplicates" class="bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-black uppercase">
+              {{ carnetAnomalies.duplicatesCount }} doublon(s)
+            </Badge>
+            <Badge v-if="carnetAnomalies.hasMissing" class="bg-rose-100 text-rose-800 border border-rose-200 text-[9px] font-black uppercase">
+              {{ carnetAnomalies.missingCount }} manquant(s)
+            </Badge>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Doublons Details -->
+          <div v-if="carnetAnomalies.hasDuplicates" class="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/60 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-black uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+                <AlertTriangle class="w-3.5 h-3.5 text-amber-600" />
+                Contrats avec le même numéro
+              </span>
+              <button
+                v-if="carnetAnomalies.hasSameIdDuplicates"
+                type="button"
+                @click="handleDeduplicateLot"
+                :disabled="fixingDuplicates"
+                class="px-2.5 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-[9px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-all shadow-xs active:scale-95"
+              >
+                <Sparkles class="w-3 h-3" /> {{ fixingDuplicates ? 'Nettoyage...' : 'Dédoublonner (1 clic)' }}
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-600 font-medium">
+              <template v-if="carnetAnomalies.hasSameIdDuplicates">
+                Le même contrat est rattaché 2 fois dans la liste du carnet. Cliquez sur <span class="font-bold text-amber-800">« Dédoublonner »</span> pour retirer immédiatement le lien en trop.
+              </template>
+              <template v-else>
+                Plusieurs contrats distincts portent la même référence. Cliquez sur un numéro pour les filtrer :
+              </template>
+            </p>
+            <div class="flex flex-wrap items-center gap-1.5 pt-1">
+              <button
+                v-for="grp in carnetAnomalies.duplicateGroups"
+                :key="grp.ref"
+                type="button"
+                @click="filterByDuplicateRef(grp.ref)"
+                class="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-amber-950 font-mono font-black text-xs hover:bg-amber-100 transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                title="Filtrer ce numéro dans le tableau"
+              >
+                <span>N° {{ grp.ref }}</span>
+                <span class="text-[9px] bg-amber-500 text-white px-1.5 py-0.2 rounded-full font-sans font-bold">
+                  {{ grp.count }}×
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Missing Details -->
+          <div v-if="carnetAnomalies.hasMissing" class="p-4 rounded-2xl bg-rose-50/50 border border-rose-200/60 space-y-2">
+            <span class="text-[10px] font-black uppercase tracking-wider text-rose-800 flex items-center gap-1.5">
+              <FileQuestion class="w-3.5 h-3.5 text-rose-600" />
+              Numéros sautés ou non enregistrés
+            </span>
+            <p class="text-[11px] text-slate-600 font-medium">
+              Absents de la séquence (N° {{ carnetAnomalies.rangeChecked.start }} → {{ carnetAnomalies.rangeChecked.end }}) :
+            </p>
+            <div class="flex flex-wrap items-center gap-1.5 pt-1 max-h-24 overflow-y-auto">
+              <span
+                v-for="m in carnetAnomalies.missingFormatted"
+                :key="m"
+                class="px-2 py-0.5 rounded-lg bg-white border border-rose-200 text-rose-900 font-mono font-black text-xs shadow-2xs"
+              >
+                N° {{ m }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+      
       <!-- 3. Contracts List Table Section (Screen Display) -->
       <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-6 space-y-6 print:hidden">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -851,7 +1175,16 @@ const handleDetachContrat = async (contrat: any) => {
               >
                 <!-- Reference -->
                 <td class="py-3.5 px-4 font-mono font-black text-indigo-950 align-top">
-                  N° {{ c.reference }}
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span>N° {{ c.reference }}</span>
+                    <Badge 
+                      v-if="isContractDuplicate(c)" 
+                      class="bg-amber-100 text-amber-800 border border-amber-300 text-[8px] font-black uppercase px-1.5 py-0.2 rounded-md shadow-xs animate-pulse"
+                      title="Numéro de contrat en double dans ce carnet"
+                    >
+                      Doublon
+                    </Badge>
+                  </div>
                 </td>
 
                 <!-- Client(s) (Display both if 2) -->
@@ -997,7 +1330,12 @@ const handleDetachContrat = async (contrat: any) => {
         </div>
 
         <!-- Info & Recap Grid -->
-        <div class="grid grid-cols-4 gap-3 text-xs border border-slate-300 p-3.5 rounded-xl bg-slate-50/50 print-avoid-break">
+        <div 
+          :class="[
+            'grid gap-3 text-xs border border-slate-300 p-3.5 rounded-xl bg-slate-50/50 print-avoid-break',
+            hasTimbre ? 'grid-cols-4' : 'grid-cols-3'
+          ]"
+        >
           <div>
             <span class="text-[9px] font-black uppercase tracking-wider text-slate-500 block">Capacité & Numérotation</span>
             <span class="font-mono font-black text-slate-900 text-xs">{{ capacityStats.start }} → {{ capacityStats.end }}</span>
@@ -1015,7 +1353,7 @@ const handleDetachContrat = async (contrat: any) => {
             <span class="font-mono font-black text-slate-900 text-xs">{{ carnetStats.totalDays }} jours</span>
             <span class="text-[9px] text-slate-500 block mt-0.5">Moyenne : {{ carnetStats.avgDuration }} j / contrat</span>
           </div>
-          <div v-if="carnetStats.agencyAppliesTimbre && carnetStats.timbreEnabledInSettings" class="text-right">
+          <div v-if="hasTimbre" class="text-right">
             <span class="text-[9px] font-black uppercase tracking-wider text-slate-500 block">Dépense Timbre Total</span>
             <span class="font-mono font-black text-rose-700 text-sm">
               {{ carnetStats.timbreTotal.toLocaleString() }} TND
@@ -1025,7 +1363,7 @@ const handleDetachContrat = async (contrat: any) => {
         </div>
 
         <!-- Timbre Fiscal Depense Recap Box - only shown when timbre is applied -->
-        <div v-if="carnetStats.agencyAppliesTimbre && carnetStats.timbreEnabledInSettings" class="p-3.5 rounded-xl border border-slate-300 bg-slate-50 text-xs space-y-1.5 print-avoid-break">
+        <div v-if="hasTimbre" class="p-3.5 rounded-xl border border-slate-300 bg-slate-50 text-xs space-y-1.5 print-avoid-break">
           <div class="flex justify-between items-center">
             <h3 class="text-[10px] font-black uppercase tracking-wider text-slate-900">
               Décompte Frais de Timbre Fiscal (Dépense d'Agence à la Clôture)
@@ -1066,12 +1404,12 @@ const handleDetachContrat = async (contrat: any) => {
           <table class="w-full text-left text-[10px] border-collapse border border-slate-300">
             <thead>
               <tr class="bg-slate-100 border border-slate-300 font-black text-slate-800 text-[9px] uppercase tracking-wider">
-                <th class="p-2 border border-slate-300 w-[14%]">N° Contrat</th>
-                <th class="p-2 border border-slate-300 w-[26%]">Client(s)</th>
-                <th class="p-2 border border-slate-300 w-[20%]">Véhicule</th>
-                <th class="p-2 border border-slate-300 w-[18%]">Période</th>
-                <th class="p-2 border border-slate-300 w-[10%] text-center">Nbres Jours</th>
-                <th class="p-2 border border-slate-300 w-[12%] text-right">{{ (carnetStats.agencyAppliesTimbre && carnetStats.timbreEnabledInSettings) ? 'Montant (Timbre)' : 'Montant Contrat' }}</th>
+                <th :class="hasTimbre ? 'w-[14%]' : 'w-[15%]'" class="p-2 border border-slate-300">N° Contrat</th>
+                <th :class="hasTimbre ? 'w-[26%]' : 'w-[32%]'" class="p-2 border border-slate-300">Client(s)</th>
+                <th :class="hasTimbre ? 'w-[20%]' : 'w-[23%]'" class="p-2 border border-slate-300">Véhicule</th>
+                <th :class="hasTimbre ? 'w-[18%]' : 'w-[18%]'" class="p-2 border border-slate-300">Période</th>
+                <th :class="hasTimbre ? 'w-[10%]' : 'w-[12%]'" class="p-2 border border-slate-300 text-center">Nbres Jours</th>
+                <th v-if="hasTimbre" class="p-2 border border-slate-300 w-[12%] text-right">Montant (Timbre)</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-300">
@@ -1122,17 +1460,17 @@ const handleDetachContrat = async (contrat: any) => {
                   <div v-else class="text-slate-400 italic">—</div>
                 </td>
 
-                <!-- For Cancelled contracts: col span 3 from Periode to Montant and show "ANNULÉ" -->
+                <!-- For Cancelled contracts: col span 3 from Periode to Montant if timbre, or 2 if no timbre, and show "ANNULÉ" -->
                 <template v-if="isContractCancelled(c)">
                   <td 
-                    colspan="3" 
+                    :colspan="hasTimbre ? 3 : 2" 
                     class="p-2 border border-slate-300 text-center font-black uppercase tracking-widest text-rose-700 bg-rose-100/70 align-middle"
                   >
                     ANNULÉ
                   </td>
                 </template>
 
-                <!-- For Valid contracts: Periode, Nbres jours, Montant (Total Frais Timbre Fiscal) OR Contract Amount -->
+                <!-- For Valid contracts: Periode, Nbres jours, Montant (Total Frais Timbre Fiscal) only if hasTimbre -->
                 <template v-else>
                   <!-- Periode -->
                   <td class="p-2 border border-slate-300 align-middle">
@@ -1146,21 +1484,14 @@ const handleDetachContrat = async (contrat: any) => {
                     {{ calculateContractDays(c) }} j
                   </td>
 
-                  <!-- Montant -->
-                  <td class="p-2 border border-slate-300 text-right align-middle">
-                    <template v-if="carnetStats.agencyAppliesTimbre && carnetStats.timbreEnabledInSettings">
-                      <div class="font-mono font-bold text-slate-900">
-                        {{ calculateContractTimbre(c) }} TND
-                      </div>
-                      <div class="text-[8px] text-slate-500 font-medium">
-                        ({{ calculateContractDays(c) }} j × {{ carnetStats.timbreRate }} TND)
-                      </div>
-                    </template>
-                    <template v-else>
-                      <div class="font-mono font-bold text-slate-900">
-                        {{ c.totalAmount || 0 }} TND
-                      </div>
-                    </template>
+                  <!-- Montant (ONLY when hasTimbre is true) -->
+                  <td v-if="hasTimbre" class="p-2 border border-slate-300 text-right align-middle">
+                    <div class="font-mono font-bold text-slate-900">
+                      {{ calculateContractTimbre(c) }} TND
+                    </div>
+                    <div class="text-[8px] text-slate-500 font-medium">
+                      ({{ calculateContractDays(c) }} j × {{ carnetStats.timbreRate }} TND)
+                    </div>
                   </td>
                 </template>
               </tr>
@@ -1168,23 +1499,32 @@ const handleDetachContrat = async (contrat: any) => {
 
             <!-- Table Footer Totals -->
             <tfoot class="bg-slate-100/90 font-black text-[9px] uppercase text-slate-800 border-t-2 border-slate-400 print-avoid-break">
-              <tr class="border border-slate-300">
+              <!-- When Timbre is Applied -->
+              <tr v-if="hasTimbre" class="border border-slate-300">
                 <td colspan="3" class="p-2 border border-slate-300 text-slate-700">
                   TOTAL ({{ carnetStats.validCount }} CONTRAT{{ carnetStats.validCount > 1 ? 'S' : '' }} VALIDE{{ carnetStats.validCount > 1 ? 'S' : '' }}<span v-if="carnetStats.cancelledCount > 0" class="text-rose-600 font-bold"> • {{ carnetStats.cancelledCount }} ANNULÉ{{ carnetStats.cancelledCount > 1 ? 'S' : '' }}</span>)
                 </td>
                 <td class="p-2 border border-slate-300 text-slate-600 font-bold text-right">
-                  {{ (carnetStats.agencyAppliesTimbre && carnetStats.timbreEnabledInSettings) ? 'TOTAL TIMBRE :' : 'TOTAL :' }}
+                  TOTAL TIMBRE :
                 </td>
                 <td class="p-2 border border-slate-300 text-center font-mono font-black text-slate-900">
                   {{ carnetStats.totalDays }} j
                 </td>
-                <td class="p-2 border border-slate-300 text-right font-mono font-black" :class="(carnetStats.agencyAppliesTimbre && carnetStats.timbreEnabledInSettings) ? 'text-rose-800' : 'text-slate-900'">
-                  <template v-if="carnetStats.agencyAppliesTimbre && carnetStats.timbreEnabledInSettings">
-                    {{ carnetStats.timbreTotal.toLocaleString() }} TND
-                  </template>
-                  <template v-else>
-                    {{ carnetStats.totalRevenue.toLocaleString() }} TND
-                  </template>
+                <td class="p-2 border border-slate-300 text-right font-mono font-black text-rose-800">
+                  {{ carnetStats.timbreTotal.toLocaleString() }} TND
+                </td>
+              </tr>
+
+              <!-- When Timbre is NOT Applied (No prices/revenue written in file) -->
+              <tr v-else class="border border-slate-300">
+                <td colspan="3" class="p-2 border border-slate-300 text-slate-700">
+                  TOTAL ({{ carnetStats.validCount }} CONTRAT{{ carnetStats.validCount > 1 ? 'S' : '' }} VALIDE{{ carnetStats.validCount > 1 ? 'S' : '' }}<span v-if="carnetStats.cancelledCount > 0" class="text-rose-600 font-bold"> • {{ carnetStats.cancelledCount }} ANNULÉ{{ carnetStats.cancelledCount > 1 ? 'S' : '' }}</span>)
+                </td>
+                <td class="p-2 border border-slate-300 text-slate-600 font-bold text-right">
+                  TOTAL JOURS LOUÉS :
+                </td>
+                <td class="p-2 border border-slate-300 text-center font-mono font-black text-slate-900">
+                  {{ carnetStats.totalDays }} j
                 </td>
               </tr>
             </tfoot>

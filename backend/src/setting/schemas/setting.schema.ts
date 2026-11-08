@@ -38,6 +38,9 @@ export class Setting {
     default: ['Mechanique', 'Vidange', 'Lavage', 'Depense Generale', 'Timbre fiscal', 'Autre'],
   })
   depenseCategories: string[];
+
+  @Prop({ default: '' })
+  geminiApiKey: string;
 }
 
 export type SettingDocument = Setting & Document;

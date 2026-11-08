@@ -129,7 +129,7 @@
                     <div class="flex items-center gap-3 mt-1">
                       <span class="text-[10px] font-black text-indigo-400 uppercase tracking-widest">{{ car.matricule }}</span>
                       <span class="w-1 h-1 rounded-full bg-slate-200"></span>
-                      <span class="text-[10px] font-bold text-slate-400 uppercase">{{ car.fuelType || 'ESSENCE' }}</span>
+                      <span class="text-[10px] font-bold text-slate-400 uppercase">{{ car.carburant || car.fuelType || 'ESSANCE' }}</span>
                     </div>
                   </div>
 
@@ -158,7 +158,7 @@
                     <h3 class="text-2xl font-black text-slate-900 uppercase italic tracking-tighter">{{ selectedCar.brand }} {{ selectedCar.model }}</h3>
                     <p class="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mt-1">Spécifications du Véhicule</p>
                     <div class="flex gap-2 mt-4">
-                      <Badge variant="outline" class="rounded-lg uppercase text-[8px] font-black border-slate-200 text-slate-400">{{ selectedCar.fuelType || 'Essence' }}</Badge>
+                      <Badge variant="outline" class="rounded-lg uppercase text-[8px] font-black border-slate-200 text-slate-400">{{ selectedCar.carburant || selectedCar.fuelType || 'Essance' }}</Badge>
                       <Badge variant="outline" class="rounded-lg uppercase text-[8px] font-black border-slate-200 text-slate-400">{{ selectedCar.transmission || 'Manuelle' }}</Badge>
                     </div>
                   </div>
@@ -329,10 +329,19 @@
                       <Input v-model="newClientForm.lastName" placeholder="Ex: Ben Ali" class="h-12 bg-slate-50 border-slate-100 rounded-xl" />
                     </div>
                     <div class="space-y-2">
-                      <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Téléphone <span class="text-rose-500">*</span></label>
+                      <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 flex items-center justify-between">
+                        <span>Téléphone <span v-if="!isPhoneDisabled" class="text-rose-500">*</span></span>
+                        <span v-if="isPhoneDisabled" class="text-[9px] font-black text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">Désactivé (000)</span>
+                      </label>
                       <div class="flex gap-2">
                         <CountryCodeSelect v-model="newClientForm.phoneCountryCode" placeholder="Indicatif" />
-                        <Input v-model="newClientForm.phone" placeholder="20 123 456" class="h-12 bg-slate-50 border-slate-100 rounded-xl flex-1" />
+                        <Input
+                          v-model="newClientForm.phone"
+                          :disabled="isPhoneDisabled"
+                          :placeholder="isPhoneDisabled ? 'Sans numéro (Non requis)' : '20 123 456'"
+                          class="h-12 bg-slate-50 border-slate-100 rounded-xl flex-1"
+                          :class="isPhoneDisabled ? 'bg-slate-100! text-slate-400! cursor-not-allowed italic font-normal text-xs' : ''"
+                        />
                       </div>
                     </div>
                     <div class="space-y-2">
@@ -447,12 +456,26 @@ const newClientForm = reactive({
 })
 
 const creatingNewClient = ref(false)
+const isPhoneDisabled = computed(() => {
+  const isAllowed = authStore.isAdmin || authStore.isSuperAdmin;
+  if (!isAllowed) return false;
+  const c = newClientForm.phoneCountryCode.trim();
+  return c === '000' || c === '+000';
+});
+
 const isPhoneExempt = computed(() => {
-  if (!authStore.isSuperAdmin) return false;
+  const isAllowed = authStore.isAdmin || authStore.isSuperAdmin;
+  if (!isAllowed) return false;
   const p = newClientForm.phone.trim();
   const c = newClientForm.phoneCountryCode.trim();
-  return c === '000' || c === '+000' || p === '00000000' || (!p && !c);
-})
+  return c === '000' || c === '+000' || p === '00000000' || (authStore.isSuperAdmin && !p && !c);
+});
+
+watch(() => newClientForm.phoneCountryCode, () => {
+  if (isPhoneDisabled.value) {
+    newClientForm.phone = '';
+  }
+});
 
 const isNewClientValid = computed(() =>
   !!(newClientForm.firstName.trim() && newClientForm.lastName.trim() && (newClientForm.phone.trim() || isPhoneExempt.value))
@@ -602,7 +625,7 @@ const createNewClient = async () => {
   if (!isNewClientValid.value) return
   creatingNewClient.value = true
   try {
-    const isExempt = authStore.isSuperAdmin && (
+    const isExempt = (authStore.isAdmin || authStore.isSuperAdmin) && (
       (newClientForm.phoneCountryCode === '000' || newClientForm.phoneCountryCode === '+000') ||
       newClientForm.phone.trim() === '00000000' ||
       (!newClientForm.phone.trim() && !newClientForm.phoneCountryCode)

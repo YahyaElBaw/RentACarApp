@@ -1,0 +1,212 @@
+================================================================================
+          RENTAL CAR ECOSYSTEM : TWO-APPLICATION ARCHITECTURE PLAN
+================================================================================
+Document Version : 1.0.0
+Last Updated     : 2026-11-04
+Status           : Official Architecture Reference for Future Updates & Deployments
+================================================================================
+
+1. OVERVIEW & OBJECTIVE
+--------------------------------------------------------------------------------
+The system is divided into TWO STRICTLY SEPARATED, INDEPENDENT APPLICATIONS:
+
+  [APP 1] RentCarApp (Rental ERP & CRM Management)
+          • Source of truth for database records (Cars, Users, Roles, Clients,
+            Contracts, Invoices, Expenses, Payments, Logs).
+          • Includes Gemini AI document scanner (CIN, Driving License).
+          • Does NOT run any GPS background polling tasks.
+
+  [APP 2] AutoTrack GPS Tracker (Live Fleet Telemetry & Tracking)
+          • Fully isolated frontend and backend.
+          • Handles all real-time GPS telemetry, Traci.tn and Winnou.tn polling,
+            speed alert detection, WebSocket streams, and live satellite map.
+          • Connects to App 1 ONLY via 2 dedicated REST API endpoints:
+              1) Auth API  (Login validation & user role verification)
+              2) Cars API  (Fleet vehicle import & live sync)
+
+================================================================================
+2. ARCHITECTURE DIAGRAM
+================================================================================
+
+ +-------------------------------------------------------------------------+
+ |                      APPLICATION 1 : RentCarApp                         |
+ |                (ERP, CRM, Flotte & Gestion Commerciale)                 |
+ |                                                                         |
+ |  Frontend : Vue 3 + Tailwind CSS + Vite (Port 5173)                     |
+ |  Backend  : NestJS + MongoDB Atlas (Port 3000)                          |
+ |                                                                         |
+ |  Domaines de responsabilités :                                          |
+ |   - Gestion des Véhicules (CRUD, Entretiens, Assurances, Vidanges)      |
+ |   - Gestion des Utilisateurs & Rôles (Super Admin, Admin, Agent, User)  |
+ |   - Clients, Contrats, Lots, Réservations, Facturation, Dépenses        |
+ |   - Extraction IA Documents (CIN & Permis avec Google Gemini)           |
+ |   - AUCUN polling GPS ni traitement télématique en arrière-plan         |
+ +------------------------------------+------------------------------------+
+                                      |
+                       API REST INTER-APPLICATIONS
+                   (Seuls canaux de communication permis)
+                                      |
+         1. POST /auth/login -------->| Vérification identifiants & rôle
+         2. GET  /cars -------------->| Exportation du catalogue véhicules
+                                      |
+                                      v
+ +------------------------------------+------------------------------------+
+ |                    APPLICATION 2 : AutoTrack GPS                        |
+ |                   (Suivi Télématique & Carte LIVE)                      |
+ |                                                                         |
+ |  Backend Local Dédié : NestJS (Port 4000)                               |
+ |   - Polling automatique Traci.tn (toutes les 1s)                        |
+ |   - Polling automatique Winnou.tn (toutes les 1s)                       |
+ |   - Traitement des coordonnées GPS, vitesse en direct, azimut, arrêt    |
+ |   - Détection et stockage des alertes d'excès de vitesse                |
+ |   - Passerelle WebSocket temps réel (ws://localhost:4000/telemetry)     |
+ |   - Cache intelligent de la flotte + Endpoint POST /cars/sync           |
+ |                                                                         |
+ |  Frontend Dédié : Vue 3 + Leaflet / Satellite (Port 3001)               |
+ |   - Carte satellite / routière avec marqueurs dynamiques                |
+ |   - Bouton "Sync Flotte" pour rafraîchir les voitures de RentCarApp    |
+ |   - Panneau de télémétrie, filtre de statut (Moving, Idle, Offline)     |
+ |   - Écran de connexion dédié interrogeant l'API d'authentification      |
+ +-------------------------------------------------------------------------+
+
+================================================================================
+3. STRICT COMMUNICATION CONTRACTS
+================================================================================
+
+CONTRACT A: AUTHENTICATION & ROLE API
+-------------------------------------
+• Initiator : gps-tracker/backend
+• Target    : RentCarApp/backend (http://127.0.0.1:3000)
+• Endpoint  : POST /auth/login
+• Request Body :
+    {
+      "cin": "09117610",          // or email
+      "phone": "99578238"         // or password
+    }
+• Expected Response (RentCarApp) :
+    {
+      "access_token": "...",
+      "user": {
+        "id": "6a17...",
+        "firstName": "Hedi",
+        "lastName": "Jamai",
+        "cin": "09117610",
+        "phone": "99578238",
+        "role": "admin"          // "super_admin" | "admin" | "agent" | "user"
+      }
+    }
+• Behavior in GPS Tracker :
+    - Maps "super_admin", "admin", "agent", "user" to internal Role.ADMIN (full fleet access).
+    - Issues a localized GPS JWT token to the GPS frontend.
+    - Prevents unauthorized access if credentials fail.
+
+CONTRACT B: CARS IMPORT & SYNC API
+----------------------------------
+• Initiator : gps-tracker/backend
+• Target    : RentCarApp/backend (http://127.0.0.1:3000)
+• Endpoint  : GET /cars
+• Expected Response (RentCarApp) :
+    [
+      {
+        "_id": "6a17...",
+        "matricule": "260 TN 4987",
+        "marque": "Mahindra",
+        "modele": "XUV 3XO",
+        "gpsImei": "4987 TU 260",
+        "couleur": "White",
+        ...
+      },
+      ...
+    ]
+• Behavior in GPS Tracker :
+    - Maps RentCarApp cars to internal RentalCar objects.
+    - Matches GPS tracker ID / Plate with incoming Traci & Winnou streams.
+    - Caches cars in memory with short TTL fallback (5s on error, 300s on success).
+    - Can be forcibly refreshed anytime via POST /cars/sync from the GPS UI.
+
+================================================================================
+4. RULES FOR FUTURE UPDATES (DO's AND DON'Ts)
+================================================================================
+
+DO's (Best Practices to maintain):
+  [✓] Always keep GPS polling logic EXCLUSIVELY in `gps-tracker/backend`.
+  [✓] Use environment variables for URLs (never hardcode `localhost:3001` or `localhost:3000` in UI code).
+  [✓] When a new vehicle is added in RentCarApp, use the "Sync Flotte" button in the GPS app to refresh without restarting.
+  [✓] Ensure both frontends can compile independently (`vue-tsc -b && vite build`).
+  [✓] Keep network failure handling resilient with user dismiss options on offline overlays.
+
+DON'Ts (Forbidden to prevent regression):
+  [X] DO NOT import `GpsModule` back into `backend/src/app.module.ts` of RentCarApp.
+  [X] DO NOT embed hardcoded links to `http://localhost:3001` in RentCarApp sidebar.
+  [X] DO NOT make the GPS frontend query RentCarApp directly (all calls MUST route through `gps-tracker/backend`).
+  [X] DO NOT store duplicate car records in GPS backend database (cars come from RentCarApp API).
+
+================================================================================
+5. CONFIGURATION & ENVIRONMENT VARIABLES
+================================================================================
+
+APP 1 : RentCarApp
+------------------
+File: backend/.env
+  PORT=3000
+  MONGODB_URI=mongodb://...
+  JWT_SECRET=...
+  GEMINI_API_KEY=...
+
+File: frontend/.env
+  # In dev, defaults to http://localhost:3000 if omitted
+  VITE_API_URL=http://localhost:3000
+  # Optional: only define if you want an external link button in sidebar
+  VITE_GPS_APP_URL=http://localhost:3001
+
+APP 2 : AutoTrack GPS Tracker
+------------------------------
+File: gps-tracker/backend/.env
+  PORT=4000
+  FRONTEND_URL=http://localhost:3001
+  CORS_ORIGIN=http://localhost:3001,http://localhost:5173,http://localhost:3000
+  RENTAL_API_URL=http://127.0.0.1:3000
+  GPS_POLL_INTERVAL_MS=1000
+  TRACI_URL=https://traci.tn
+  TRACI_USER=...
+  TRACI_PASS=...
+  WINNOU_URL=http://www.winnou.tn
+  WINNOU_USER=...
+  WINNOU_PASS=...
+
+File: gps-tracker/frontend/.env
+  VITE_API_BASE_URL=http://localhost:4000
+  VITE_WS_URL=ws://localhost:4000
+
+================================================================================
+6. RUN & BUILD COMMANDS REFERENCE
+================================================================================
+
+DEVELOPMENT MODE (Run all 4 parts in separate terminal tabs):
+
+  # Tab 1: RentCarApp Backend
+  npm --prefix backend run start:dev
+
+  # Tab 2: RentCarApp Frontend
+  npm --prefix frontend run dev
+
+  # Tab 3: GPS Tracker Backend
+  cd gps-tracker/backend && npm run start:dev
+
+  # Tab 4: GPS Tracker Frontend
+  cd gps-tracker/frontend && npm run dev
+
+PRODUCTION BUILD VERIFICATION:
+
+  # Build App 1 (RentCarApp)
+  npm --prefix backend run build
+  npm --prefix frontend run build
+
+  # Build App 2 (AutoTrack GPS)
+  npm --prefix gps-tracker/backend run build
+  npm --prefix gps-tracker/frontend run build
+
+================================================================================
+End of Architecture Plan
+================================================================================
+

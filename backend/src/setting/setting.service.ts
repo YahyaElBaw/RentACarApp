@@ -31,7 +31,7 @@ export class SettingService implements OnModuleInit {
 
   async updateSettings(data: Partial<Setting>): Promise<SettingDocument> {
     const settings = await this.settingModel
-      .findOneAndUpdate({}, { $set: data }, { new: true })
+      .findOneAndUpdate({}, { $set: data }, { returnDocument: 'after' })
       .exec();
     if (!settings) {
       return this.settingModel.create(data);

@@ -22,6 +22,7 @@ export const useSocketStore = defineStore('socket', () => {
   const onlineUsers = ref<ActiveUser[]>([]);
   const listeners = new Map<string, Set<Function>>();
   let presenceTimer: ReturnType<typeof setInterval> | null = null;
+  let windowListenersAttached = false;
 
   function connect() {
     if (socket.value && socket.value.connected) return;
@@ -53,12 +54,27 @@ export const useSocketStore = defineStore('socket', () => {
     // Global listener dispatcher for both WebSockets AND local window events (Vercel-proof)
     const handleEventDispatch = (eventName: string, payload: any) => {
       const cacheStore = useDataCacheStore();
-      if (eventName === 'car:change') cacheStore.invalidateCars();
-      else if (eventName === 'reservation:change') cacheStore.invalidateReservations();
-      else if (eventName === 'depense:change') cacheStore.invalidateDepenses();
+      if (eventName === 'car:change') {
+        cacheStore.invalidateCars();
+        cacheStore.invalidateDashboard();
+      }
+      else if (eventName === 'reservation:change') {
+        cacheStore.invalidateReservations();
+        cacheStore.invalidateCars();
+        cacheStore.invalidateDashboard();
+      }
+      else if (eventName === 'depense:change') {
+        cacheStore.invalidateDepenses();
+        cacheStore.invalidateDashboard();
+      }
       else if (eventName === 'contract:change') {
         cacheStore.invalidateContrats();
+        cacheStore.invalidateCars();
+        cacheStore.invalidateReservations();
         cacheStore.invalidateDashboard();
+      }
+      else if (eventName === 'client:change') {
+        cacheStore.invalidateClients();
       }
 
       const callbacks = listeners.get(eventName);
@@ -67,13 +83,25 @@ export const useSocketStore = defineStore('socket', () => {
       }
     };
 
-    const events = ['contract:change', 'car:change', 'reservation:change', 'depense:change', 'user:login', 'gps:speed-alert', 'gps:position-update'];
+    const events = ['contract:change', 'car:change', 'reservation:change', 'depense:change', 'client:change', 'dashboard:refresh', 'user:login', 'gps:speed-alert', 'gps:position-update'];
     events.forEach((eventName) => {
       socket.value?.on(eventName, (payload: any) => handleEventDispatch(eventName, payload));
-      if (typeof window !== 'undefined') {
-        window.addEventListener(eventName, (e: any) => handleEventDispatch(eventName, e.detail));
-      }
     });
+    if (typeof window !== 'undefined' && !windowListenersAttached) {
+      windowListenersAttached = true;
+      events.forEach((eventName) => {
+        window.addEventListener(eventName, (e: any) => handleEventDispatch(eventName, e.detail));
+      });
+    }
+  }
+
+  function notifyDataChange(eventName: string, payload: any = {}) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(eventName, { detail: payload }));
+    }
+    if (socket.value && socket.value.connected) {
+      socket.value.emit('data:change', { eventName, payload });
+    }
   }
 
   function identify() {
@@ -159,6 +187,7 @@ export const useSocketStore = defineStore('socket', () => {
     connect,
     identify,
     disconnect,
+    notifyDataChange,
     onEvent,
     startPresence,
     stopPresence,

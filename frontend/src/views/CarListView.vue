@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, reactive, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, onActivated, reactive, watch, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { carApi, agenceApi, uploadApi, getImageUrl } from '@/api'
 import { formatDate } from '@/lib/utils'
@@ -88,6 +88,7 @@ const carForm = reactive({
   dailyRate: 300,
   mileage: 0,
   color: '',
+  carburant: 'Essance',
   agence: '',
   departureDate: '',
   nextTechnicalVisitDate: '',
@@ -138,6 +139,10 @@ const loadAgences = async () => {
   }
 }
 
+const handleDataUpdate = () => {
+  loadCars(true)
+}
+
 onMounted(() => {
   // If cache is ready, display instantly (0ms)
   if (cacheStore.cars.length > 0) {
@@ -152,7 +157,12 @@ onMounted(() => {
   if (route.query.add === 'true') {
     openAddModal()
   }
-  unsubscribeSocket = socketStore.onEvent('car:change', () => {
+  unsubscribeSocket = socketStore.onEvent('car:change', handleDataUpdate)
+  window.addEventListener('car:change', handleDataUpdate)
+  window.addEventListener('contract:change', handleDataUpdate)
+  window.addEventListener('reservation:change', handleDataUpdate)
+  window.addEventListener('focus', handleDataUpdate)
+  ;(() => {
     loadCars(true)
   })
 })
@@ -161,6 +171,19 @@ let brandFilterTimeout: any = null
 
 onUnmounted(() => {
   if (unsubscribeSocket) unsubscribeSocket()
+  window.removeEventListener('car:change', handleDataUpdate)
+  window.removeEventListener('contract:change', handleDataUpdate)
+  window.removeEventListener('reservation:change', handleDataUpdate)
+  window.removeEventListener('focus', handleDataUpdate)
+  if (brandFilterTimeout) clearTimeout(brandFilterTimeout)
+})
+
+onActivated(() => {
+  loadCars(true)
+  loadAgences()
+})
+
+;(() => {
   if (brandFilterTimeout) clearTimeout(brandFilterTimeout)
 })
 
@@ -183,6 +206,9 @@ const saveCar = async () => {
     }))
     const payload = { ...carForm, agence: carForm.agence || null, documents }
     await carApi.create(payload)
+    cacheStore.invalidateCars()
+    cacheStore.invalidateDashboard()
+    socketStore.notifyDataChange('car:change', { action: 'created' })
     showForm.value = false
     loadCars()
   } catch (err: any) {
@@ -334,6 +360,7 @@ const openAddModal = () => {
     dailyRate: 300,
     mileage: 0,
     color: '',
+  carburant: 'Essance',
     agence: '',
     departureDate: '',
     nextTechnicalVisitDate: '',
@@ -361,6 +388,9 @@ const executeDelete = async () => {
   submitting.value = true
   try {
     await carApi.delete(carToDelete.value._id, adminPassword.value)
+    cacheStore.invalidateCars()
+    cacheStore.invalidateDashboard()
+    socketStore.notifyDataChange('car:change', { action: 'removed' })
     guard.reset()
     showSecurityModal.value = false
     loadCars()
@@ -572,7 +602,11 @@ const getStatusBadge = (car: any) => {
                 <TableCell>
                   <div class="flex flex-col gap-1">
                     <span class="text-[11px] font-mono font-black text-slate-900 bg-slate-100 px-2 py-0.5 rounded-md w-fit tabular-nums">{{ car.matricule }}</span>
-                    <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-0.5">{{ car.color || 'N/A' }}</span>
+                    <div class="flex items-center gap-1.5 text-[9px] font-black uppercase tracking-widest text-slate-400 pl-0.5">
+                      <span>{{ car.color || 'N/A' }}</span>
+                      <span class="text-slate-300">&bull;</span>
+                      <span class="text-indigo-600 font-bold">{{ car.carburant || 'Essance' }}</span>
+                    </div>
                   </div>
                 </TableCell>
 
@@ -757,6 +791,18 @@ const getStatusBadge = (car: any) => {
               <div class="space-y-2">
                 <Label class="form-label">Couleur</Label>
                 <Input v-model="carForm.color" class="form-field" @click.stop />
+              </div>
+              <div class="space-y-2">
+                <Label class="form-label">Carburant</Label>
+                <div class="relative">
+                  <select v-model="carForm.carburant" class="form-field form-field-select">
+                    <option value="Essance">Essance</option>
+                    <option value="Diesel">Diesel</option>
+                    <option value="Hybride">Hybride</option>
+                    <option value="Electrique">Electrique</option>
+                  </select>
+                  <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
               <div class="space-y-2">
                 <Label class="form-label">Agence</Label>

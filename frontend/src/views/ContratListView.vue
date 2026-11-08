@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, reactive, watch, computed, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, onActivated, reactive, watch, computed, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { contratApi, carApi, clientApi } from '@/api'
 import { formatDate } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth'
 import { useSocketStore } from '@/stores/socket'
+import { useDataCacheStore } from '@/stores/dataCache'
 import { 
   Plus, Search, FileText, Eye, Download, ChevronLeft, ChevronRight, Filter, X, Zap, Edit,
   Trash2, RotateCcw, RefreshCw
@@ -26,6 +27,7 @@ import { handlePasswordError } from '@/composables/usePasswordGuard'
 const router = useRouter()
 const authStore = useAuthStore()
 const socketStore = useSocketStore()
+const cacheStore = useDataCacheStore()
 const toast = useToast()
 
 const activeTab = ref<'active' | 'trash'>('active')
@@ -113,13 +115,21 @@ onMounted(() => {
   }
   unsubscribeSocket = socketStore.onEvent('contract:change', handleDataChange)
   window.addEventListener('contract:change', handleDataChange)
+  window.addEventListener('car:change', handleDataChange)
+  window.addEventListener('reservation:change', handleDataChange)
   window.addEventListener('focus', handleDataChange)
 })
 
 onUnmounted(() => {
   if (unsubscribeSocket) unsubscribeSocket()
   window.removeEventListener('contract:change', handleDataChange)
+  window.removeEventListener('car:change', handleDataChange)
+  window.removeEventListener('reservation:change', handleDataChange)
   window.removeEventListener('focus', handleDataChange)
+})
+
+onActivated(() => {
+  handleDataChange()
 })
 
 watch(() => filters.status, () => { currentPage.value = 1; loadContrats() })
@@ -265,6 +275,12 @@ const confirmSoftDelete = async () => {
   try {
     await contratApi.remove(contratToSoftDelete.value._id)
     showSoftDeleteDialog.value = false
+    cacheStore.invalidateContrats()
+    cacheStore.invalidateCars()
+    cacheStore.invalidateReservations()
+    cacheStore.invalidateDashboard()
+    socketStore.notifyDataChange('contract:change', { action: 'removed' })
+    socketStore.notifyDataChange('car:change', { action: 'updated' })
     toast.add({
       severity: 'success',
       summary: 'Corbeille',
@@ -314,6 +330,12 @@ const restoreContrat = async (contrat: any) => {
   restoringId.value = contrat._id
   try {
     await contratApi.restore(contrat._id)
+    cacheStore.invalidateContrats()
+    cacheStore.invalidateCars()
+    cacheStore.invalidateReservations()
+    cacheStore.invalidateDashboard()
+    socketStore.notifyDataChange('contract:change', { action: 'restored' })
+    socketStore.notifyDataChange('car:change', { action: 'updated' })
     toast.add({
       severity: 'success',
       summary: 'Contrat restauré',
@@ -354,6 +376,11 @@ const confirmPermanentDelete = async () => {
   permanentDeleteError.value = ''
   try {
     await contratApi.permanentDelete(contratToPermanentDelete.value._id, permanentDeletePassword.value)
+    cacheStore.invalidateContrats()
+    cacheStore.invalidateCars()
+    cacheStore.invalidateReservations()
+    cacheStore.invalidateDashboard()
+    socketStore.notifyDataChange('contract:change', { action: 'permanent_deleted' })
     showPermanentDeleteModal.value = false
     permanentDeletePassword.value = ''
     toast.add({

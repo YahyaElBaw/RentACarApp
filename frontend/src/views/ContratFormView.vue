@@ -6,7 +6,7 @@ import { formatDate } from '@/lib/utils';
 import { 
   Car as CarIcon, User as UserIcon, Calendar as CalendarIcon, 
   ArrowRight, ArrowLeft, Check, Search, Eye, Edit,
-  Clock, Hash, FileText, MapPin, ShieldCheck, FileWarning, AlertTriangle, Percent, DollarSign, Building2, Zap, BookOpen, ChevronDown, X
+  Clock, Hash, FileText, MapPin, ShieldCheck, FileWarning, AlertTriangle, Percent, DollarSign, Building2, Zap, BookOpen, ChevronDown, X, Receipt
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,7 +19,12 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useAuthStore } from '@/stores/auth';
 import CarnetDetailModal from '@/components/CarnetDetailModal.vue';
 
+import { useDataCacheStore } from '@/stores/dataCache';
+import { useSocketStore } from '@/stores/socket';
+
 const authStore = useAuthStore();
+const cacheStore = useDataCacheStore();
+const socketStore = useSocketStore();
 const router = useRouter();
 const route = useRoute();
 const activeStep = ref(0);
@@ -314,8 +319,56 @@ const subTotal = computed(() => {
   return diffDays.value * effectiveDailyRate.value;
 });
 
+const currentAgence = computed(() => {
+  if (form.agency) {
+    const found = availableAgencies.value.find(
+      (a: any) =>
+        a.name?.toLowerCase().trim() === form.agency?.toLowerCase().trim() ||
+        String(a._id) === String(form.agency)
+    );
+    if (found) return found;
+  }
+  if (selectedLot.value?.agence) {
+    const lotAg = selectedLot.value.agence;
+    if (typeof lotAg === 'object' && lotAg._id) return lotAg;
+    const found = availableAgencies.value.find(
+      (a: any) => String(a._id) === String(lotAg) || a.name === lotAg
+    );
+    if (found) return found;
+  }
+  if (selectedCar.value?.agence) {
+    const carAg = selectedCar.value.agence;
+    if (typeof carAg === 'object' && carAg._id) return carAg;
+    const found = availableAgencies.value.find(
+      (a: any) => String(a._id) === String(carAg) || a.name === carAg
+    );
+    if (found) return found;
+  }
+  return null;
+});
+
+const isAgencyTimbreActive = computed(() => {
+  if (!currentAgence.value) {
+    return true;
+  }
+  return currentAgence.value.applyTimbreExpense !== false;
+});
+
+// Automatically synchronize contractTaxValue relative to agency toggle & settings
+watch(
+  [() => currentAgence.value, () => appSettings.value, () => isAgencyTimbreActive.value],
+  () => {
+    if (!appSettings.value?.contractTaxEnabled || !isAgencyTimbreActive.value) {
+      form.contractTaxValue = 0;
+    } else {
+      form.contractTaxValue = Number(appSettings.value?.contractTaxValue) || 0;
+    }
+  },
+  { immediate: true }
+);
+
 const contractTaxAmount = computed(() => {
-  if (!appSettings.value || !appSettings.value.contractTaxEnabled) return 0;
+  if (!appSettings.value || !appSettings.value.contractTaxEnabled || !isAgencyTimbreActive.value) return 0;
   return form.contractTaxValue || 0;
 });
 
@@ -394,8 +447,13 @@ onMounted(async () => {
     if (route.query.depositAmount) {
       form.depositAmount = Number(route.query.depositAmount);
     }
+    if (route.query.agency) {
+      form.agency = (route.query.agency as string).trim();
+      applyActiveLotForAgency(form.agency);
+    }
     if (route.query.contractNumber) {
       manualReference.value = (route.query.contractNumber as string).trim();
+      checkExistingContract(manualReference.value);
     }
     
     // Auto-advance to last step if all critical data is provided
@@ -491,6 +549,15 @@ const submitContrat = async (force = false) => {
       force: forceMode.value || force
     };
     await contratApi.create(payload);
+    cacheStore.invalidateContrats();
+    cacheStore.invalidateCars();
+    cacheStore.invalidateReservations();
+    cacheStore.invalidateDashboard();
+    socketStore.notifyDataChange('contract:change', { action: 'created' });
+    socketStore.notifyDataChange('car:change', { action: 'updated' });
+    if (route.query.reservationId) {
+      socketStore.notifyDataChange('reservation:change', { action: 'confirmed' });
+    }
     showSuccessDialog.value = true;
   } catch (err: any) {
     if (err.response?.status === 409 && err.response?.data?.message === 'CAR_RESERVED_CONFLICT') {
@@ -507,6 +574,11 @@ const submitContrat = async (force = false) => {
 
 const closeSuccessAndRedirect = () => {
   showSuccessDialog.value = false;
+  cacheStore.invalidateContrats();
+  cacheStore.invalidateCars();
+  cacheStore.invalidateReservations();
+  cacheStore.invalidateDashboard();
+  socketStore.notifyDataChange('contract:change', { action: 'created' });
   router.push('/contrats');
 };
 
@@ -843,7 +915,7 @@ onActivated(() => {
                   </div>
                 </div>
                 <div class="space-y-3 md:col-span-2">
-                  <label class="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] ml-2">Niveau Carburant ({{ form.carburantLevel }}%)</label>
+                  <label class="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] ml-2">Niveau Carburant : {{ selectedCar?.carburant || 'Essance' }} ( {{ form.carburantLevel }}% )</label>
                   <div class="relative px-2">
                     <input type="range" v-model.number="form.carburantLevel" min="0" max="100" step="5" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600" />
                     <div class="flex justify-between text-[9px] font-black text-slate-400 mt-1">
@@ -873,12 +945,22 @@ onActivated(() => {
                   </div>
                </template>
 
-               <div v-if="appSettings?.contractTaxEnabled" class="space-y-3">
-                  <label class="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] ml-2">Frais sur contrat (TND)</label>
-                  <div class="relative">
-                    <DollarSign class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-indigo-600" />
-                    <input type="number" v-model="form.contractTaxValue" class="h-14 w-full pl-12 pr-6 bg-slate-50/50 border border-slate-100 rounded-2xl font-black text-slate-900 outline-none focus:ring-4 focus:ring-indigo-600/5 transition-all" />
-                  </div>
+                <!-- Frais fiscaux automatiques selon l'agence (saisie manuelle masquée) -->
+                <div v-if="appSettings?.contractTaxEnabled" class="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between">
+                   <div class="flex items-center gap-3">
+                     <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100 shrink-0">
+                       <Receipt class="w-4 h-4" />
+                     </div>
+                     <div>
+                       <span class="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Tarif Fiscal (Agence)</span>
+                       <span class="text-xs font-black text-slate-800">
+                         {{ isAgencyTimbreActive ? `${contractTaxAmount} TND (Actif selon l'agence)` : '0 TND (Désactivé pour cette agence)' }}
+                       </span>
+                     </div>
+                   </div>
+                   <span :class="['text-[8px] font-black uppercase px-2 py-0.5 rounded-md border', isAgencyTimbreActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200']">
+                     {{ isAgencyTimbreActive ? 'Actif' : 'Désactivé' }}
+                   </span>
                 </div>
 
                <div class="md:col-span-2 p-6 bg-rose-50 border border-rose-100 rounded-[2rem] flex items-center gap-4">
@@ -959,7 +1041,7 @@ onActivated(() => {
                        </div>
                         <div>
                           <span class="text-[8px] font-black text-slate-400 uppercase block">Carburant</span>
-                          <span class="text-xs font-black text-slate-900">{{ form.carburantLevel }}%</span>
+                          <span class="text-xs font-black text-slate-900">{{ selectedCar?.carburant || 'Essance' }} ( {{ form.carburantLevel }}% )</span>
                         </div>
                     </div>
                   </div>
@@ -988,8 +1070,8 @@ onActivated(() => {
                         <span class="opacity-60 uppercase">Base Location ({{ diffDays }} jours × {{ effectiveDailyRate }} TND)</span>
                         <span class="font-black">{{ subTotal }} TND</span>
                       </div>
-                     <div v-if="appSettings?.contractTaxEnabled" class="flex justify-between text-xs text-rose-300">
-                       <span class="opacity-60 uppercase">Frais de contrat</span>
+                     <div v-if="appSettings?.contractTaxEnabled && isAgencyTimbreActive" class="flex justify-between text-xs text-rose-300">
+                       <span class="opacity-60 uppercase">Frais de contrat (Timbre)</span>
                        <span class="font-black">+ {{ contractTaxAmount }} TND</span>
                      </div>
                      <div v-if="appSettings?.tvaEnabled" class="flex justify-between text-xs">
@@ -1102,7 +1184,7 @@ onActivated(() => {
                         <span>Base HT ({{ diffDays }} jours × {{ effectiveDailyRate }} TND)</span>
                         <span>{{ subTotal }} TND</span>
                       </div>
-                     <div v-if="appSettings.contractTaxEnabled" class="flex justify-between text-[10px] font-bold uppercase tracking-wider text-rose-400">
+                     <div v-if="appSettings.contractTaxEnabled && isAgencyTimbreActive" class="flex justify-between text-[10px] font-bold uppercase tracking-wider text-rose-400">
                         <span>Frais sur contrat (Charge Agence)</span>
                         <span>{{ contractTaxAmount }} TND</span>
                      </div>

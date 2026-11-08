@@ -127,7 +127,27 @@
                   </div>
                </div>
                <div class="flex justify-between items-center py-3 border-b border-slate-50 group">
-                  <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest text-indigo-500">Prochaine Assurance</span>
+                  <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Carburant</span>
+                   <div v-if="editingField === 'carburant'" class="flex items-center gap-2">
+                     <select v-model="editValue" class="h-8 bg-white border border-slate-200 rounded-md px-2 text-xs font-black outline-none focus:border-indigo-400">
+                       <option value="Essance">Essance</option>
+                       <option value="Diesel">Diesel</option>
+                       <option value="Hybride">Hybride</option>
+                       <option value="Electrique">Electrique</option>
+                     </select>
+                     <Button @click="stageEdit" size="icon" class="h-6 w-6 bg-slate-600 text-white rounded-md"><Check class="w-3 h-3" /></Button>
+                     <Button @click="cancelEdit" size="icon" variant="ghost" class="h-6 w-6 text-slate-400"><X class="w-3 h-3" /></Button>
+                   </div>
+                   <div v-else class="flex items-center gap-3">
+                     <Badge variant="outline" class="font-black uppercase text-[9px] px-3 border-indigo-200 text-indigo-700 bg-indigo-50/50">{{ car.carburant || 'Essance' }}</Badge>
+                     <span v-if="isStaged('carburant')" class="text-[7px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600 border border-amber-200">Modifié</span>
+                     <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('carburant', car.carburant || 'Essance')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-slate-300">
+                       <Pencil class="w-3 h-3" />
+                     </Button>
+                   </div>
+                </div>
+                <div class="flex justify-between items-center py-3 border-b border-slate-50 group">
+                   <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest text-indigo-500">Prochaine Assurance</span>
                   <div v-if="editingField === 'insuranceDate'" class="flex items-center gap-2">
                     <Input type="date" v-model="editValue" class="h-8 bg-white border-indigo-200 text-xs font-black" />
                     <Button @click="stageEdit" size="icon" class="h-6 w-6 bg-indigo-600 text-white rounded-md"><Check class="w-3 h-3" /></Button>
@@ -220,7 +240,7 @@
                         <EyeOff v-if="revealedGps.imei" class="w-3.5 h-3.5" />
                         <Eye v-else class="w-3.5 h-3.5" />
                       </button>
-                      <Button v-if="authStore.isAdmin && !car.disabled && revealedGps.imei" @click="startEdit('gpsImei', car.gpsImei || '')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-400">
+                      <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('gpsImei', car.gpsImei || '')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-400 hover:text-emerald-600" title="Modifier IMEI GPS">
                         <Pencil class="w-3 h-3" />
                       </Button>
                     </div>
@@ -246,7 +266,7 @@
                         <EyeOff v-if="revealedGps.provider" class="w-3.5 h-3.5" />
                         <Eye v-else class="w-3.5 h-3.5" />
                       </button>
-                      <Button v-if="authStore.isAdmin && !car.disabled && revealedGps.provider" @click="startEdit('gpsProvider', car.gpsProvider || '')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-400">
+                      <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('gpsProvider', car.gpsProvider || '')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-400 hover:text-emerald-600" title="Modifier Fournisseur GPS">
                         <Pencil class="w-3 h-3" />
                       </Button>
                     </div>
@@ -709,6 +729,18 @@
             <div class="space-y-2">
               <Label class="form-label">Couleur</Label>
               <Input v-model="carForm.color" class="form-field" />
+            </div>
+            <div class="space-y-2">
+              <Label class="form-label">Carburant</Label>
+              <div class="relative">
+                <select v-model="carForm.carburant" class="form-field form-field-select">
+                  <option value="Essance">Essance</option>
+                  <option value="Diesel">Diesel</option>
+                  <option value="Hybride">Hybride</option>
+                  <option value="Electrique">Electrique</option>
+                </select>
+                <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
+              </div>
             </div>
             <div class="space-y-2">
               <Label class="form-label">Agence</Label>
@@ -1271,45 +1303,17 @@
     </DialogContent>
   </Dialog>
 
-  <!-- Car Document Lightbox Modal -->
-  <Dialog :open="!!selectedDocImage" @update:open="selectedDocImage = null">
-    <DialogContent hideClose class="max-w-6xl p-0 border-none bg-transparent shadow-none max-h-[95vh] overflow-hidden">
-      <div class="relative w-full aspect-video flex items-center justify-center p-8">
-        <div class="absolute top-8 right-8 z-50 flex items-center gap-3">
-          <button 
-            v-if="selectedDocKey && authStore.isAdmin && !car.disabled"
-            type="button"
-            @click="editFromLightbox" 
-            class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
-            title="Modifier / Recadrer / Pivoter"
-          >
-            <Pencil class="w-6 h-6 sm:w-7 sm:h-7" />
-          </button>
-          <button 
-            type="button"
-            @click="downloadImage(selectedDocImage, selectedDocTitle)" 
-            class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
-            title="Télécharger l'image"
-          >
-            <Download class="w-6 h-6 sm:w-7 sm:h-7" />
-          </button>
-          <button 
-            type="button"
-            @click="selectedDocImage = null" 
-            class="p-3.5 sm:p-4 bg-white/20 hover:bg-white/40 text-white rounded-2xl backdrop-blur-3xl transition-all shadow-2xl border border-white/20 active:scale-90"
-            title="Fermer"
-          >
-            <X class="w-6 h-6 sm:w-7 sm:h-7" />
-          </button>
-        </div>
-        
-        <img 
-          :src="selectedDocImage || ''" 
-          class="max-w-full max-h-full object-contain rounded-[3rem] shadow-[0_40px_100px_rgba(0,0,0,0.5)] p-0 animate-in zoom-in-95 duration-500" 
-        />
-      </div>
-    </DialogContent>
-  </Dialog>
+  <!-- Car Document & Photos Lightbox Modal with 2-Side Rotation (Left & Right) -->
+  <ImageLightboxModal
+    :open="!!selectedDocImage"
+    @update:open="selectedDocImage = $event ? selectedDocImage : null"
+    :images="carDocsGallery"
+    :initial-index="selectedCarDocIndex"
+    :image-url="selectedDocImage || ''"
+    :title="selectedDocTitle"
+    :show-edit="authStore.isAdmin && !car.disabled"
+    @edit="editFromLightbox"
+  />
 
   <!-- Car Document Cropper Dialog -->
   <Dialog v-if="showCropper" :open="showCropper" @update:open="showCropper = $event">
@@ -1371,6 +1375,7 @@ import {
   ChevronLeft, ArrowRight, Wallet, Pencil, Check, X, ShieldAlert, Trash2, Eye, EyeOff, Upload, FileText, ExternalLink, Lock, ChevronDown, Car, CalendarClock, CalendarDays, Loader2, Printer, Download, Filter, RotateCw, RotateCcw, ShieldCheck
 } from 'lucide-vue-next';
 import { Cropper } from 'vue-advanced-cropper';
+import ImageLightboxModal from '@/components/ImageLightboxModal.vue';
 import 'vue-advanced-cropper/dist/style.css';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -1517,32 +1522,32 @@ const openBilanModal = () => {
 
 const filteredBilanContrats = computed(() => {
   if (!car.value?.contrats) return [];
-  let list = car.value.contrats.slice();
+  let list = car.value.contrats.filter((c: any) => typeof c === 'object' && c !== null);
   if (bilanFilter.dateStart) {
     const start = new Date(bilanFilter.dateStart);
     start.setHours(0, 0, 0, 0);
-    list = list.filter((c: any) => new Date(c.startDate) >= start);
+    list = list.filter((c: any) => new Date(c.startDate).getTime() >= start.getTime());
   }
   if (bilanFilter.dateEnd) {
     const end = new Date(bilanFilter.dateEnd);
     end.setHours(23, 59, 59, 999);
-    list = list.filter((c: any) => new Date(c.startDate) <= end);
+    list = list.filter((c: any) => new Date(c.startDate).getTime() <= end.getTime());
   }
   return list.sort((a: any, b: any) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
 });
 
 const filteredBilanDepenses = computed(() => {
   if (!car.value?.depenses) return [];
-  let list = car.value.depenses.slice();
+  let list = car.value.depenses.filter((d: any) => typeof d === 'object' && d !== null);
   if (bilanFilter.dateStart) {
     const start = new Date(bilanFilter.dateStart);
     start.setHours(0, 0, 0, 0);
-    list = list.filter((d: any) => new Date(d.date) >= start);
+    list = list.filter((d: any) => new Date(d.date).getTime() >= start.getTime());
   }
   if (bilanFilter.dateEnd) {
     const end = new Date(bilanFilter.dateEnd);
     end.setHours(23, 59, 59, 999);
-    list = list.filter((d: any) => new Date(d.date) <= end);
+    list = list.filter((d: any) => new Date(d.date).getTime() <= end.getTime());
   }
   return list.sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime());
 });
@@ -1633,18 +1638,22 @@ const editingVisiteId = ref<string | null>(null);
 
 const unifiedHistory = computed(() => {
   if (!car.value) return [];
-  const res = (car.value.reservations || []).map((r: any) => ({
-    ...r,
-    historyType: 'RESERVATION',
-    displayType: 'Réservation',
-    sortDate: new Date(r.startDate).getTime()
-  }));
-  const con = (car.value.contrats || []).map((c: any) => ({
-    ...c,
-    historyType: 'CONTRAT',
-    displayType: 'Contrat',
-    sortDate: new Date(c.startDate).getTime()
-  }));
+  const res = (car.value.reservations || [])
+    .filter((r: any) => typeof r === 'object' && r !== null)
+    .map((r: any) => ({
+      ...r,
+      historyType: 'RESERVATION',
+      displayType: 'Réservation',
+      sortDate: new Date(r.startDate || r.createdAt || 0).getTime()
+    }));
+  const con = (car.value.contrats || [])
+    .filter((c: any) => typeof c === 'object' && c !== null)
+    .map((c: any) => ({
+      ...c,
+      historyType: 'CONTRAT',
+      displayType: 'Contrat',
+      sortDate: new Date(c.startDate || c.createdAt || 0).getTime()
+    }));
   return [...res, ...con].sort((a, b) => b.sortDate - a.sortDate);
 });
 
@@ -1655,7 +1664,7 @@ const openHistoryDetail = (item: any) => {
 
 const carForm = reactive({
   matricule: '', brand: '', model: '', dailyRate: 300, mileage: 0,
-  color: '', agence: '', departureDate: '', nextTechnicalVisitDate: '', nextOilChangeMileage: 0, insuranceDate: ''
+  color: '', carburant: 'Essance', agence: '', departureDate: '', nextTechnicalVisitDate: '', nextOilChangeMileage: 0, insuranceDate: ''
 });
 
 const agences = ref<any[]>([]);
@@ -1690,6 +1699,44 @@ const isPdf = (url: string) => url?.split('?')[0].toLowerCase().endsWith('.pdf')
 const selectedDocImage = ref<string | null>(null);
 const selectedDocTitle = ref<string>('document');
 const selectedDocKey = ref<string | null>(null);
+const carDocsGallery = computed(() => {
+  const matricule = car.value?.matricule || 'Véhicule';
+  const list: Array<{ url: string; title: string; subtitle: string; key: string }> = [];
+
+  for (const docType of documentTypes) {
+    const doc = getDocument(docType.key);
+    if (doc?.url && !isPdf(doc.url)) {
+      list.push({
+        url: getImageUrl(doc.url),
+        title: `${matricule} — ${docType.label}`,
+        subtitle: doc.originalName || 'Document Véhicule',
+        key: docType.key
+      });
+    }
+  }
+
+  if (car.value?.photos && Array.isArray(car.value.photos)) {
+    car.value.photos.forEach((photoUrl: string, idx: number) => {
+      if (photoUrl && !isPdf(photoUrl)) {
+        list.push({
+          url: getImageUrl(photoUrl),
+          title: `${matricule} — Photo ${idx + 1}`,
+          subtitle: 'Galerie Véhicule',
+          key: `photo_${idx}`
+        });
+      }
+    });
+  }
+
+  return list;
+});
+
+const selectedCarDocIndex = computed(() => {
+  if (!selectedDocImage.value) return 0;
+  const idx = carDocsGallery.value.findIndex(item => item.url === selectedDocImage.value);
+  return idx >= 0 ? idx : 0;
+});
+
 
 const cropperRef = ref<any>(null);
 const showCropper = ref(false);
@@ -1981,6 +2028,10 @@ const pendingGpsField = ref<'imei' | 'provider' | null>(null);
 
 const toggleGpsReveal = (field: 'imei' | 'provider') => {
   if (!authStore.isAdmin) return;
+  if (authStore.isSuperAdmin) {
+    revealedGps.value[field] = !revealedGps.value[field];
+    return;
+  }
   if (revealedGps.value[field]) {
     revealedGps.value[field] = false;
     return;
@@ -1990,6 +2041,17 @@ const toggleGpsReveal = (field: 'imei' | 'provider') => {
   gpsPasswordError.value = '';
   showGpsPwdDialog.value = true;
 };
+
+watch(
+  () => authStore.isSuperAdmin,
+  (isSuper) => {
+    if (isSuper) {
+      revealedGps.value.imei = true;
+      revealedGps.value.provider = true;
+    }
+  },
+  { immediate: true }
+);
 
 const confirmGpsReveal = async () => {
   if (!adminPassword.value) {
@@ -2023,15 +2085,23 @@ const cancelEdit = () => {
 
 const prepareSave = () => {
   if (!pendingCount.value) return;
+  if (authStore.isSuperAdmin) {
+    executeInlineSave();
+    return;
+  }
   adminPassword.value = '';
   showConfirmDialog.value = true;
 };
 
 const executeInlineSave = async () => {
-  if (!adminPassword.value || !pendingCount.value) return;
+  if (!authStore.isSuperAdmin && !adminPassword.value) return;
+  if (!pendingCount.value) return;
   submittingAction.value = true;
   try {
-    const payload: any = { ...pendingChanges.value, password: adminPassword.value };
+    const payload: any = { ...pendingChanges.value };
+    if (adminPassword.value) {
+      payload.password = adminPassword.value;
+    }
     if ('agence' in payload && !payload.agence) payload.agence = null;
     await carApi.update(car.value._id, payload);
     guard.reset();
@@ -2043,6 +2113,11 @@ const executeInlineSave = async () => {
       } else {
         car.value[field] = value;
       }
+    }
+
+    const cached = dataCache.cars.find((c: any) => c._id === car.value._id);
+    if (cached) {
+      Object.assign(cached, pendingChanges.value);
     }
 
     toast.add({
@@ -2066,7 +2141,9 @@ const executeInlineSave = async () => {
 
 const totalExpenses = computed(() => {
   if (!car.value?.depenses) return 0;
-  return car.value.depenses.reduce((acc: number, curr: any) => acc + curr.amount, 0);
+  return car.value.depenses
+    .filter((curr: any) => typeof curr === 'object' && curr !== null)
+    .reduce((acc: number, curr: any) => acc + (Number(curr.amount) || 0), 0);
 });
 
 // ── BILAN DU VÉHICULE (PAGE DE GARDE, CONTRATS & RÉSUMÉ) ──
@@ -2113,7 +2190,7 @@ const getContractStatusLabel = (status: string) => {
 };
 
 const getCarBilanStats = () => {
-  const contrats: any[] = car.value?.contrats || [];
+  const contrats: any[] = (car.value?.contrats || []).filter((c: any) => typeof c === 'object' && c !== null);
   const total = contrats.length;
   const cancelled = contrats.filter((c: any) => String(c.status).toLowerCase() === 'cancelled');
   const valid = contrats.filter((c: any) => String(c.status).toLowerCase() !== 'cancelled');
@@ -2913,19 +2990,19 @@ const refreshCarData = async () => {
     
     const finalReservations = (fetchedReservations && fetchedReservations.length > 0)
       ? fetchedReservations
-      : (baseCar.reservations || []);
+      : (baseCar.reservations || []).filter((r: any) => typeof r === 'object' && r !== null);
 
     const finalContrats = (fetchedContrats && fetchedContrats.length > 0)
       ? fetchedContrats
-      : (baseCar.contrats || []);
+      : (baseCar.contrats || []).filter((c: any) => typeof c === 'object' && c !== null);
 
     const finalVisites = (fetchedVisites && fetchedVisites.length > 0)
       ? fetchedVisites
-      : (baseCar.visites || []);
+      : (baseCar.visites || []).filter((v: any) => typeof v === 'object' && v !== null);
 
     const finalVidanges = (fetchedVidanges && fetchedVidanges.length > 0)
       ? fetchedVidanges
-      : (baseCar.vidanges || []);
+      : (baseCar.vidanges || []).filter((v: any) => typeof v === 'object' && v !== null);
 
     const mDepenses = [
       ...(finalVidanges || []).map((v: any) => ({
@@ -2944,12 +3021,14 @@ const refreshCarData = async () => {
 
     const rawDepenses = (fetchedDepenses && fetchedDepenses.length > 0)
       ? fetchedDepenses
-      : (baseCar.depenses || []);
+      : (baseCar.depenses || []).filter((d: any) => typeof d === 'object' && d !== null);
 
     const fDepenses = [...rawDepenses];
     mDepenses.forEach(m => {
       const exists = rawDepenses.some((d: any) => 
+        d && typeof d === 'object' &&
         d.category === m.category && 
+        d.date && m.date &&
         new Date(d.date).toDateString() === new Date(m.date).toDateString() &&
         Math.abs((d.amount || d.cost || 0) - (m.amount || 0)) < 0.01
       );
@@ -3002,6 +3081,7 @@ const toDateInput = (value: any): string => {
 const openEditModal = () => {
   if (!car.value) return;
   Object.assign(carForm, car.value);
+  carForm.carburant = car.value.carburant || 'Essance';
   carForm.agence = car.value.agence?._id || car.value.agence || '';
   carForm.departureDate = toDateInput(car.value.departureDate);
   carForm.nextTechnicalVisitDate = toDateInput(car.value.nextTechnicalVisitDate);

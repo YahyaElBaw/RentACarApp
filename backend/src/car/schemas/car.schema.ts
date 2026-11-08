@@ -33,6 +33,9 @@ export class Car {
   @Prop()
   color: string;
 
+  @Prop({ default: 'Essance' })
+  carburant: string;
+
   @Prop()
   departureDate: Date;
 
@@ -68,6 +71,9 @@ export class Car {
 
   @Prop({ type: [CarDocumentItemSchema], default: [] })
   documents: CarDocumentItem[];
+
+  @Prop([{ type: Types.ObjectId, ref: 'Contrat' }])
+  contrats: Types.ObjectId[];
 
   @Prop([{ type: Types.ObjectId, ref: 'Reservation' }])
   reservations: Types.ObjectId[];

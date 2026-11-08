@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { ref, onMounted, reactive, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, onActivated, reactive, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useDataCacheStore } from '@/stores/dataCache'
+import { useSocketStore } from '@/stores/socket'
 import { usePasswordGuard, handlePasswordError } from '@/composables/usePasswordGuard'
 import { useToast } from 'primevue/usetoast'
 import api, { uploadApi, getImageUrl } from '@/api'
 import { 
   UserPlus, Search, Pencil, 
-  Phone, Mail, MapPin, User,
+  Phone, Mail, MapPin, User, Users,
   CreditCard, Shield, Upload,
   ArrowRight, ArrowLeft, Check, X,
-  Trash2, Eye, EyeOff, ChevronLeft, ChevronRight, ChevronDown, Lock, RotateCw, RotateCcw, Loader2
+  Trash2, Eye, EyeOff, ChevronLeft, ChevronRight, ChevronDown, Lock, RotateCw, RotateCcw, Loader2,
+  CloudUpload, Files, CheckCircle2, FileUp, Sparkles, ArrowRightLeft, GripVertical, ZoomIn, ZoomOut, Download
 } from 'lucide-vue-next'
+import { Badge } from '@/components/ui/badge'
 import { 
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell 
 } from '@/components/ui/table'
@@ -27,11 +31,15 @@ import {
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog'
 import { Label } from '@/components/ui/label'
 import CountryCodeSelect from '@/components/CountryCodeSelect.vue'
+import ImageLightboxModal from '@/components/ImageLightboxModal.vue'
 import { Cropper } from 'vue-advanced-cropper'
 import 'vue-advanced-cropper/dist/style.css'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const cacheStore = useDataCacheStore()
+const socketStore = useSocketStore()
+let unsubscribeSocket: Function | null = null
 const toast = useToast()
 const guard = usePasswordGuard()
 const clients = ref<any[]>([])
@@ -117,7 +125,22 @@ const loadClients = async () => {
   }
 }
 
-onMounted(loadClients)
+onMounted(() => {
+  loadClients()
+  unsubscribeSocket = socketStore.onEvent('client:change', loadClients)
+  window.addEventListener('client:change', loadClients)
+  window.addEventListener('focus', loadClients)
+})
+
+onUnmounted(() => {
+  if (unsubscribeSocket) unsubscribeSocket()
+  window.removeEventListener('client:change', loadClients)
+  window.removeEventListener('focus', loadClients)
+})
+
+onActivated(() => {
+  loadClients()
+})
 watch(() => filters.query, () => { currentPage.value = 1; loadClients() })
 
 const openAddModal = () => {
@@ -149,13 +172,23 @@ const openAddModal = () => {
   showForm.value = true
 }
 
+const toSafeIsoDate = (val: any): string => {
+  if (!val) return ''
+  try {
+    const d = new Date(val)
+    return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0]
+  } catch {
+    return ''
+  }
+}
+
 const editClient = (client: any) => {
   editingClient.value = client
   currentStep.value = 1
   const clientData = { ...client }
-  if (clientData.cinDate) clientData.cinDate = new Date(clientData.cinDate).toISOString().split('T')[0]
-  if (clientData.licenseDate) clientData.licenseDate = new Date(clientData.licenseDate).toISOString().split('T')[0]
-  if (clientData.birthday) clientData.birthday = new Date(clientData.birthday).toISOString().split('T')[0]
+  if (clientData.cinDate) clientData.cinDate = toSafeIsoDate(clientData.cinDate)
+  if (clientData.licenseDate) clientData.licenseDate = toSafeIsoDate(clientData.licenseDate)
+  if (clientData.birthday) clientData.birthday = toSafeIsoDate(clientData.birthday)
   clientData.idCardType = client.idCardType || 'cin'
   Object.assign(clientForm, clientData)
   showForm.value = true
@@ -203,6 +236,8 @@ const saveClient = async () => {
     if (!payload.licenseBack?.trim()) delete payload.licenseBack
 
     await api.post('/clients', payload)
+    cacheStore.invalidateClients()
+    socketStore.notifyDataChange('client:change', { action: 'created' })
     showForm.value = false
     loadClients()
     toast.add({
@@ -251,10 +286,39 @@ const addSteps = computed(() => [
   { icon: Upload, label: 'Documents' }
 ])
 
-const handleFileUpload = async (event: Event, field: keyof ClientForm) => {
-  const target = event.target as HTMLInputElement
-  const file = target.files?.[0]
+const activeSideTab = ref<'info' | 'docs'>('info')
+const isMasterDragging = ref(false)
+const dragStates = reactive<Record<string, boolean>>({
+  cinFront: false,
+  cinBack: false,
+  licenseFront: false,
+  licenseBack: false,
+})
+
+const uploadedDocsCount = computed(() => {
+  let count = 0
+  if (clientForm.cinFront) count++
+  if (clientForm.idCardType !== 'passport' && clientForm.cinBack) count++
+  if (clientForm.licenseFront) count++
+  if (clientForm.licenseBack) count++
+  return count
+})
+
+const totalRequiredDocs = computed(() => {
+  return clientForm.idCardType === 'passport' ? 3 : 4
+})
+
+const uploadFile = async (file: File, field: keyof ClientForm) => {
   if (!file) return
+  if (!file.type.startsWith('image/')) {
+    toast.add({
+      severity: 'warn',
+      summary: 'Format non supporté',
+      detail: 'Veuillez téléverser un fichier image (JPG, PNG, WEBP).',
+      life: 3000
+    })
+    return
+  }
 
   const formData = new FormData()
   formData.append('file', file)
@@ -265,10 +329,445 @@ const handleFileUpload = async (event: Event, field: keyof ClientForm) => {
       headers: { 'Content-Type': 'multipart/form-data' }
     })
     clientForm[field] = res.data.url
+    toast.add({
+      severity: 'success',
+      summary: 'Document Reçu',
+      detail: `${field.includes('cin') ? "Pièce d'identité" : 'Permis de conduire'} téléversé avec succès.`,
+      life: 2000
+    })
   } catch (err) {
     console.error('Upload failed', err)
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur',
+      detail: 'Échec du téléversement du fichier.',
+      life: 3000
+    })
   } finally {
     isUploading.value[field] = false
+  }
+}
+
+const handleFileUpload = async (event: Event, field: keyof ClientForm) => {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+  if (!file) return
+  await uploadFile(file, field)
+  target.value = ''
+}
+
+// --- Document Slot Drag & Drop (Reordering & Swapping) ---
+const draggedSourceField = ref<keyof ClientForm | null>(null)
+const slotDragHover = ref<keyof ClientForm | null>(null)
+
+const formatSlotName = (field: string) => {
+  switch (field) {
+    case 'cinFront': return 'CIN Recto'
+    case 'cinBack': return 'CIN Verso'
+    case 'licenseFront': return 'Permis Recto'
+    case 'licenseBack': return 'Permis Verso'
+    default: return field
+  }
+}
+
+const onSlotDragStart = (e: DragEvent, field: keyof ClientForm) => {
+  if (!clientForm[field]) return
+  draggedSourceField.value = field
+  if (e.dataTransfer) {
+    e.dataTransfer.setData('application/x-rentacar-slot', field as string)
+    e.dataTransfer.effectAllowed = 'move'
+  }
+}
+
+const onSlotDragEnd = () => {
+  draggedSourceField.value = null
+  slotDragHover.value = null
+}
+
+const onSlotDragOver = (e: DragEvent, field: keyof ClientForm) => {
+  e.preventDefault()
+  e.stopPropagation()
+  if (draggedSourceField.value) {
+    if (draggedSourceField.value !== field) {
+      slotDragHover.value = field
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    }
+  } else {
+    dragStates[field as string] = true
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  }
+}
+
+const onSlotDragLeave = (e: DragEvent, field: keyof ClientForm) => {
+  e.preventDefault()
+  e.stopPropagation()
+  dragStates[field as string] = false
+  if (slotDragHover.value === field) {
+    slotDragHover.value = null
+  }
+}
+
+const onSlotDrop = async (e: DragEvent, targetField: keyof ClientForm) => {
+  e.preventDefault()
+  e.stopPropagation()
+  dragStates[targetField as string] = false
+  slotDragHover.value = null
+
+  // 1. Internal Slot Swap / Move between document slots
+  const sourceField = (draggedSourceField.value || e.dataTransfer?.getData('application/x-rentacar-slot')) as keyof ClientForm | null
+  if (sourceField) {
+    if (sourceField !== targetField) {
+      const sourceVal = clientForm[sourceField]
+      const targetVal = clientForm[targetField]
+
+      // Instant swap
+      clientForm[targetField] = sourceVal
+      clientForm[sourceField] = targetVal
+
+      toast.add({
+        severity: 'success',
+        summary: 'Documents Intervertis 🔄',
+        detail: `${formatSlotName(sourceField as string)} ↔ ${formatSlotName(targetField as string)}`,
+        life: 2500
+      })
+    }
+    draggedSourceField.value = null
+    return
+  }
+
+  // 2. External desktop file drop
+  const file = e.dataTransfer?.files?.[0]
+  if (file) {
+    await uploadFile(file, targetField)
+  }
+}
+
+// --- High-Resolution Document Viewer Modal (Lightbox) ---
+const showDocViewer = ref(false)
+const viewingDocField = ref<keyof ClientForm | null>(null)
+
+const clientUploadedGallery = computed(() => {
+  const fields: Array<{ field: keyof ClientForm; label: string; sub: string }> = [
+    {
+      field: 'cinFront',
+      label: clientForm.idCardType === 'passport' ? 'Passeport (Page principale)' : "Carte d'Identité (CIN Recto)",
+      sub: clientForm.idCardType === 'passport' ? 'Page principale' : 'Photo & Identité'
+    },
+    {
+      field: 'cinBack',
+      label: "Carte d'Identité (CIN Verso)",
+      sub: 'Adresse & Date de délivrance'
+    },
+    {
+      field: 'licenseFront',
+      label: 'Permis de Conduire (Recto)',
+      sub: 'Catégories & Date'
+    },
+    {
+      field: 'licenseBack',
+      label: 'Permis de Conduire (Verso)',
+      sub: 'Tableau des catégories'
+    }
+  ]
+  return fields
+    .filter(item => !!clientForm[item.field])
+    .map(item => ({
+      url: getImageUrl(clientForm[item.field]),
+      title: item.label,
+      subtitle: item.sub,
+      field: item.field
+    }))
+})
+
+const activeLightboxIndex = computed(() => {
+  const idx = clientUploadedGallery.value.findIndex(item => item.field === viewingDocField.value)
+  return idx >= 0 ? idx : 0
+})
+
+const openDocViewer = (field: keyof ClientForm) => {
+  if (!clientForm[field]) return
+  viewingDocField.value = field
+  showDocViewer.value = true
+}
+
+const editViewingDoc = () => {
+  if (!viewingDocField.value) return
+  const field = viewingDocField.value
+  showDocViewer.value = false
+  openCropper(field)
+}
+
+// Quick Gemini Key Dialog
+const showGeminiKeyModal = ref(false)
+const quickGeminiApiKey = ref('')
+const showKeyText = ref(false)
+const isSavingKey = ref(false)
+
+const isKeyFormatValid = computed(() => {
+  const k = quickGeminiApiKey.value.trim()
+  return (k.startsWith('AIza') || k.startsWith('AQ.') || k.length >= 25) && !k.includes(' ')
+})
+
+const openGeminiKeyModal = () => {
+  quickGeminiApiKey.value = ''
+  showGeminiKeyModal.value = true
+}
+
+const saveQuickGeminiKeyAndRun = async () => {
+  if (!quickGeminiApiKey.value.trim()) return
+  isSavingKey.value = true
+  try {
+    await api.patch('/settings', { geminiApiKey: quickGeminiApiKey.value.trim() })
+    showGeminiKeyModal.value = false
+    toast.add({
+      severity: 'success',
+      summary: 'Clé Enregistrée ✨',
+      detail: 'Analyse IA des documents en cours...',
+      life: 2500
+    })
+    await analyzeCurrentDocsWithAi()
+  } catch (err: any) {
+    console.error('Save key error:', err)
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur',
+      detail: err.response?.data?.message || 'Impossible de sauvegarder la clé API.',
+      life: 4000
+    })
+  } finally {
+    isSavingKey.value = false
+  }
+}
+
+const onMasterDragOver = (e: DragEvent) => {
+  e.preventDefault()
+  isMasterDragging.value = true
+}
+
+const onMasterDragLeave = (e: DragEvent) => {
+  e.preventDefault()
+  isMasterDragging.value = false
+}
+
+const isAiAnalyzing = ref(false)
+const aiStatusMessage = ref('')
+
+const fileToBase64 = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+const runAiExtractionOnFiles = async (files: File[]) => {
+  if (!files || files.length === 0) return
+  isAiAnalyzing.value = true
+  aiStatusMessage.value = "Téléversement des documents..."
+
+  try {
+    // 1. Concurrent upload to get URLs & base64
+    const uploadPromises = files.map(async (file) => {
+      const formData = new FormData()
+      formData.append('file', file)
+      const res = await api.post('/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      })
+      const base64 = await fileToBase64(file)
+      return { url: res.data.url, base64, mimeType: file.type }
+    })
+
+    const uploadedItems = await Promise.all(uploadPromises)
+
+    // 2. Call AI extraction endpoint
+    aiStatusMessage.value = "IA Gemini : Détection des pièces & extraction des données..."
+    const aiRes = await api.post('/ai/extract-client-docs', {
+      images: uploadedItems.map(item => ({
+        url: item.url,
+        base64: item.base64,
+        mimeType: item.mimeType
+      }))
+    })
+
+    const { classifications, clientData } = aiRes.data || {}
+
+    // 3. Classify and assign document URLs into slots
+    let assignedCount = 0
+    if (Array.isArray(classifications)) {
+      classifications.forEach((cls: any) => {
+        const item = uploadedItems[cls.index]
+        if (item && cls.type && cls.type !== 'unknown') {
+          if (cls.type === 'passport') {
+            clientForm.idCardType = 'passport'
+            clientForm.cinFront = item.url
+            assignedCount++
+          } else if (cls.type in clientForm) {
+            (clientForm as any)[cls.type] = item.url
+            assignedCount++
+          }
+        }
+      })
+    }
+
+    // Fallback if some files weren't recognized by classifier
+    if (assignedCount < uploadedItems.length) {
+      const order: (keyof ClientForm)[] = clientForm.idCardType === 'passport'
+        ? ['cinFront', 'licenseFront', 'licenseBack']
+        : ['cinFront', 'cinBack', 'licenseFront', 'licenseBack']
+      for (const field of order) {
+        if (!clientForm[field]) {
+          const unassigned = uploadedItems.find(it => 
+            it.url !== clientForm.cinFront && 
+            it.url !== clientForm.cinBack && 
+            it.url !== clientForm.licenseFront && 
+            it.url !== clientForm.licenseBack
+          )
+          if (unassigned) {
+            (clientForm as any)[field] = unassigned.url
+          }
+        }
+      }
+    }
+
+    // 4. Fill in client form fields with extracted data
+    let fieldsFilled = 0
+    if (clientData) {
+      if (clientData.idCardType) clientForm.idCardType = clientData.idCardType
+      if (clientData.firstName?.trim()) { clientForm.firstName = clientData.firstName.trim(); fieldsFilled++ }
+      if (clientData.lastName?.trim()) { clientForm.lastName = clientData.lastName.trim(); fieldsFilled++ }
+      if (clientData.birthday?.trim()) { clientForm.birthday = clientData.birthday.trim(); fieldsFilled++ }
+      if (clientData.lieuNaissance?.trim()) { clientForm.lieuNaissance = clientData.lieuNaissance.trim(); fieldsFilled++ }
+      if (clientData.nationality?.trim()) { clientForm.nationality = clientData.nationality.trim(); fieldsFilled++ }
+      if (clientData.cin?.trim()) { clientForm.cin = clientData.cin.trim(); fieldsFilled++ }
+      if (clientData.cinDate?.trim()) { clientForm.cinDate = clientData.cinDate.trim(); fieldsFilled++ }
+      if (clientData.drivingLicense?.trim()) { clientForm.drivingLicense = clientData.drivingLicense.trim(); fieldsFilled++ }
+      if (clientData.licenseDate?.trim()) { clientForm.licenseDate = clientData.licenseDate.trim(); fieldsFilled++ }
+      if (clientData.lieuPermis?.trim()) { clientForm.lieuPermis = clientData.lieuPermis.trim(); fieldsFilled++ }
+      if (clientData.address?.trim()) { clientForm.address = clientData.address.trim(); fieldsFilled++ }
+    }
+
+    toast.add({
+      severity: 'success',
+      summary: 'IA : Données Détectées ✨',
+      detail: `${uploadedItems.length} document(s) classé(s) et ${fieldsFilled} champ(s) rempli(s) automatiquement.`,
+      life: 5000
+    })
+
+  } catch (err: any) {
+    console.error('AI extraction error:', err)
+    const errorMsg = err.response?.data?.message || err.message || ''
+    if (errorMsg.includes('Clé API') || err.response?.status === 400) {
+      toast.add({
+        severity: 'info',
+        summary: 'Clé Requise ✨',
+        detail: 'Configurez votre clé Google Gemini pour activer la détection automatique.',
+        life: 4000
+      })
+      openGeminiKeyModal()
+    } else {
+      toast.add({
+        severity: 'warn',
+        summary: 'Attribution manuelle',
+        detail: `${errorMsg} Les documents ont été assignés séquentiellement.`,
+        life: 5000
+      })
+    }
+
+    // Sequential fallback
+    const fieldsOrder: (keyof ClientForm)[] = clientForm.idCardType === 'passport'
+      ? ['cinFront', 'licenseFront', 'licenseBack']
+      : ['cinFront', 'cinBack', 'licenseFront', 'licenseBack']
+    let fIdx = 0
+    for (const field of fieldsOrder) {
+      if (fIdx >= files.length) break
+      await uploadFile(files[fIdx], field)
+      fIdx++
+    }
+  } finally {
+    isAiAnalyzing.value = false
+    aiStatusMessage.value = ''
+  }
+}
+
+const onMasterDrop = async (e: DragEvent) => {
+  e.preventDefault()
+  isMasterDragging.value = false
+  const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type.startsWith('image/'))
+  if (files.length === 0) return
+  await runAiExtractionOnFiles(files)
+}
+
+const onMasterFileChange = async (e: Event) => {
+  const target = e.target as HTMLInputElement
+  const files = Array.from(target.files || []).filter(f => f.type.startsWith('image/'))
+  if (files.length === 0) return
+  await runAiExtractionOnFiles(files)
+  target.value = ''
+}
+
+const analyzeCurrentDocsWithAi = async () => {
+  const currentSlots: { field: keyof ClientForm; url: string }[] = []
+  if (clientForm.cinFront) currentSlots.push({ field: 'cinFront', url: clientForm.cinFront })
+  if (clientForm.cinBack) currentSlots.push({ field: 'cinBack', url: clientForm.cinBack })
+  if (clientForm.licenseFront) currentSlots.push({ field: 'licenseFront', url: clientForm.licenseFront })
+  if (clientForm.licenseBack) currentSlots.push({ field: 'licenseBack', url: clientForm.licenseBack })
+
+  if (currentSlots.length === 0) {
+    toast.add({
+      severity: 'info',
+      summary: 'Aucun document',
+      detail: 'Veuillez déposer ou téléverser au moins un document d\'abord.',
+      life: 3000
+    })
+    return
+  }
+
+  isAiAnalyzing.value = true
+  aiStatusMessage.value = "Analyse des documents par l'IA Gemini..."
+  try {
+    const aiRes = await api.post('/ai/extract-client-docs', {
+      images: currentSlots.map(s => ({ url: s.url }))
+    })
+
+    const { clientData } = aiRes.data || {}
+    let fieldsFilled = 0
+    if (clientData) {
+      if (clientData.idCardType) clientForm.idCardType = clientData.idCardType
+      if (clientData.firstName?.trim()) { clientForm.firstName = clientData.firstName.trim(); fieldsFilled++ }
+      if (clientData.lastName?.trim()) { clientForm.lastName = clientData.lastName.trim(); fieldsFilled++ }
+      if (clientData.birthday?.trim()) { clientForm.birthday = clientData.birthday.trim(); fieldsFilled++ }
+      if (clientData.lieuNaissance?.trim()) { clientForm.lieuNaissance = clientData.lieuNaissance.trim(); fieldsFilled++ }
+      if (clientData.nationality?.trim()) { clientForm.nationality = clientData.nationality.trim(); fieldsFilled++ }
+      if (clientData.cin?.trim()) { clientForm.cin = clientData.cin.trim(); fieldsFilled++ }
+      if (clientData.cinDate?.trim()) { clientForm.cinDate = clientData.cinDate.trim(); fieldsFilled++ }
+      if (clientData.drivingLicense?.trim()) { clientForm.drivingLicense = clientData.drivingLicense.trim(); fieldsFilled++ }
+      if (clientData.licenseDate?.trim()) { clientForm.licenseDate = clientData.licenseDate.trim(); fieldsFilled++ }
+      if (clientData.lieuPermis?.trim()) { clientForm.lieuPermis = clientData.lieuPermis.trim(); fieldsFilled++ }
+      if (clientData.address?.trim()) { clientForm.address = clientData.address.trim(); fieldsFilled++ }
+    }
+
+    toast.add({
+      severity: 'success',
+      summary: 'Extraction Réussie ✨',
+      detail: `${fieldsFilled} champ(s) extrait(s) et rempli(s) avec succès.`,
+      life: 4000
+    })
+  } catch (err: any) {
+    const msg = err.response?.data?.message || err.message || ''
+    if (msg.includes('Clé API') || err.response?.status === 400) {
+      openGeminiKeyModal()
+      return
+    }
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur IA',
+      detail: msg || 'Échec de l\'analyse par l\'IA.',
+      life: 5000
+    })
+  } finally {
+    isAiAnalyzing.value = false
+    aiStatusMessage.value = ''
   }
 }
 
@@ -346,12 +845,16 @@ const executeDelete = async () => {
       if (!payload.licenseDate) delete payload.licenseDate
       if (!payload.birthday) delete payload.birthday
       await api.patch(`/clients/${editingClient.value._id}`, payload)
+      cacheStore.invalidateClients()
+      socketStore.notifyDataChange('client:change', { action: 'updated' })
       pendingEdit.value = false
     } else {
       await api.delete(`/clients/${clientToDelete.value}`, {
         data: { password: adminPassword.value }
       })
     }
+    cacheStore.invalidateClients()
+    socketStore.notifyDataChange('client:change')
     showSecurityModal.value = false
     showForm.value = false
     guard.reset()
@@ -390,16 +893,31 @@ const paginatedClients = computed(() => {
   return sortedClients.value.slice(start, start + pageSize)
 })
 
+const isPhoneDisabled = computed(() => {
+  const isAllowed = authStore.isAdmin || authStore.isSuperAdmin;
+  if (!isAllowed) return false;
+  const c = (clientForm.phoneCountryCode || '').trim();
+  return c === '000' || c === '+000';
+});
+
 const isPhoneEmptyShortcut = computed(() => {
-  if (!authStore.isSuperAdmin) return false;
+  const isAllowed = authStore.isAdmin || authStore.isSuperAdmin;
+  if (!isAllowed) return false;
   const p = (clientForm.phone || '').trim();
   const c = (clientForm.phoneCountryCode || '').trim();
   return (
     c === '000' ||
     c === '+000' ||
     p === '00000000' ||
-    (!p && !c)
+    (authStore.isSuperAdmin && !p && !c)
   );
+});
+
+// Automatically clear phone input when 000 is selected
+watch(() => clientForm.phoneCountryCode, (newCode) => {
+  if (isPhoneDisabled.value) {
+    clientForm.phone = '';
+  }
 });
 
 const isBaseInfoValid = computed(() => {
@@ -408,26 +926,22 @@ const isBaseInfoValid = computed(() => {
   return hasNames && (hasPhone || isPhoneEmptyShortcut.value);
 });
 
-const isStepValid = computed(() => {
+const isFormValid = computed(() => {
   if (authStore.isSuperAdmin) {
     return isBaseInfoValid.value;
   }
+  const hasNames = !!(clientForm.firstName?.trim() && clientForm.lastName?.trim());
+  const phoneValid = !!clientForm.phone?.trim() || isPhoneEmptyShortcut.value;
+  const hasIds = !!(clientForm.cin?.trim() && clientForm.drivingLicense?.trim());
+  const hasCinDocs = clientForm.idCardType === 'passport'
+    ? !!clientForm.cinFront
+    : !!(clientForm.cinFront && clientForm.cinBack);
+  const hasLicenseDocs = !!(clientForm.licenseFront && clientForm.licenseBack);
+  return hasNames && phoneValid && hasIds && hasCinDocs && hasLicenseDocs;
+});
 
-  // Non-super-admins:
-  if (currentStep.value === 1) {
-    return !!(clientForm.firstName?.trim() && clientForm.lastName?.trim() && clientForm.phone?.trim());
-  }
-  if (currentStep.value === 2) {
-    return !!(clientForm.cin?.trim() && clientForm.drivingLicense?.trim());
-  }
-  if (currentStep.value === 3) {
-    const hasCinDocs = clientForm.idCardType === 'passport'
-      ? !!clientForm.cinFront
-      : !!(clientForm.cinFront && clientForm.cinBack);
-    const hasLicenseDocs = !!(clientForm.licenseFront && clientForm.licenseBack);
-    return hasCinDocs && hasLicenseDocs;
-  }
-  return true;
+const isStepValid = computed(() => {
+  return isFormValid.value;
 });
 </script>
 
@@ -776,57 +1290,115 @@ const isStepValid = computed(() => {
       </CardContent>
     </Card>
 
-    <!-- Add/Edit Modal -->
+    <!-- Add/Edit Modal with Dedicated Documents Upload Side (Drag & Drop) -->
     <Dialog v-model:open="showForm">
-      <DialogContent hideClose @keydown.enter.prevent @keyup.enter="handleGlobalEnter" class="sm:max-w-3xl bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-foreground max-h-[92vh] flex flex-col">
-        <DialogHeader class="px-10 py-7 bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 text-white relative overflow-hidden shrink-0">
+      <DialogContent
+        hideClose
+        :class="editingClient ? 'sm:max-w-4xl md:max-w-4xl w-[96vw] bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-foreground max-h-[92vh] flex flex-col' : 'sm:max-w-5xl md:max-w-6xl w-[96vw] bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-foreground max-h-[92vh] flex flex-col'"
+      >
+        <DialogDescription class="sr-only">Formulaire de gestion de client</DialogDescription>
+        <!-- Header -->
+        <DialogHeader class="px-8 sm:px-10 py-6 bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 text-white relative overflow-hidden shrink-0">
           <div class="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none"></div>
           <div class="absolute bottom-0 left-32 w-28 h-28 bg-white/5 rounded-full blur-2xl pointer-events-none"></div>
           <button type="button" @click="showForm = false" class="absolute top-5 right-5 z-20 w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white flex items-center justify-center transition-all duration-300 hover:rotate-90 active:scale-90">
             <X class="w-5 h-5" />
           </button>
-          <div class="flex items-center gap-5 relative z-10">
-            <div class="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur border border-white/20 flex items-center justify-center shadow-lg shadow-indigo-900/20">
-              <UserPlus class="w-7 h-7" />
+          <div class="flex items-center justify-between relative z-10 pr-12">
+            <div class="flex items-center gap-4">
+              <div class="w-13 h-13 rounded-2xl bg-white/15 backdrop-blur border border-white/20 flex items-center justify-center shadow-lg shadow-indigo-900/20 shrink-0">
+                <Pencil v-if="editingClient" class="w-6 h-6 text-white" />
+                <UserPlus v-else class="w-6 h-6 text-white" />
+              </div>
+              <div class="min-w-0">
+                <p class="text-[9px] font-black uppercase tracking-[0.35em] text-indigo-200">{{ editingClient ? 'Dossier Client' : 'Nouveau Dossier' }}</p>
+                <DialogTitle class="text-xl sm:text-2xl font-black uppercase tracking-tighter leading-tight truncate">
+                  {{ editingClient ? 'Modifier le Client' : 'Ajouter un Nouveau Client' }}
+                </DialogTitle>
+                <p class="text-white/80 font-bold uppercase tracking-widest text-[9.5px] mt-1 flex items-center gap-1.5">
+                  <template v-if="editingClient">
+                    <span>{{ editingClient.firstName }} {{ editingClient.lastName }}</span>
+                    <span class="opacity-50">•</span>
+                    <span class="font-mono">#{{ editingClient._id?.slice(-6).toUpperCase() }}</span>
+                  </template>
+                  <template v-else>
+                    <span>Dossier identité &amp; téléversement drag &amp; drop</span>
+                    <span class="inline-flex items-center gap-1 bg-white/20 text-white px-2 py-0.5 rounded-md text-[8px] font-black">
+                      <Sparkles class="w-2.5 h-2.5 text-amber-300" /> IA Ready
+                    </span>
+                  </template>
+                </p>
+              </div>
             </div>
-            <div>
-              <p class="text-[9px] font-black uppercase tracking-[0.35em] text-indigo-200">{{ editingClient ? 'Modification' : 'Création' }}</p>
-              <DialogTitle class="text-2xl font-black uppercase tracking-tighter leading-tight">{{ editingClient ? 'Modifier le Client' : 'Ajouter un Client' }}</DialogTitle>
-              <p class="text-white/70 font-bold uppercase tracking-widest text-[9px] mt-1.5">Dossier identité & qualification locataire</p>
+
+            <!-- Header Status Badges -->
+            <div class="hidden sm:flex items-center gap-2">
+              <Badge v-if="editingClient" :class="['text-[9px] font-black uppercase tracking-wider px-3 py-1 rounded-full border shadow-xs', clientForm.status === 'WHITE_LIST' ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' : (clientForm.status === 'BLACK_LIST' ? 'bg-amber-500/20 text-amber-200 border-amber-400/30' : 'bg-rose-500/20 text-rose-200 border-rose-400/30')]">
+                <div :class="['w-1.5 h-1.5 rounded-full mr-1.5 inline-block', clientForm.status === 'WHITE_LIST' ? 'bg-emerald-400' : (clientForm.status === 'BLACK_LIST' ? 'bg-amber-400' : 'bg-rose-400')]"></div>
+                <span>{{ clientForm.status === 'WHITE_LIST' ? 'Conforme' : (clientForm.status === 'BLACK_LIST' ? 'Surveillance' : 'Restreint') }}</span>
+              </Badge>
+              <Badge v-if="!editingClient" :class="['text-[9px] font-black uppercase tracking-wider px-3 py-1 rounded-full border shadow-xs', uploadedDocsCount === totalRequiredDocs ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' : 'bg-white/15 text-white border-white/20']">
+                <CheckCircle2 v-if="uploadedDocsCount === totalRequiredDocs" class="w-3 h-3 mr-1 inline" />
+                <span>{{ uploadedDocsCount }} / {{ totalRequiredDocs }} Docs</span>
+              </Badge>
+              <Badge v-if="authStore.isSuperAdmin" class="bg-amber-500/20 text-amber-200 border-amber-400/30 text-[9px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full">
+                ⚡ Super Admin
+              </Badge>
             </div>
           </div>
         </DialogHeader>
 
-        <!-- Stepper -->
-        <div class="px-6 py-4 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between shrink-0">
-          <template v-for="(step, index) in addSteps" :key="index">
-            <div class="flex items-center gap-2 cursor-pointer shrink-0 transition-all" @click="(authStore.isSuperAdmin || currentStep > index + 1) ? currentStep = index + 1 : null">
-              <div :class="['w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-500 border-2', currentStep === index + 1 ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-600/20 scale-110 rotate-3' : currentStep > index + 1 ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : 'bg-white border-slate-200 text-slate-400']">
-                <component :is="step.icon" class="w-4 h-4 stroke-[2.5]" />
-              </div>
-              <div class="hidden md:block">
-                <div :class="['text-[8px] font-black uppercase tracking-[0.2em] leading-none whitespace-nowrap', currentStep >= index + 1 ? 'text-slate-900' : 'text-slate-400']">
-                  <span class="font-mono text-[8px] opacity-60 mr-1">0{{ index + 1 }}</span>{{ step.label }}
-                </div>
-              </div>
-            </div>
-            <div v-if="index < addSteps.length - 1" class="hidden md:block flex-1 h-px bg-slate-200 mx-2"></div>
-          </template>
+        <!-- Mobile Tab Switcher (Visible only on < lg screens) -->
+        <div v-if="!editingClient" class="lg:hidden px-4 py-2 bg-slate-50 border-b border-slate-100 flex gap-2 shrink-0">
+          <button
+            type="button"
+            @click="activeSideTab = 'info'"
+            :class="[
+              'flex-1 py-2 px-3 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all',
+              activeSideTab === 'info' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200'
+            ]"
+          >
+            <User class="w-3.5 h-3.5" />
+            <span>1. Informations</span>
+          </button>
+          <button
+            type="button"
+            @click="activeSideTab = 'docs'"
+            :class="[
+              'flex-1 py-2 px-3 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all',
+              activeSideTab === 'docs' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200'
+            ]"
+          >
+            <Files class="w-3.5 h-3.5" />
+            <span>2. Documents ({{ uploadedDocsCount }}/{{ totalRequiredDocs }})</span>
+          </button>
         </div>
 
-        <!-- Step Content -->
-        <div class="p-8 overflow-y-auto flex-1 custom-scrollbar">
-          <!-- STEP 1: Informations Personnelles -->
-          <div v-if="currentStep === 1" class="space-y-8 animate-in slide-in-from-right-4 duration-500">
-            <div class="flex items-center gap-3 mb-5">
-              <div class="w-9 h-9 rounded-xl bg-indigo-600/10 text-indigo-600 flex items-center justify-center shrink-0"><User class="w-4 h-4" /></div>
-              <h4 class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-800">Informations Personnelles</h4>
-              <div class="h-px flex-1 bg-gradient-to-r from-slate-200 to-transparent"></div>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div v-if="editingClient" class="md:col-span-2">
+        <!-- WORKSPACE: Full width when editing, Split 2-columns when creating new client -->
+        <div :class="['flex-1 overflow-hidden min-h-0', editingClient ? 'flex flex-col' : 'grid grid-cols-1 lg:grid-cols-12']">
+          
+          <!-- FORM SIDE (Full width on edit, col-span-7 on create) -->
+          <div
+            :class="[
+              editingClient 
+                ? 'w-full overflow-y-auto custom-scrollbar p-6 sm:p-8 space-y-7' 
+                : 'lg:col-span-7 overflow-y-auto custom-scrollbar p-6 sm:p-8 space-y-7 lg:border-r border-slate-100',
+              !editingClient && activeSideTab !== 'info' ? 'hidden lg:block' : 'block'
+            ]"
+          >
+            <!-- 1. Informations Personnelles -->
+            <div class="space-y-4">
+              <div class="flex items-center gap-2.5 pb-2 border-b border-slate-100">
+                <div class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <User class="w-4 h-4" />
+                </div>
+                <h4 class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-800">1. Coordonnées & État Civil</h4>
+              </div>
+
+              <!-- Security / Vigilance (for edit) -->
+              <div v-if="editingClient" class="mb-3">
                 <Label class="form-label">Sécurité & Vigilance</Label>
-                <div class="flex gap-3">
+                <div class="flex gap-2.5 mt-1.5">
                   <button
                     v-for="s in [
                       { id: 'WHITE_LIST', label: 'White List', color: 'bg-emerald-500' },
@@ -836,7 +1408,7 @@ const isStepValid = computed(() => {
                     :key="s.id"
                     type="button"
                     @click="clientForm.status = s.id"
-                    :class="[ 'flex-1 py-3.5 px-4 rounded-xl border-2 transition-all duration-500 flex items-center justify-center gap-2 font-black text-[9px] uppercase tracking-[0.15em]', clientForm.status === s.id ? 'border-indigo-600 bg-indigo-600/5 text-indigo-600 shadow-lg shadow-indigo-600/10' : 'border-slate-100 bg-slate-50 text-slate-400 grayscale opacity-40 hover:opacity-100' ]"
+                    :class="[ 'flex-1 py-2 px-3 rounded-xl border-2 transition-all duration-300 flex items-center justify-center gap-2 font-black text-[9px] uppercase tracking-[0.15em]', clientForm.status === s.id ? 'border-indigo-600 bg-indigo-600/5 text-indigo-600 shadow-sm' : 'border-slate-100 bg-slate-50 text-slate-400 opacity-60 hover:opacity-100' ]"
                   >
                     <div :class="['w-1.5 h-1.5 rounded-full', s.color]"></div>
                     {{ s.label }}
@@ -844,169 +1416,358 @@ const isStepValid = computed(() => {
                 </div>
               </div>
 
-              <div class="space-y-2">
-                <Label class="form-label">Prénom</Label>
-                <Input v-model="clientForm.firstName" class="form-field" />
-              </div>
-              <div class="space-y-2">
-                <Label class="form-label">Nom de Famille</Label>
-                <Input v-model="clientForm.lastName" class="form-field" />
-              </div>
-              <div class="space-y-2">
-                <Label class="form-label">Date de Naissance</Label>
-                <Input type="date" v-model="clientForm.birthday" class="form-field" @click.stop />
-              </div>
-              <div class="space-y-2">
-                <Label class="form-label">
-                  Numéro de Téléphone
-                  <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
-                </Label>
-                <div class="flex gap-2">
-                  <CountryCodeSelect v-model="clientForm.phoneCountryCode" placeholder="Indicatif" />
-                  <Input v-model="clientForm.phone" class="form-field flex-1 tabular-nums text-indigo-600 font-black" placeholder="20 000 000" />
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-1.5">
+                  <Label class="form-label">Prénom <span class="text-rose-500 font-bold">*</span></Label>
+                  <Input v-model="clientForm.firstName" placeholder="Prénom" class="form-field" />
                 </div>
-                <p v-if="authStore.isSuperAdmin" class="text-[10px] text-slate-400 font-medium">
-                  Super Admin : indicatif <span class="font-bold text-amber-600">000</span> et numéro <span class="font-bold text-amber-600">00000000</span> pour enregistrer sans téléphone.
-                </p>
+                <div class="space-y-1.5">
+                  <Label class="form-label">Nom de Famille <span class="text-rose-500 font-bold">*</span></Label>
+                  <Input v-model="clientForm.lastName" placeholder="Nom de famille" class="form-field" />
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">Date de Naissance</Label>
+                  <Input type="date" v-model="clientForm.birthday" class="form-field" @click.stop />
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">Email</Label>
+                  <div class="relative">
+                    <Mail class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />
+                    <Input v-model="clientForm.email" placeholder="client@exemple.com" class="form-field pl-10 lowercase font-bold text-xs" />
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label flex items-center justify-between">
+                    <span>
+                      Numéro de Téléphone
+                      <span v-if="!isPhoneDisabled && !authStore.isAdmin" class="text-rose-500 font-bold">*</span>
+                    </span>
+                    <span v-if="isPhoneDisabled" class="text-[9px] font-black text-amber-600 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                      Désactivé (000)
+                    </span>
+                  </Label>
+                  <div class="flex gap-2">
+                    <CountryCodeSelect v-model="clientForm.phoneCountryCode" placeholder="Indicatif" />
+                    <Input
+                      v-model="clientForm.phone"
+                      :disabled="isPhoneDisabled"
+                      class="form-field flex-1 tabular-nums font-black transition-all"
+                      :class="isPhoneDisabled ? 'bg-slate-100! text-slate-400! border-dashed cursor-not-allowed italic font-normal text-xs' : 'text-indigo-600'"
+                      :placeholder="isPhoneDisabled ? 'Sans téléphone (Non requis)' : '20 000 000'"
+                    />
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">Nationalité</Label>
+                  <Input v-model="clientForm.nationality" placeholder="Ex: Tunisienne" class="form-field" />
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">Lieu de Naissance</Label>
+                  <Input v-model="clientForm.lieuNaissance" placeholder="Ex: Djerba" class="form-field" />
+                </div>
+                <div class="space-y-1.5 sm:col-span-2">
+                  <Label class="form-label">Adresse de Résidence</Label>
+                  <Input v-model="clientForm.address" placeholder="Ex: Rue 123, Tunis..." class="form-field" />
+                </div>
+                <div class="space-y-1.5 sm:col-span-2">
+                  <Label class="form-label">Notes Internes / Description</Label>
+                  <textarea v-model="clientForm.description" placeholder="Détails supplémentaires sur le client..." class="form-field min-h-[4.5rem] resize-none py-2 text-xs"></textarea>
+                </div>
               </div>
-              <div class="space-y-2">
-                <Label class="form-label">Nationalité</Label>
-                <Input v-model="clientForm.nationality" placeholder="Ex: Tunisienne" class="form-field" />
+            </div>
+
+            <!-- 2. Pièces Officielles & Permis -->
+            <div class="space-y-4 pt-2 border-t border-slate-100">
+              <div class="flex items-center gap-2.5 pb-2 border-b border-slate-100">
+                <div class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <CreditCard class="w-4 h-4" />
+                </div>
+                <h4 class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-800">2. Pièces d'Identité & Permis</h4>
               </div>
-              <div class="space-y-2">
-                <Label class="form-label">Lieu de Naissance</Label>
-                <Input v-model="clientForm.lieuNaissance" placeholder="Ex: Djerba" class="form-field" />
-              </div>
-              <div class="space-y-2 md:col-span-2">
-                <Label class="form-label">Adresse de Résidence</Label>
-                <Input v-model="clientForm.address" placeholder="Ex: Rue 123, Tunis..." class="form-field" />
-              </div>
-              <div class="space-y-2 md:col-span-2">
-                <Label class="form-label">Notes Internes / Description</Label>
-                <textarea v-model="clientForm.description" placeholder="Détails supplémentaires sur le client..." class="form-field min-h-[6rem] resize-none py-3"></textarea>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-1.5 sm:col-span-2">
+                  <Label class="form-label">Type de Pièce d'Identité</Label>
+                  <div class="relative">
+                    <select v-model="clientForm.idCardType" class="form-field form-field-select">
+                      <option value="cin">Carte d'Identité Nationale (CIN)</option>
+                      <option value="passport">Passeport</option>
+                      <option value="carte_sejour">Carte de Séjour</option>
+                    </select>
+                    <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">
+                    {{ clientForm.idCardType === 'passport' ? 'Numéro de Passeport' : (clientForm.idCardType === 'carte_sejour' ? 'Numéro Carte de Séjour' : 'Identifiant National (CIN)') }}
+                    <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
+                  </Label>
+                  <div class="relative">
+                    <CreditCard class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600/30" />
+                    <Input v-model="clientForm.cin" class="form-field form-field-icon tabular-nums tracking-widest" :placeholder="clientForm.idCardType === 'passport' ? 'Passeport' : '00000000'" />
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">{{ clientForm.idCardType === 'passport' ? 'Date de Délivrance' : 'Date d\'Émission CIN' }}</Label>
+                  <Input type="date" v-model="clientForm.cinDate" class="form-field" @click.stop />
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">
+                    Numéro Permis de Conduire
+                    <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
+                  </Label>
+                  <div class="relative">
+                    <Shield class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600/30" />
+                    <Input v-model="clientForm.drivingLicense" class="form-field form-field-icon tabular-nums tracking-widest" placeholder="00/000000" />
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">Date d'Exportation Permis</Label>
+                  <Input type="date" v-model="clientForm.licenseDate" class="form-field" @click.stop />
+                </div>
+                <div class="space-y-1.5 sm:col-span-2">
+                  <Label class="form-label">Lieu de Délivrance Permis</Label>
+                  <Input v-model="clientForm.lieuPermis" placeholder="Ex: Djerba" class="form-field" />
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- STEP 2: Pièces d'Identité -->
-          <div v-if="currentStep === 2" class="space-y-8 animate-in slide-in-from-right-4 duration-500">
-            <div v-if="authStore.isSuperAdmin" class="p-3.5 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-center justify-between text-xs text-amber-900 font-semibold mb-4">
-              <div class="flex items-center gap-2.5">
-                <span class="text-base">⚡</span>
-                <span>Super Admin : Pièces d'identité optionnelles. Vous pouvez enregistrer le client sans documents.</span>
-              </div>
-              <Button size="sm" variant="outline" @click="saveClient" :disabled="!isBaseInfoValid || submitting" class="h-8 px-3 text-[10px] font-black uppercase tracking-wider bg-white border-amber-300 text-amber-900 hover:bg-amber-100 cursor-pointer shadow-xs">
-                Sauvegarder
-              </Button>
-            </div>
-
-            <div class="flex items-center gap-3 mb-5">
-              <div class="w-9 h-9 rounded-xl bg-indigo-600/10 text-indigo-600 flex items-center justify-center shrink-0"><CreditCard class="w-4 h-4" /></div>
-              <h4 class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-800">Pièces d'Identité</h4>
-              <div class="h-px flex-1 bg-gradient-to-r from-slate-200 to-transparent"></div>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div class="space-y-2 md:col-span-2">
-                <Label class="form-label">Type de Pièce d'Identité</Label>
-                <div class="relative">
-                  <select v-model="clientForm.idCardType" class="form-field form-field-select">
-                    <option value="cin">Carte d'Identité Nationale (CIN)</option>
-                    <option value="passport">Passeport</option>
-                    <option value="carte_sejour">Carte de Séjour</option>
-                  </select>
-                  <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
+          <!-- RIGHT SIDE: Dedicated Document Upload Side with Drag & Drop (Only for New Client Creation) -->
+          <div
+            v-if="!editingClient"
+            :class="[
+              'lg:col-span-5 bg-slate-50/70 overflow-y-auto custom-scrollbar p-6 sm:p-7 space-y-5 flex flex-col',
+              activeSideTab !== 'docs' ? 'hidden lg:flex' : 'flex'
+            ]"
+          >
+            <!-- Right Header -->
+            <div class="flex items-center justify-between pb-1 border-b border-slate-200/60">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-700 to-purple-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/20 shrink-0">
+                  <CloudUpload class="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 class="text-xs font-black uppercase tracking-wider text-slate-900 leading-tight">Documents &amp; Scans</h4>
+                  <p class="text-[9.5px] text-slate-400 font-bold uppercase tracking-wider mt-0.5">Drag &amp; Drop + IA Gemini</p>
                 </div>
               </div>
-              <div class="space-y-2">
-                <Label class="form-label">
-                  {{ clientForm.idCardType === 'passport' ? 'Numéro de Passeport' : (clientForm.idCardType === 'carte_sejour' ? 'Numéro Carte de Séjour' : 'Identifiant National (CIN)') }}
-                  <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
-                </Label>
-                <div class="relative">
-                  <CreditCard class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600/30" />
-                  <Input v-model="clientForm.cin" class="form-field form-field-icon tabular-nums tracking-widest" :placeholder="clientForm.idCardType === 'passport' ? 'Passeport' : '00000000'" />
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  @click="analyzeCurrentDocsWithAi"
+                  :disabled="isAiAnalyzing || uploadedDocsCount === 0"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[9.5px] font-black uppercase tracking-wider bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-700 hover:to-pink-700 text-white shadow-md shadow-indigo-600/20 hover:scale-105 active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  title="Analyser les documents existants par l'IA"
+                >
+                  <Sparkles class="w-3.5 h-3.5 text-amber-300 animate-spin" v-if="isAiAnalyzing" />
+                  <Sparkles class="w-3.5 h-3.5 text-amber-300" v-else />
+                  <span>{{ isAiAnalyzing ? 'Analyse...' : 'Détection IA ✨' }}</span>
+                </button>
+                <Badge :class="['text-[9.5px] font-black uppercase px-2.5 py-1 rounded-xl border', uploadedDocsCount === totalRequiredDocs ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-slate-200 text-slate-600 border-slate-300']">
+                  {{ uploadedDocsCount }} / {{ totalRequiredDocs }} Reçus
+                </Badge>
+              </div>
+            </div>
+
+            <!-- Sleek Master Dropzone (Horizontal Clean Banner - Never clips) -->
+            <label
+              for="master-doc-upload-input"
+              @dragover="onMasterDragOver"
+              @dragleave="onMasterDragLeave"
+              @drop="onMasterDrop"
+              :class="[
+                'relative p-3.5 rounded-2xl border-2 border-dashed transition-all duration-300 select-none group cursor-pointer block',
+                isAiAnalyzing 
+                  ? 'border-purple-500 bg-purple-50/60 ring-4 ring-purple-500/20' 
+                  : isMasterDragging 
+                    ? 'border-indigo-600 bg-indigo-50/90 ring-4 ring-indigo-500/20 scale-[1.01]' 
+                    : 'border-indigo-200 bg-white hover:border-indigo-500 hover:bg-indigo-50/20 shadow-xs'
+              ]"
+            >
+              <input
+                type="file"
+                id="master-doc-upload-input"
+                multiple
+                accept="image/*"
+                class="hidden"
+                :disabled="isAiAnalyzing"
+                @change="onMasterFileChange"
+              />
+
+              <!-- Active AI Analyzing Overlay -->
+              <div v-if="isAiAnalyzing" class="flex items-center gap-3 py-1">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center animate-spin shrink-0">
+                  <Sparkles class="w-5 h-5 text-amber-300" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <p class="text-xs font-black uppercase tracking-wider bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent truncate">
+                    {{ aiStatusMessage || 'IA Gemini en cours d\'analyse...' }}
+                  </p>
+                  <p class="text-[9.5px] text-slate-400 font-medium mt-0.5">
+                    Détection des documents &amp; remplissage automatique en cours...
+                  </p>
                 </div>
               </div>
-              <div class="space-y-2">
-                <Label class="form-label">{{ clientForm.idCardType === 'passport' ? 'Date de Délivrance Passeport' : (clientForm.idCardType === 'carte_sejour' ? "Date d'Émission Carte de Séjour" : "Date d'Exportation CIN") }}</Label>
-                <Input type="date" v-model="clientForm.cinDate" class="form-field" @click.stop />
-              </div>
-              <div class="space-y-2">
-                <Label class="form-label">
-                  Numéro Permis de Conduire
-                  <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold">*</span>
-                </Label>
-                <div class="relative">
-                  <Shield class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600/30" />
-                  <Input v-model="clientForm.drivingLicense" class="form-field form-field-icon tabular-nums tracking-widest" placeholder="00/000000" />
+
+              <!-- Idle State -->
+              <div v-else class="flex items-center gap-3.5">
+                <div :class="['w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all shadow-xs', isMasterDragging ? 'bg-indigo-600 text-white animate-bounce' : 'bg-gradient-to-tr from-indigo-50 to-purple-50 text-indigo-600 group-hover:scale-105 group-hover:bg-indigo-600 group-hover:text-white border border-indigo-100']">
+                  <CloudUpload class="w-5 h-5" />
+                </div>
+                <div class="min-w-0 flex-1 text-left">
+                  <p class="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <span>{{ isMasterDragging ? 'Déposez tous vos documents ici !' : 'Déposez tous vos documents ici' }}</span>
+                    <Sparkles class="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  </p>
+                  <p class="text-[9.5px] text-slate-500 font-medium truncate mt-0.5">
+                    Glissez 1 à 4 photos ou cliquez pour importer • Détection IA
+                  </p>
+                </div>
+                <div class="shrink-0 hidden sm:block">
+                  <span class="px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider bg-slate-100 text-slate-600 group-hover:bg-indigo-600 group-hover:text-white transition-colors">
+                    Importer
+                  </span>
                 </div>
               </div>
-              <div class="space-y-2">
-                <Label class="form-label">Date d'Exportation Permis</Label>
-                <Input type="date" v-model="clientForm.licenseDate" class="form-field" @click.stop />
-              </div>
-              <div class="space-y-2 md:col-span-2">
-                <Label class="form-label">Lieu de Permis</Label>
-                <Input v-model="clientForm.lieuPermis" placeholder="Ex: Djerba" class="form-field" />
-              </div>
-            </div>
-          </div>
+            </label>
 
-          <!-- STEP 3: Documents -->
-          <div v-if="currentStep === 3" class="space-y-8 animate-in slide-in-from-right-4 duration-500">
-            <div v-if="authStore.isSuperAdmin" class="p-3.5 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-center justify-between text-xs text-amber-900 font-semibold mb-4">
-              <div class="flex items-center gap-2.5">
-                <span class="text-base">⚡</span>
-                <span>Super Admin : Scans optionnels. Vous pouvez valider directement sans télécharger de documents.</span>
+            <!-- Section 1: Scans Identité (CIN / Passeport) -->
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-600">
+                <span class="flex items-center gap-1.5">
+                  <CreditCard class="w-3.5 h-3.5 text-indigo-600" />
+                  <span>{{ clientForm.idCardType === 'passport' ? 'Passeport' : (clientForm.idCardType === 'carte_sejour' ? 'Carte de Séjour' : 'CIN') }}</span>
+                </span>
+                <span v-if="!authStore.isSuperAdmin" class="text-[8px] text-rose-500 lowercase">(requis)</span>
               </div>
-              <Button size="sm" variant="outline" @click="saveClient" :disabled="!isBaseInfoValid || submitting" class="h-8 px-3 text-[10px] font-black uppercase tracking-wider bg-white border-amber-300 text-amber-900 hover:bg-amber-100 cursor-pointer shadow-xs">
-                Sauvegarder
-              </Button>
-            </div>
 
-            <div class="flex items-center gap-3 mb-5">
-              <div class="w-9 h-9 rounded-xl bg-indigo-600/10 text-indigo-600 flex items-center justify-center shrink-0"><Upload class="w-4 h-4" /></div>
-              <h4 class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-800">
-                Scans des Documents
-                <span v-if="!authStore.isSuperAdmin" class="text-rose-500 font-bold ml-1 text-[9px] lowercase tracking-normal">(obligatoires)</span>
-              </h4>
-              <div class="h-px flex-1 bg-gradient-to-r from-slate-200 to-transparent"></div>
-            </div>
+              <div class="grid gap-3" :class="clientForm.idCardType === 'passport' ? 'grid-cols-1' : 'grid-cols-2'">
+                <div
+                  v-for="field in (clientForm.idCardType === 'passport' ? ['cinFront'] : ['cinFront', 'cinBack'])"
+                  :key="field"
+                  class="space-y-1"
+                >
+                  <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider block truncate">
+                    {{ clientForm.idCardType === 'passport' ? 'Page principale' : (field === 'cinFront' ? 'Recto' : 'Verso') }}
+                  </span>
 
-            <!-- CIN Documents -->
-            <div class="space-y-4">
-              <h3 class="text-[9px] font-black uppercase tracking-[0.4em] text-indigo-600 flex items-center gap-2">
-                <CreditCard class="w-3 h-3" /> Scans d'Identité ({{ clientForm.idCardType === 'passport' ? 'Passeport' : (clientForm.idCardType === 'carte_sejour' ? 'Carte de Séjour' : 'CIN') }})
-              </h3>
-              <div class="grid gap-5" :class="clientForm.idCardType === 'passport' ? 'grid-cols-1 max-w-md mx-auto' : 'grid-cols-1 sm:grid-cols-2'">
-                <div v-for="field in (clientForm.idCardType === 'passport' ? ['cinFront'] : ['cinFront', 'cinBack'])" :key="field" class="relative group">
-                  <Label class="form-label">{{ clientForm.idCardType === 'passport' ? 'Passeport (Recto / Page principale)' : (field.includes('Front') ? 'Recto Officiel' : 'Verso Officiel') }}</Label>
-                  <input type="file" :id="'client-doc-' + field" class="hidden" accept="image/*" @change="handleFileUpload($event, field as keyof ClientForm)" />
-                  <div class="aspect-[4/3] border-2 border-dashed border-slate-200 rounded-[1.5rem] overflow-hidden bg-slate-50/60 relative transition-all duration-500 group-hover:border-indigo-400 group-hover:bg-indigo-50/20">
+                  <!-- Drop Target Slot with Drag & Drop Swapping -->
+                  <div
+                    :draggable="!!clientForm[field as keyof ClientForm]"
+                    @dragstart="onSlotDragStart($event, field as keyof ClientForm)"
+                    @dragend="onSlotDragEnd"
+                    @dragover="onSlotDragOver($event, field as keyof ClientForm)"
+                    @dragleave="onSlotDragLeave($event, field as keyof ClientForm)"
+                    @drop="onSlotDrop($event, field as keyof ClientForm)"
+                    :class="[
+                      'aspect-[16/10] border-2 border-dashed rounded-2xl overflow-hidden relative transition-all duration-300 group select-none',
+                      draggedSourceField === field
+                        ? 'opacity-40 scale-95 border-indigo-400 bg-indigo-50/50'
+                        : slotDragHover === field
+                          ? 'border-indigo-600 bg-indigo-100 ring-4 ring-indigo-500/30 scale-[1.03] shadow-lg shadow-indigo-600/20'
+                          : dragStates[field]
+                            ? 'border-indigo-600 bg-indigo-50 ring-4 ring-indigo-500/20 scale-[1.02]'
+                            : clientForm[field as keyof ClientForm]
+                              ? 'border-emerald-300 bg-slate-900 shadow-xs cursor-grab active:cursor-grabbing hover:border-indigo-400'
+                              : 'border-slate-200 bg-white hover:border-indigo-400 hover:bg-indigo-50/20 shadow-xs'
+                    ]"
+                  >
+                    <!-- Swap Hover Overlay -->
+                    <div
+                      v-if="slotDragHover === field && draggedSourceField && draggedSourceField !== field"
+                      class="absolute inset-0 z-30 bg-indigo-950/85 backdrop-blur-xs flex flex-col items-center justify-center p-2 text-white animate-in fade-in duration-150 pointer-events-none"
+                    >
+                      <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center animate-bounce mb-1">
+                        <ArrowRightLeft class="w-4 h-4 text-white" />
+                      </div>
+                      <span class="text-[9px] font-black uppercase tracking-wider text-center">
+                        {{ clientForm[field as keyof ClientForm] ? 'Intervertir avec cette case' : 'Déplacer ici' }}
+                      </span>
+                      <span class="text-[7.5px] text-indigo-200 font-semibold mt-0.5">
+                        Relâchez pour permuter
+                      </span>
+                    </div>
+
+                    <input
+                      type="file"
+                      :id="'client-doc-' + field"
+                      class="hidden"
+                      accept="image/*"
+                      @change="handleFileUpload($event, field as keyof ClientForm)"
+                    />
+
+                    <!-- Uploaded State -->
                     <template v-if="clientForm[field as keyof ClientForm]">
-                      <img :src="getImageUrl(clientForm[field as keyof ClientForm])" class="absolute inset-0 w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700" />
-                      <div class="absolute bottom-0 inset-x-0 p-2.5 bg-white/85 backdrop-blur flex items-center justify-between border-t border-slate-100">
-                        <label :for="'client-doc-' + field" class="flex items-center gap-1.5 text-[8px] font-black uppercase tracking-widest text-indigo-600 hover:text-indigo-700 cursor-pointer">
-                          <Upload class="w-3 h-3" /> Remplacer
-                        </label>
-                        <div class="flex items-center gap-3">
-                          <button type="button" @click="openCropper(field as keyof ClientForm)" class="flex items-center gap-1.5 text-[8px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-600 transition-colors">
-                            <Pencil class="w-3 h-3" /> Recadrer
+                      <!-- Clickable image for instant Lightbox viewer -->
+                      <div 
+                        @click="openDocViewer(field as keyof ClientForm)"
+                        class="absolute inset-0 cursor-pointer overflow-hidden"
+                        title="Cliquer pour voir et agrandir le document"
+                      >
+                        <img
+                          :src="getImageUrl(clientForm[field as keyof ClientForm])"
+                          class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 pointer-events-none"
+                        />
+                        <div class="absolute inset-0 bg-black/0 hover:bg-black/25 transition-colors flex items-center justify-center">
+                          <div class="opacity-0 group-hover:opacity-100 transition-opacity transform scale-90 group-hover:scale-100 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-xs text-white flex items-center gap-1.5 text-[8.5px] font-black uppercase tracking-wider shadow-lg">
+                            <Eye class="w-3.5 h-3.5 text-indigo-400" /> Agrandir
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="absolute top-2 left-2 z-10 pointer-events-none">
+                        <span class="px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-wider bg-emerald-600 text-white shadow-xs">
+                          {{ field === 'cinFront' ? 'Recto' : 'Verso' }} ✓
+                        </span>
+                      </div>
+                      <div class="absolute top-2 right-2 z-10 pointer-events-none opacity-80 group-hover:opacity-100 transition-opacity">
+                        <span class="px-1.5 py-0.5 rounded-md text-[7.5px] font-black uppercase tracking-wider bg-black/60 backdrop-blur-xs text-white shadow-xs flex items-center gap-1">
+                          <GripVertical class="w-2.5 h-2.5" /> Glisser
+                        </span>
+                      </div>
+                      <div class="absolute bottom-0 inset-x-0 p-1.5 bg-slate-950/90 backdrop-blur-sm flex items-center justify-between border-t border-white/10 z-10">
+                        <button
+                          type="button"
+                          @click.stop="openDocViewer(field as keyof ClientForm)"
+                          class="flex items-center gap-1 text-[8px] font-black uppercase text-white bg-white/15 hover:bg-white/25 px-2 py-0.5 rounded-md transition"
+                          title="Voir en plein écran"
+                        >
+                          <Eye class="w-3 h-3 text-indigo-300" /> Voir
+                        </button>
+                        <div class="flex items-center gap-2">
+                          <label :for="'client-doc-' + field" class="flex items-center gap-1 text-[8px] font-black uppercase text-indigo-300 hover:text-white cursor-pointer transition">
+                            <Upload class="w-3 h-3" /> Remplacer
+                          </label>
+                          <button type="button" @click.stop="openCropper(field as keyof ClientForm)" class="flex items-center gap-1 text-[8px] font-black uppercase text-slate-300 hover:text-white transition" title="Recadrer">
+                            <Pencil class="w-3 h-3" />
                           </button>
-                          <button type="button" @click="removeFile(field as keyof ClientForm)" class="flex items-center gap-1.5 text-[8px] font-black uppercase tracking-widest text-rose-500 hover:text-rose-600 transition-colors">
-                            <Trash2 class="w-3 h-3" /> Retirer
+                          <button type="button" @click.stop="removeFile(field as keyof ClientForm)" class="flex items-center gap-1 text-[8px] font-black uppercase text-rose-400 hover:text-rose-300 transition" title="Supprimer">
+                            <Trash2 class="w-3 h-3" />
                           </button>
                         </div>
                       </div>
                     </template>
+
+                    <!-- Empty / Dropping State -->
                     <template v-else>
-                      <label :for="'client-doc-' + field" class="absolute inset-0 flex flex-col items-center justify-center gap-3 cursor-pointer">
-                        <div :class="['w-12 h-12 rounded-2xl flex items-center justify-center border border-slate-100 bg-white shadow-sm transition-all', isUploading[field] ? 'bg-indigo-50 text-indigo-500' : 'text-slate-400']">
-                          <Upload v-if="!isUploading[field]" class="w-5 h-5" />
-                          <div v-else class="w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+                      <label :for="'client-doc-' + field" class="absolute inset-0 flex flex-col items-center justify-center p-2 text-center cursor-pointer select-none">
+                        <div v-if="isUploading[field]" class="flex flex-col items-center gap-1.5">
+                          <Loader2 class="w-5 h-5 text-indigo-600 animate-spin" />
+                          <span class="text-[8px] font-black uppercase tracking-wider text-indigo-600">Envoi...</span>
                         </div>
-                        <div class="text-center px-3">
-                          <p class="text-[10px] font-black text-slate-700 uppercase tracking-widest">{{ isUploading[field] ? 'Téléversement...' : 'Cliquer pour téléverser' }}</p>
+                        <div v-else-if="dragStates[field]" class="flex flex-col items-center gap-1 text-indigo-600 animate-pulse">
+                          <CloudUpload class="w-6 h-6" />
+                          <span class="text-[9px] font-black uppercase tracking-wider">Déposer ici !</span>
+                        </div>
+                        <div v-else class="flex flex-col items-center gap-1 text-slate-400 group-hover:text-indigo-600 transition-colors">
+                          <div class="w-8 h-8 rounded-xl bg-slate-50 group-hover:bg-indigo-50 border border-slate-200 group-hover:border-indigo-300 flex items-center justify-center transition-all">
+                            <FileUp class="w-4 h-4" />
+                          </div>
+                          <span class="text-[9px] font-black uppercase tracking-wider text-slate-700">
+                            {{ clientForm.idCardType === 'passport' ? 'Passeport' : (field === 'cinFront' ? 'Recto' : 'Verso') }}
+                          </span>
+                          <span class="text-[8px] text-slate-400 font-medium">Glisser ou cliquer</span>
                         </div>
                       </label>
                     </template>
@@ -1015,40 +1776,138 @@ const isStepValid = computed(() => {
               </div>
             </div>
 
-            <!-- License Documents -->
-            <div class="space-y-4 pt-6 border-t border-slate-100">
-              <h3 class="text-[9px] font-black uppercase tracking-[0.4em] text-indigo-600 flex items-center gap-2">
-                <Shield class="w-3 h-3" /> Scans du Permis de Conduire
-              </h3>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div v-for="field in ['licenseFront', 'licenseBack']" :key="field" class="relative group">
-                  <Label class="form-label">{{ field.includes('Front') ? 'Recto Officiel' : 'Verso Officiel' }}</Label>
-                  <input type="file" :id="'client-doc-' + field" class="hidden" accept="image/*" @change="handleFileUpload($event, field as keyof ClientForm)" />
-                  <div class="aspect-[4/3] border-2 border-dashed border-slate-200 rounded-[1.5rem] overflow-hidden bg-slate-50/60 relative transition-all duration-500 group-hover:border-indigo-400 group-hover:bg-indigo-50/20">
+            <!-- Section 2: Scans Permis de Conduire -->
+            <div class="space-y-2.5 pt-2 border-t border-slate-200/60">
+              <div class="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-600">
+                <span class="flex items-center gap-1.5">
+                  <Shield class="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Permis de Conduire</span>
+                </span>
+                <span v-if="!authStore.isSuperAdmin" class="text-[8px] text-rose-500 lowercase">(requis)</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div v-for="field in ['licenseFront', 'licenseBack']" :key="field" class="space-y-1">
+                  <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider block truncate">
+                    {{ field === 'licenseFront' ? 'Permis Recto' : 'Permis Verso' }}
+                  </span>
+
+                  <!-- Drop Target Slot with Drag & Drop Swapping -->
+                  <div
+                    :draggable="!!clientForm[field as keyof ClientForm]"
+                    @dragstart="onSlotDragStart($event, field as keyof ClientForm)"
+                    @dragend="onSlotDragEnd"
+                    @dragover="onSlotDragOver($event, field as keyof ClientForm)"
+                    @dragleave="onSlotDragLeave($event, field as keyof ClientForm)"
+                    @drop="onSlotDrop($event, field as keyof ClientForm)"
+                    :class="[
+                      'aspect-[16/10] border-2 border-dashed rounded-2xl overflow-hidden relative transition-all duration-300 group select-none',
+                      draggedSourceField === field
+                        ? 'opacity-40 scale-95 border-indigo-400 bg-indigo-50/50'
+                        : slotDragHover === field
+                          ? 'border-indigo-600 bg-indigo-100 ring-4 ring-indigo-500/30 scale-[1.03] shadow-lg shadow-indigo-600/20'
+                          : dragStates[field]
+                            ? 'border-indigo-600 bg-indigo-50 ring-4 ring-indigo-500/20 scale-[1.02]'
+                            : clientForm[field as keyof ClientForm]
+                              ? 'border-emerald-300 bg-slate-900 shadow-xs cursor-grab active:cursor-grabbing hover:border-indigo-400'
+                              : 'border-slate-200 bg-white hover:border-indigo-400 hover:bg-indigo-50/20 shadow-xs'
+                    ]"
+                  >
+                    <!-- Swap Hover Overlay -->
+                    <div
+                      v-if="slotDragHover === field && draggedSourceField && draggedSourceField !== field"
+                      class="absolute inset-0 z-30 bg-indigo-950/85 backdrop-blur-xs flex flex-col items-center justify-center p-2 text-white animate-in fade-in duration-150 pointer-events-none"
+                    >
+                      <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center animate-bounce mb-1">
+                        <ArrowRightLeft class="w-4 h-4 text-white" />
+                      </div>
+                      <span class="text-[9px] font-black uppercase tracking-wider text-center">
+                        {{ clientForm[field as keyof ClientForm] ? 'Intervertir avec cette case' : 'Déplacer ici' }}
+                      </span>
+                      <span class="text-[7.5px] text-indigo-200 font-semibold mt-0.5">
+                        Relâchez pour permuter
+                      </span>
+                    </div>
+
+                    <input
+                      type="file"
+                      :id="'client-doc-' + field"
+                      class="hidden"
+                      accept="image/*"
+                      @change="handleFileUpload($event, field as keyof ClientForm)"
+                    />
+
+                    <!-- Uploaded State -->
                     <template v-if="clientForm[field as keyof ClientForm]">
-                      <img :src="getImageUrl(clientForm[field as keyof ClientForm])" class="absolute inset-0 w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700" />
-                      <div class="absolute bottom-0 inset-x-0 p-2.5 bg-white/85 backdrop-blur flex items-center justify-between border-t border-slate-100">
-                        <label :for="'client-doc-' + field" class="flex items-center gap-1.5 text-[8px] font-black uppercase tracking-widest text-indigo-600 hover:text-indigo-700 cursor-pointer">
-                          <Upload class="w-3 h-3" /> Remplacer
-                        </label>
-                        <div class="flex items-center gap-3">
-                          <button type="button" @click="openCropper(field as keyof ClientForm)" class="flex items-center gap-1.5 text-[8px] font-black uppercase tracking-widest text-indigo-400 hover:text-indigo-600 transition-colors">
-                            <Pencil class="w-3 h-3" /> Recadrer
+                      <!-- Clickable image for instant Lightbox viewer -->
+                      <div 
+                        @click="openDocViewer(field as keyof ClientForm)"
+                        class="absolute inset-0 cursor-pointer overflow-hidden"
+                        title="Cliquer pour voir et agrandir le document"
+                      >
+                        <img
+                          :src="getImageUrl(clientForm[field as keyof ClientForm])"
+                          class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 pointer-events-none"
+                        />
+                        <div class="absolute inset-0 bg-black/0 hover:bg-black/25 transition-colors flex items-center justify-center">
+                          <div class="opacity-0 group-hover:opacity-100 transition-opacity transform scale-90 group-hover:scale-100 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-xs text-white flex items-center gap-1.5 text-[8.5px] font-black uppercase tracking-wider shadow-lg">
+                            <Eye class="w-3.5 h-3.5 text-indigo-400" /> Agrandir
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="absolute top-2 left-2 z-10 pointer-events-none">
+                        <span class="px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-wider bg-emerald-600 text-white shadow-xs">
+                          {{ field === 'licenseFront' ? 'Permis Recto' : 'Permis Verso' }} ✓
+                        </span>
+                      </div>
+                      <div class="absolute top-2 right-2 z-10 pointer-events-none opacity-80 group-hover:opacity-100 transition-opacity">
+                        <span class="px-1.5 py-0.5 rounded-md text-[7.5px] font-black uppercase tracking-wider bg-black/60 backdrop-blur-xs text-white shadow-xs flex items-center gap-1">
+                          <GripVertical class="w-2.5 h-2.5" /> Glisser
+                        </span>
+                      </div>
+                      <div class="absolute bottom-0 inset-x-0 p-1.5 bg-slate-950/90 backdrop-blur-sm flex items-center justify-between border-t border-white/10 z-10">
+                        <button
+                          type="button"
+                          @click.stop="openDocViewer(field as keyof ClientForm)"
+                          class="flex items-center gap-1 text-[8px] font-black uppercase text-white bg-white/15 hover:bg-white/25 px-2 py-0.5 rounded-md transition"
+                          title="Voir en plein écran"
+                        >
+                          <Eye class="w-3 h-3 text-indigo-300" /> Voir
+                        </button>
+                        <div class="flex items-center gap-2">
+                          <label :for="'client-doc-' + field" class="flex items-center gap-1 text-[8px] font-black uppercase text-indigo-300 hover:text-white cursor-pointer transition">
+                            <Upload class="w-3 h-3" /> Remplacer
+                          </label>
+                          <button type="button" @click.stop="openCropper(field as keyof ClientForm)" class="flex items-center gap-1 text-[8px] font-black uppercase text-slate-300 hover:text-white transition" title="Recadrer">
+                            <Pencil class="w-3 h-3" />
                           </button>
-                          <button type="button" @click="removeFile(field as keyof ClientForm)" class="flex items-center gap-1.5 text-[8px] font-black uppercase tracking-widest text-rose-500 hover:text-rose-600 transition-colors">
-                            <Trash2 class="w-3 h-3" /> Retirer
+                          <button type="button" @click.stop="removeFile(field as keyof ClientForm)" class="flex items-center gap-1 text-[8px] font-black uppercase text-rose-400 hover:text-rose-300 transition" title="Supprimer">
+                            <Trash2 class="w-3 h-3" />
                           </button>
                         </div>
                       </div>
                     </template>
+
+                    <!-- Empty / Dropping State -->
                     <template v-else>
-                      <label :for="'client-doc-' + field" class="absolute inset-0 flex flex-col items-center justify-center gap-3 cursor-pointer">
-                        <div :class="['w-12 h-12 rounded-2xl flex items-center justify-center border border-slate-100 bg-white shadow-sm transition-all', isUploading[field] ? 'bg-indigo-50 text-indigo-500' : 'text-slate-400']">
-                          <Upload v-if="!isUploading[field]" class="w-5 h-5" />
-                          <div v-else class="w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+                      <label :for="'client-doc-' + field" class="absolute inset-0 flex flex-col items-center justify-center p-2 text-center cursor-pointer select-none">
+                        <div v-if="isUploading[field]" class="flex flex-col items-center gap-1.5">
+                          <Loader2 class="w-5 h-5 text-indigo-600 animate-spin" />
+                          <span class="text-[8px] font-black uppercase tracking-wider text-indigo-600">Envoi...</span>
                         </div>
-                        <div class="text-center px-3">
-                          <p class="text-[10px] font-black text-slate-700 uppercase tracking-widest">{{ isUploading[field] ? 'Téléversement...' : 'Cliquer pour téléverser' }}</p>
+                        <div v-else-if="dragStates[field]" class="flex flex-col items-center gap-1 text-indigo-600 animate-pulse">
+                          <CloudUpload class="w-6 h-6" />
+                          <span class="text-[9px] font-black uppercase tracking-wider">Déposer ici !</span>
+                        </div>
+                        <div v-else class="flex flex-col items-center gap-1 text-slate-400 group-hover:text-indigo-600 transition-colors">
+                          <div class="w-8 h-8 rounded-xl bg-slate-50 group-hover:bg-indigo-50 border border-slate-200 group-hover:border-indigo-300 flex items-center justify-center transition-all">
+                            <FileUp class="w-4 h-4" />
+                          </div>
+                          <span class="text-[9px] font-black uppercase tracking-wider text-slate-700">
+                            {{ field === 'licenseFront' ? 'Permis Recto' : 'Permis Verso' }}
+                          </span>
+                          <span class="text-[8px] text-slate-400 font-medium">Glisser ou cliquer</span>
                         </div>
                       </label>
                     </template>
@@ -1059,34 +1918,165 @@ const isStepValid = computed(() => {
           </div>
         </div>
 
-        <DialogFooter class="px-10 py-5 bg-slate-50/80 border-t border-slate-100 flex gap-4 shrink-0">
-          <Button variant="ghost" @click="showForm = false" class="flex-1 h-12 rounded-xl font-black uppercase text-[10px] text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors">Annuler</Button>
-          <Button
-            v-if="editingClient || authStore.isSuperAdmin"
-            id="save-client-no-docs-btn"
-            variant="outline"
-            @click="saveClient"
-            :disabled="!isBaseInfoValid || submitting"
-            class="flex-1 h-12 rounded-xl font-black uppercase text-[10px] border-indigo-200 text-indigo-600 hover:bg-indigo-50 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-            :title="authStore.isSuperAdmin ? 'Enregistrer directement sans documents requis' : ''"
-          >
-            <Check class="w-3.5 h-3.5" />
-            {{ editingClient ? 'Sauvegarder' : 'Sauvegarder (Sans docs)' }}
-          </Button>
-          <Button v-if="currentStep > 1" @click="prevStep" variant="outline" class="flex-1 h-12 rounded-xl font-black uppercase text-[10px] border-slate-200 text-slate-500 hover:bg-white hover:text-slate-900 transition-all flex items-center justify-center gap-2">
-            <ArrowLeft class="w-4 h-4" /> Précédent
-          </Button>
-          <Button v-if="currentStep < 3" @click="nextStep" :disabled="!isStepValid" class="flex-[2] h-12 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-widest text-[10px] rounded-xl shadow-lg shadow-indigo-600/20 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:-translate-y-0">
-            Continuer <ArrowRight class="w-4 h-4" />
-          </Button>
-          <Button v-else @click="saveClient" :disabled="!isStepValid || submitting" class="flex-[2] h-12 bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase tracking-widest text-[10px] rounded-xl shadow-lg shadow-emerald-600/20 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:-translate-y-0">
-            <Check class="w-4 h-4" /> Valider
-          </Button>
+        <!-- Footer -->
+        <DialogFooter class="px-8 sm:px-10 py-4 sm:py-5 bg-slate-50/90 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+          <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+            <template v-if="editingClient">
+              <span class="text-indigo-600 flex items-center gap-1.5 font-bold">
+                <CheckCircle2 class="w-3.5 h-3.5 inline" /> Mode modification • Enregistrement immédiat
+              </span>
+            </template>
+            <template v-else>
+              <span v-if="uploadedDocsCount < totalRequiredDocs && !authStore.isSuperAdmin" class="text-amber-600">
+                ⚠️ {{ totalRequiredDocs - uploadedDocsCount }} document(s) manquant(s)
+              </span>
+              <span v-else class="text-emerald-600 flex items-center gap-1">
+                <CheckCircle2 class="w-3.5 h-3.5 inline" /> Dossier complet &amp; vérifié
+              </span>
+            </template>
+          </div>
+
+          <div class="flex items-center gap-3 w-full sm:w-auto">
+            <Button variant="ghost" @click="showForm = false" class="flex-1 sm:flex-none h-11 px-6 rounded-xl font-black uppercase text-[10px] text-slate-500 hover:bg-slate-100 transition-colors">
+              Annuler
+            </Button>
+            
+            <template v-if="editingClient">
+              <Button
+                @click="saveClient"
+                :disabled="!isBaseInfoValid || submitting"
+                class="flex-1 sm:flex-none h-11 px-8 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-widest text-[10px] rounded-xl shadow-lg shadow-indigo-600/20 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:-translate-y-0 cursor-pointer"
+              >
+                <Check v-if="!submitting" class="w-4 h-4" />
+                <Loader2 v-else class="w-4 h-4 animate-spin" />
+                <span>Enregistrer les Modifications</span>
+              </Button>
+            </template>
+            
+            <template v-else>
+              <Button
+                v-if="authStore.isSuperAdmin"
+                id="save-client-no-docs-btn"
+                variant="outline"
+                @click="saveClient"
+                :disabled="!isBaseInfoValid || submitting"
+                class="flex-1 sm:flex-none h-11 px-5 rounded-xl font-black uppercase text-[10px] border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                title="Enregistrer directement sans documents requis"
+              >
+                <Check class="w-3.5 h-3.5" />
+                Sauvegarder (Sans docs)
+              </Button>
+
+              <Button
+                @click="saveClient"
+                :disabled="!isFormValid || submitting"
+                class="flex-1 sm:flex-none h-11 px-8 bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase tracking-widest text-[10px] rounded-xl shadow-lg shadow-emerald-600/20 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:-translate-y-0 cursor-pointer"
+              >
+                <Check v-if="!submitting" class="w-4 h-4" />
+                <Loader2 v-else class="w-4 h-4 animate-spin" />
+                <span>Créer le Client</span>
+              </Button>
+            </template>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
 
     <!-- CROPPER DIALOG -->
+    <!-- QUICK GEMINI API KEY MODAL -->
+    <Dialog v-model:open="showGeminiKeyModal">
+      <DialogContent class="sm:max-w-md bg-white rounded-[2rem] p-6 sm:p-8 shadow-2xl border border-slate-100 text-slate-900">
+        <DialogHeader>
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center mb-3 shadow-lg shadow-indigo-600/20">
+            <Sparkles class="w-6 h-6 text-amber-300 animate-pulse" />
+          </div>
+          <DialogTitle class="text-xl font-black uppercase tracking-tight text-slate-900">
+            Activer l'IA Gemini ✨
+          </DialogTitle>
+          <DialogDescription class="text-xs text-slate-500 font-medium leading-relaxed mt-1">
+            Entrez votre clé d'API Google Gemini pour activer la détection automatique et l'extraction des données depuis les CIN, Permis et Passeports.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-4 my-4">
+          <!-- Important Notice -->
+          <div class="p-3.5 bg-amber-50 rounded-2xl border border-amber-200/80 text-amber-900 text-xs space-y-1">
+            <p class="font-black flex items-center gap-1.5">
+              <span>⚠️</span> Ce n'est <u>pas</u> un mot de passe administrateur !
+            </p>
+            <p class="text-[11px] text-amber-800 leading-relaxed">
+              Il s'agit d'une clé API générée par Google. Elle commence obligatoirement par <strong>AIzaSy...</strong> et contient 39 caractères.
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <Label class="text-[10px] font-black uppercase tracking-widest text-slate-700">
+                Clé Google Gemini (API Key)
+              </Label>
+              <a
+                href="https://aistudio.google.com/app/apikey"
+                target="_blank"
+                class="text-[10px] font-black text-indigo-600 hover:text-indigo-800 underline flex items-center gap-1"
+              >
+                Créer une clé gratuite sur Google AI Studio &rarr;
+              </a>
+            </div>
+            <div class="relative">
+              <Input
+                :type="showKeyText ? 'text' : 'password'"
+                v-model="quickGeminiApiKey"
+                placeholder="Exemple: AIzaSy... ou AQ...."
+                :class="[
+                  'h-12 bg-slate-50 border rounded-xl font-mono text-xs pr-10 transition-colors',
+                  quickGeminiApiKey.trim() && !isKeyFormatValid ? 'border-rose-300 ring-2 ring-rose-400/20' : 'border-slate-200 focus:ring-2 focus:ring-indigo-500/20'
+                ]"
+                @keyup.enter="saveQuickGeminiKeyAndRun"
+              />
+              <button
+                type="button"
+                @click="showKeyText = !showKeyText"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+              >
+                <Eye v-if="!showKeyText" class="w-4 h-4" />
+                <EyeOff v-else class="w-4 h-4" />
+              </button>
+            </div>
+            
+            <p v-if="quickGeminiApiKey.trim() && !isKeyFormatValid" class="text-rose-600 text-[10px] font-bold">
+              ⚠️ Format incorrect : entrez une clé Google Gemini valide.
+            </p>
+            <p v-else class="text-[10px] text-slate-400 font-medium">
+              Une fois enregistrée, la clé sera active pour tous les utilisateurs du système.
+            </p>
+          </div>
+        </div>
+
+        <DialogFooter class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+          <Button variant="outline" @click="showGeminiKeyModal = false" class="rounded-xl h-11 text-xs font-bold uppercase tracking-wider border-slate-200 flex-1 sm:flex-none">
+            Annuler
+          </Button>
+          <Button
+            @click="saveQuickGeminiKeyAndRun"
+            :disabled="!isKeyFormatValid || isSavingKey"
+            class="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-700 hover:to-purple-700 text-white rounded-xl h-11 text-xs font-black uppercase tracking-wider shadow-lg shadow-indigo-600/20 flex-1 sm:flex-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <span v-if="isSavingKey" class="mr-1.5 w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+            Valider &amp; Détecter ✨
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- FULLSCREEN / HIGH-RES DOCUMENT VIEWER LIGHTBOX (2-Side Rotation Left & Right) -->
+    <ImageLightboxModal
+      v-model:open="showDocViewer"
+      :images="clientUploadedGallery"
+      :initial-index="activeLightboxIndex"
+      :show-edit="true"
+      @edit="editViewingDoc"
+    />
+
     <Dialog v-model:open="showCropper">
       <DialogContent class="max-w-[95vw] md:max-w-4xl h-[90vh] flex flex-col bg-white border-none shadow-2xl rounded-[2.5rem] p-6 md:p-10 overflow-hidden">
         <div class="space-y-6 flex flex-col h-full">
@@ -1097,6 +2087,7 @@ const isStepValid = computed(() => {
               </div>
               <div>
                 <DialogTitle class="text-2xl font-black text-slate-900 uppercase tracking-tight">Ajuster le <span class="text-indigo-600 italic">Document</span></DialogTitle>
+                <DialogDescription class="sr-only">Recadrer ou pivoter le document</DialogDescription>
                 <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Recadrer ou pivoter l'image</p>
               </div>
             </div>

@@ -236,7 +236,7 @@ export class PdfService {
               [
                 { text: contrat.lieuDepart || 'Djerba', style: 'tdValue' },
                 { text: contrat.lieuRetour || 'Djerba', style: 'tdValue' },
-                { text: `${contrat.carburantLevel ?? 50}%`, style: 'tdValue' },
+                { text: `${contrat.car?.carburant || 'Essance'} ( ${contrat.carburantLevel ?? 50}% )`, style: 'tdValue' },
                 { text: contrat.car?.agence?.name || contrat.agency || 'N/A', style: 'tdValue' },
               ],
             ],

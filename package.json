@@ -11,7 +11,11 @@
     "dev": "concurrently \"npm run backend:dev\" \"npm run frontend:dev\" \"npm run electron:dev\"",
     "build:frontend": "cd frontend && npm run build",
     "build:backend": "cd backend && npm run build",
-    "dist": "npm run build:frontend && npm run build:backend && electron-builder"
+    "dist": "npm run build:frontend && npm run build:backend && electron-builder",
+    "gps:backend": "cd gps-tracker/backend && npm run start:dev",
+    "gps:frontend": "cd gps-tracker/frontend && npm run dev",
+    "gps:simulator": "cd gps-tracker/simulator && npm start",
+    "gps:dev": "concurrently \"npm run gps:backend\" \"npm run gps:frontend\" \"npm run gps:simulator\""
   },
   "devDependencies": {
     "concurrently": "^8.2.2",

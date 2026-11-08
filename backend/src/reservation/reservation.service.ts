@@ -134,7 +134,7 @@ export class ReservationService {
     const list = await this.reservationModel
       .find(query)
       .select('startDate endDate status car clients client dailyRate notes createdAt contrat')
-      .populate({ path: 'car', model: 'Car', select: 'brand model matricule color dailyRate' })
+      .populate({ path: 'car', model: 'Car', select: 'brand model matricule color dailyRate agence' })
       .populate({ path: 'clients', model: 'Client', select: 'firstName lastName cin phone' })
       .populate({ path: 'contrat', model: 'Contrat', select: 'reference status' })
       .sort({ createdAt: -1 })
@@ -201,7 +201,7 @@ export class ReservationService {
   async findOne(id: string): Promise<any> {
     const reservation = await this.reservationModel
       .findById(id)
-      .populate({ path: 'car', model: 'Car' })
+      .populate({ path: 'car', model: 'Car', populate: { path: 'agence', model: 'Agence' } })
       .populate({ path: 'clients', model: 'Client' })
       .populate('contrat')
       .exec();
@@ -246,8 +246,11 @@ export class ReservationService {
     return reservation;
   }
 
-  async confirm(id: string, force = false): Promise<ReservationDocument> {
-    const reservation = await this.findOne(id);
+  async confirm(id: string, force = false): Promise<any> {
+    const reservation = await this.reservationModel.findById(id).exec();
+    if (!reservation)
+      throw new NotFoundException(`Reservation with ID ${id} not found`);
+
     if (reservation.status !== 'pending')
       throw new BadRequestException(
         'Only pending reservations can be confirmed',
@@ -256,7 +259,12 @@ export class ReservationService {
     if (!reservation.car)
       throw new BadRequestException('A car must be assigned before confirming');
 
-    const car = await this.carModel.findById(reservation.car).exec();
+    const carId =
+      typeof reservation.car === 'object' && (reservation.car as any)._id
+        ? (reservation.car as any)._id.toString()
+        : reservation.car.toString();
+
+    const car = await this.carModel.findById(carId).exec();
     if (!car) throw new NotFoundException('Car not found');
 
     // Precision Conflict Check for the reservation period
@@ -294,11 +302,14 @@ export class ReservationService {
       id,
     });
 
-    return reservation;
+    return this.findOne(id);
   }
 
-  async cancel(id: string): Promise<ReservationDocument> {
-    const reservation = await this.findOne(id);
+  async cancel(id: string): Promise<any> {
+    const reservation = await this.reservationModel.findById(id).exec();
+    if (!reservation)
+      throw new NotFoundException(`Reservation with ID ${id} not found`);
+
     reservation.status = 'cancelled';
     await reservation.save();
 
@@ -307,7 +318,7 @@ export class ReservationService {
       id,
     });
 
-    return reservation;
+    return this.findOne(id);
   }
 
   async forceDelete(id: string): Promise<{ deleted: boolean }> {

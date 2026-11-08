@@ -93,10 +93,8 @@ export class CarController {
   async update(
     @Param('id') id: string,
     @Body() updateCarDto: any,
-    @Req() req: any,
   ) {
     const { password, ...data } = updateCarDto;
-    await this.verifyAdminPassword(req, password);
     return this.carService.update(id, data);
   }
 
@@ -109,7 +107,9 @@ export class CarController {
     @Req() req: any,
   ) {
     const { password, ...document } = body;
-    await this.verifyAdminPassword(req, password);
+    if (password) {
+      await this.verifyAdminPassword(req, password);
+    }
     return this.carService.addDocument(id, document);
   }
 
@@ -122,7 +122,9 @@ export class CarController {
     @Query('password') password: string,
     @Req() req: any,
   ) {
-    await this.verifyAdminPassword(req, password);
+    if (password) {
+      await this.verifyAdminPassword(req, password);
+    }
     return this.carService.removeDocument(id, documentId);
   }
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { agenceApi, carApi, contratApi, lotContratApi, getImageUrl } from '@/api'
+import { agenceApi, settingApi, carApi, contratApi, lotContratApi, getImageUrl } from '@/api'
 import { formatDate } from '@/lib/utils'
 import Card from '@/components/ui/card/Card.vue'
 import CardContent from '@/components/ui/card/CardContent.vue'
@@ -32,6 +32,7 @@ const authStore = useAuthStore()
 const guard = usePasswordGuard()
 
 const agence = ref<any>(null)
+const appSettings = ref<any>(null)
 const loading = ref(true)
 
 const agenceCars = ref<any[]>([])
@@ -64,10 +65,13 @@ const toggleTimbreExpense = async () => {
     const newVal = !currentVal
     const updated = await agenceApi.update(agence.value._id, { applyTimbreExpense: newVal })
     agence.value = { ...agence.value, ...updated, applyTimbreExpense: newVal }
+    const taxRate = appSettings.value?.contractTaxValue || 0
     toast.add({
       severity: 'success',
-      summary: 'Timbre Fiscal Mis à Jour',
-      detail: newVal ? 'Frais de timbre fiscal activés pour cette agence.' : 'Frais de timbre fiscal désactivés pour cette agence.',
+      summary: 'Tarif Fiscal Mis à Jour',
+      detail: newVal 
+        ? `Tarif fiscal activé pour cette agence (${taxRate} TND).` 
+        : 'Tarif fiscal désactivé pour cette agence (0 TND).',
       life: 2500
     })
   } catch (err) {
@@ -300,7 +304,12 @@ const loadAgence = async () => {
   loading.value = true
   try {
     const id = route.params.id as string
-    agence.value = await agenceApi.getOne(id)
+    const [agenceData, settingsData] = await Promise.all([
+      agenceApi.getOne(id),
+      settingApi.get().catch(() => null)
+    ])
+    agence.value = agenceData
+    appSettings.value = settingsData
   } catch (err) {
     console.error('Failed to load agence', err)
     toast.add({
@@ -582,7 +591,7 @@ const executeDelete = async () => {
               </Badge>
 
               <Badge :class="['text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full border', agence.applyTimbreExpense !== false ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/30' : 'bg-slate-700/50 text-slate-400 border-slate-600/30']">
-                Timbre Fiscal : {{ agence.applyTimbreExpense !== false ? 'Actif' : 'Désactivé' }}
+                Timbre Fiscal : {{ agence.applyTimbreExpense !== false ? `Actif (${appSettings?.contractTaxValue || 0} TND)` : 'Désactivé (0 TND)' }}
               </Badge>
 
               <Badge :class="['text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full border', agence.printBackground ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/30' : 'bg-slate-700/50 text-slate-400 border-slate-600/30']">
@@ -764,7 +773,7 @@ const executeDelete = async () => {
               <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-100">
                 <Receipt class="w-5 h-5" />
               </div>
-              <div class="space-y-0.5">
+              <div class="space-y-1.5">
                 <div class="flex items-center gap-2">
                   <span class="text-xs font-black uppercase text-slate-900 tracking-wide">Frais de Timbre Fiscal</span>
                   <Badge :class="['text-[8px] font-black uppercase px-2 py-0.5 rounded-md border-none', agence.applyTimbreExpense !== false ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600']">
@@ -772,8 +781,18 @@ const executeDelete = async () => {
                   </Badge>
                 </div>
                 <p class="text-[11px] text-slate-500 font-medium leading-relaxed">
-                  Calculer la dépense de timbre fiscal par jour lors de la clôture des carnets et l'afficher dans les PDF.
+                  Activer ou désactiver les frais fiscaux sur les contrats pour cette agence.
                 </p>
+                <div class="flex items-center gap-2 pt-0.5 text-xs">
+                  <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tarif fiscal applicable :</span>
+                  <span v-if="agence.applyTimbreExpense !== false" class="font-black text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-lg inline-flex items-center gap-1">
+                    <span>{{ appSettings?.contractTaxValue || 0 }} TND</span>
+                    <span class="text-[9px] font-bold text-rose-400 opacity-80">(Configuré dans Paramètres)</span>
+                  </span>
+                  <span v-else class="font-bold text-slate-400 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-lg">
+                    0 TND (Désactivé pour cette agence)
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -1229,9 +1248,14 @@ const executeDelete = async () => {
           </div>
           <div class="flex justify-between items-center py-2.5 border-b border-slate-100">
             <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Frais de Timbre Fiscal</span>
-            <span class="font-black uppercase text-xs" :class="agence.applyTimbreExpense !== false ? 'text-emerald-600' : 'text-slate-400'">
-              {{ agence.applyTimbreExpense !== false ? 'ACTIVÉS' : 'DÉSACTIVÉS' }}
-            </span>
+            <div class="flex items-center gap-1.5">
+              <span class="font-black uppercase text-xs" :class="agence.applyTimbreExpense !== false ? 'text-emerald-600' : 'text-slate-400'">
+                {{ agence.applyTimbreExpense !== false ? 'ACTIVÉS' : 'DÉSACTIVÉS' }}
+              </span>
+              <span class="text-[10px] font-bold text-slate-400">
+                ({{ agence.applyTimbreExpense !== false ? `${appSettings?.contractTaxValue || 0} TND` : '0 TND' }})
+              </span>
+            </div>
           </div>
           <div class="flex justify-between items-center py-2.5 border-b border-slate-100">
             <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Impression Fond</span>

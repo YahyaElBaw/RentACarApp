@@ -80,7 +80,48 @@ export class LotContratService {
     if (!lot) {
       throw new NotFoundException(`Lot #${id} not found`);
     }
+
+    // Auto-deduplicate any duplicate contract ObjectIds stored inside lot.contrats
+    if (Array.isArray(lot.contrats) && lot.contrats.length > 0) {
+      const seenIds = new Set<string>();
+      const deduped: any[] = [];
+      let hadDuplicates = false;
+      for (const c of lot.contrats as any[]) {
+        const cId = c?._id ? String(c._id) : String(c);
+        if (!seenIds.has(cId)) {
+          seenIds.add(cId);
+          deduped.push(c);
+        } else {
+          hadDuplicates = true;
+        }
+      }
+      if (hadDuplicates) {
+        lot.contrats = deduped;
+        this.lotModel
+          .updateOne(
+            { _id: lot._id },
+            { $set: { contrats: Array.from(seenIds).map((uid) => new Types.ObjectId(uid)) } },
+          )
+          .exec()
+          .catch((err) => console.error('Failed to auto-clean duplicate lot.contrats:', err));
+      }
+    }
+
     return lot;
+  }
+
+  async deduplicateLot(id: string): Promise<LotContratDocument> {
+    const lot = await this.lotModel.findById(id).exec();
+    if (!lot) {
+      throw new NotFoundException(`Lot #${id} not found`);
+    }
+    const rawIds = (lot.contrats || []).map((c: any) => String(c?._id || c));
+    const uniqueIds = Array.from(new Set(rawIds));
+    if (rawIds.length !== uniqueIds.length) {
+      lot.contrats = uniqueIds.map((uid) => new Types.ObjectId(uid));
+      await lot.save();
+    }
+    return this.findOne(id);
   }
 
   async getActiveByAgence(agenceId: string): Promise<LotContratDocument | null> {

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuthStore } from '@/stores/auth'
-import { Car, Users, Calculator, RefreshCw, AlertTriangle, FileText, Wrench, KeyRound, UserCircle2, Eye, EyeOff, Loader2, Gauge, Tags, X, Plus, Route, Trash2, RotateCcw, CheckSquare, Square, Search, BookOpen, Sliders, Database, Server, Activity, CheckCircle2, AlertCircle, ArrowRightLeft, HardDrive, Zap, Copy, Check, ShieldCheck, Power } from 'lucide-vue-next'
+import { Car, Users, Calculator, RefreshCw, AlertTriangle, FileText, Wrench, KeyRound, UserCircle2, Eye, EyeOff, Loader2, Gauge, Tags, X, Plus, Route, Trash2, RotateCcw, CheckSquare, Square, Search, BookOpen, Sliders, Database, Server, Activity, CheckCircle2, AlertCircle, ArrowRightLeft, HardDrive, Zap, Copy, Check, ShieldCheck, Power, Sparkles } from 'lucide-vue-next'
 import { useToast } from 'primevue/usetoast'
 
 const authStore = useAuthStore()
@@ -50,9 +50,11 @@ kmPerDayLimit: 200,
   contractTaxEnabled: false,
   contractTaxValue: 0,
   depenseCategories: [] as string[],
+  geminiApiKey: '',
 })
 
 const newCategoryLabel = ref('')
+const showGeminiKey = ref(false)
 
 const addDepenseCategory = () => {
   const label = newCategoryLabel.value.trim()
@@ -869,6 +871,71 @@ const isClusterInSync = (cluster: any) => {
               <Button @click="saveSettings" :disabled="savingSettings" class="h-12 px-8 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-xl shadow-rose-600/20">
                 <span v-if="savingSettings" class="mr-2 w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
                 Enregistrer les Categories
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <!-- IA & RECONNAISSANCE DOCUMENTAIRE CARD -->
+        <Card class="border border-purple-100 shadow-2xl shadow-purple-900/5 bg-gradient-to-br from-white via-white to-purple-50/20 rounded-[2.5rem] overflow-hidden">
+          <CardHeader class="bg-gradient-to-r from-indigo-900 via-purple-900 to-indigo-950 text-white p-8">
+            <div class="flex items-center justify-between">
+              <div class="space-y-1.5">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-[9px] font-black uppercase tracking-widest text-purple-200">
+                  <Sparkles class="w-3.5 h-3.5 text-amber-300 animate-pulse" />
+                  Vision Multimodale Google Gemini
+                </div>
+                <CardTitle class="text-xl font-black uppercase tracking-tight text-white flex items-center gap-3">
+                  Intelligence Artificielle &amp; OCR Documents
+                </CardTitle>
+                <CardDescription class="text-xs text-purple-200/80 max-w-xl font-medium">
+                  Analyse et détection automatique des CIN tunisiennes, Permis de conduire et Passeports avec extraction instantanée dans le dossier client.
+                </CardDescription>
+              </div>
+              <Badge class="bg-white/20 text-white border-white/20 text-[9px] font-black uppercase px-3 py-1 rounded-full">
+                {{ appSettings.geminiApiKey ? 'Configuré' : 'En attente de clé' }}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent class="p-8 space-y-6">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <Label class="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Clé d'API Google Gemini (API Key)
+                </Label>
+                <a 
+                  href="https://aistudio.google.com/app/apikey" 
+                  target="_blank" 
+                  class="text-[9px] font-black text-indigo-600 hover:text-indigo-800 uppercase tracking-wider flex items-center gap-1"
+                >
+                  Obtenir une clé gratuite sur Google AI Studio &rarr;
+                </a>
+              </div>
+              <div class="relative">
+                <Input
+                  :type="showGeminiKey ? 'text' : 'password'"
+                  v-model="appSettings.geminiApiKey"
+                  placeholder="AIzaSy..."
+                  class="h-14 bg-slate-50 border-slate-100 rounded-2xl font-mono text-sm pr-12 text-slate-900"
+                />
+                <button
+                  type="button"
+                  @click="showGeminiKey = !showGeminiKey"
+                  class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                >
+                  <Eye v-if="!showGeminiKey" class="w-4 h-4" />
+                  <EyeOff v-else class="w-4 h-4" />
+                </button>
+              </div>
+              <p class="text-[10px] text-slate-400 font-medium">
+                Si laissé vide, le système utilisera la variable d'environnement <code>GEMINI_API_KEY</code> configurée dans le fichier <code>backend/.env</code>.
+              </p>
+            </div>
+
+            <div class="flex justify-end border-t border-slate-100 pt-6">
+              <Button @click="saveSettings" :disabled="savingSettings" class="h-12 px-8 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-xl shadow-indigo-600/20">
+                <span v-if="savingSettings" class="mr-2 w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                Enregistrer la Clé IA
               </Button>
             </div>
           </CardContent>

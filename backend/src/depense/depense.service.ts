@@ -40,9 +40,13 @@ export class DepenseService {
     let savedDepense: DepenseDocument;
 
     if (createDepenseDto.car) {
-      const car = await this.carModel.findById(createDepenseDto.car).exec();
+      const carId = typeof createDepenseDto.car === 'object' && createDepenseDto.car?._id
+        ? createDepenseDto.car._id
+        : createDepenseDto.car;
+      const car = await this.carModel.findById(carId).exec();
       if (!car) throw new NotFoundException('Car not found');
 
+      createDepenseDto.car = car._id;
       const createdDepense = new this.depenseModel(
         createDepenseDto,
       ) as DepenseDocument;
