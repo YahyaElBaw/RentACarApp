@@ -1,6 +1,6 @@
 {
   "name": "djerba-rent-a-car",
-  "version": "3.1.0",
+  "version": "3.5.0",
   "main": "main.js",
   "scripts": {
     "backend:dev": "cd backend && npm run start:dev",

@@ -996,7 +996,7 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
                 Rent<span class="text-indigo-600 font-extrabold">A</span>Car
               </span>
               <span class="text-[9px] font-black uppercase tracking-[0.25em] text-slate-400 block mt-1">
-                v3.1.0
+                v3.5.0
               </span>
             </div>
           </div>
