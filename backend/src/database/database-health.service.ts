@@ -109,12 +109,26 @@ export class DatabaseHealthService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // 2. For external backup databases, use a single temporary socket
+    // 2. For external backup databases, check if replication service already has an active connection
+    const existingConn = this.replicationService.getBackupConnection(db.id);
+    if (existingConn && existingConn.readyState === 1 && existingConn.db) {
+      try {
+        await existingConn.db.admin().ping();
+        const latencyMs = Date.now() - start;
+        const maxLatency = this.configService.getRegistry().maxLatencyMs || 4000;
+        const status = latencyMs > maxLatency ? 'degraded' : 'healthy';
+        return { status, latencyMs };
+      } catch {
+        // Cached connection ping failed; fall through to fresh standalone connection
+      }
+    }
+
+    // 3. Fallback: single temporary socket
     let conn: mongoose.Connection | null = null;
     try {
       conn = await mongoose.createConnection(db.uri, {
-        serverSelectionTimeoutMS: 3000,
-        connectTimeoutMS: 3000,
+        serverSelectionTimeoutMS: 5000,
+        connectTimeoutMS: 5000,
         maxPoolSize: 1, // Strictly 1 socket for health ping
         minPoolSize: 1,
       }).asPromise();

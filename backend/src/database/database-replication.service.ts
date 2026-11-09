@@ -5,12 +5,20 @@ import { DatabaseConfigService } from './database-config.service';
 import { DatabaseConfig } from './interfaces/database-config.interface';
 
 const EXCLUDED_COLLECTIONS = new Set([
+  'presences',
+  'presence',
   'carpositions',
   'carposition',
   'carkmdays',
+  'carkmday',
   'gpshistories',
+  'gpshistory',
   'journees',
+  'journee',
   'mileagealerts',
+  'mileagealert',
+  'speedalerts',
+  'speedalert',
   'system.indexes',
   'system.profile',
 ]);
@@ -65,10 +73,29 @@ export class DatabaseReplicationService implements OnModuleInit, OnModuleDestroy
     }
   }
 
+  public getBackupConnection(id: string): mongoose.Connection | undefined {
+    const conn = this.backupConnections.get(id);
+    return conn && conn.readyState === 1 ? conn : undefined;
+  }
+
+  public async evictBackupConnection(dbId: string): Promise<void> {
+    const conn = this.backupConnections.get(dbId);
+    this.backupConnections.delete(dbId);
+    if (conn) {
+      try {
+        await conn.close();
+      } catch {}
+    }
+  }
+
   private async connectBackup(db: DatabaseConfig): Promise<mongoose.Connection | null> {
     if (this.backupConnections.has(db.id)) {
       const existing = this.backupConnections.get(db.id)!;
       if (existing.readyState === 1) return existing;
+      try {
+        await existing.close();
+      } catch {}
+      this.backupConnections.delete(db.id);
     }
 
     const now = Date.now();
@@ -80,12 +107,42 @@ export class DatabaseReplicationService implements OnModuleInit, OnModuleDestroy
     try {
       this.logger.log(`Connecting to backup database: ${db.name}...`);
       const conn = await mongoose.createConnection(db.uri, {
-        serverSelectionTimeoutMS: 5000,
-        connectTimeoutMS: 5000,
+        serverSelectionTimeoutMS: 8000,
+        connectTimeoutMS: 8000,
         maxPoolSize: 5,
         minPoolSize: 1,
-        maxIdleTimeMS: 30000,
+        retryWrites: true,
       }).asPromise();
+
+      conn.on('error', (err: any) => {
+        this.logger.warn(`Backup connection error on ${db.name}: ${err?.message}`);
+        void this.evictBackupConnection(db.id);
+      });
+      conn.on('disconnected', () => {
+        void this.evictBackupConnection(db.id);
+      });
+
+      // Proactively fix legacy single-field index on backup presences if it exists
+      try {
+        if (conn.db) {
+          const presencesColl = conn.db.collection('presences');
+          const indexes = await presencesColl.indexes();
+          const legacy = indexes.find(
+            (idx: any) =>
+              idx.unique &&
+              idx.key &&
+              Object.keys(idx.key).length === 1 &&
+              'userId' in idx.key &&
+              !('device' in idx.key),
+          );
+          if (legacy?.name) {
+            await presencesColl.dropIndex(legacy.name);
+            this.logger.log(`Dropped legacy unique index '${legacy.name}' from backup presences collection`);
+          }
+        }
+      } catch {
+        // presences collection might not exist on backup yet, which is fine
+      }
 
       this.failedConnectionCooldown.delete(db.id);
       this.backupConnections.set(db.id, conn);
@@ -138,6 +195,53 @@ export class DatabaseReplicationService implements OnModuleInit, OnModuleDestroy
     }
   }
 
+  private async applyOperationToDest(conn: mongoose.Connection, collName: string, change: any) {
+    if (!conn?.db) return;
+    const destColl = conn.db.collection(collName);
+    const docId = change.documentKey?._id;
+
+    switch (change.operationType) {
+      case 'insert':
+        if (change.fullDocument) {
+          await destColl.replaceOne({ _id: docId }, change.fullDocument, { upsert: true });
+        }
+        break;
+      case 'update':
+        if (change.fullDocument) {
+          // With updateLookup, change.fullDocument contains the full refreshed doc.
+          // Upsert ensures document is replicated even if the original insert was missed.
+          await destColl.replaceOne({ _id: docId }, change.fullDocument, { upsert: true });
+        } else if (change.updateDescription) {
+          const updateDoc: any = {};
+          if (change.updateDescription.updatedFields && Object.keys(change.updateDescription.updatedFields).length > 0) {
+            updateDoc.$set = change.updateDescription.updatedFields;
+          }
+          if (change.updateDescription.removedFields && change.updateDescription.removedFields.length > 0) {
+            const unsetMap: Record<string, string> = {};
+            for (const f of change.updateDescription.removedFields) unsetMap[f] = '';
+            updateDoc.$unset = unsetMap;
+          }
+          if (Object.keys(updateDoc).length > 0) {
+            await destColl.updateOne({ _id: docId }, updateDoc);
+          }
+        }
+        break;
+      case 'replace':
+        if (change.fullDocument) {
+          await destColl.replaceOne({ _id: docId }, change.fullDocument, { upsert: true });
+        }
+        break;
+      case 'delete':
+        await destColl.deleteOne({ _id: docId });
+        break;
+      case 'drop':
+        try {
+          await destColl.drop();
+        } catch {}
+        break;
+    }
+  }
+
   private async handleDbChange(change: any) {
     if (!change?.ns?.coll) return;
     const collName = change.ns.coll;
@@ -152,54 +256,43 @@ export class DatabaseReplicationService implements OnModuleInit, OnModuleDestroy
       if (!conn?.db) continue;
 
       try {
-        const destColl = conn.db.collection(collName);
-        const docId = change.documentKey?._id;
-
-        switch (change.operationType) {
-          case 'insert':
-            if (change.fullDocument) {
-              await destColl.replaceOne({ _id: docId }, change.fullDocument, { upsert: true });
-            }
-            break;
-          case 'update':
-            if (change.updateDescription) {
-              const updateDoc: any = {};
-              if (change.updateDescription.updatedFields && Object.keys(change.updateDescription.updatedFields).length > 0) {
-                updateDoc.$set = change.updateDescription.updatedFields;
-              }
-              if (change.updateDescription.removedFields && change.updateDescription.removedFields.length > 0) {
-                const unsetMap: Record<string, string> = {};
-                for (const f of change.updateDescription.removedFields) unsetMap[f] = '';
-                updateDoc.$unset = unsetMap;
-              }
-              if (Object.keys(updateDoc).length > 0) {
-                await destColl.updateOne({ _id: docId }, updateDoc);
-              }
-            } else if (change.fullDocument) {
-              await destColl.replaceOne({ _id: docId }, change.fullDocument, { upsert: true });
-            }
-            break;
-          case 'replace':
-            if (change.fullDocument) {
-              await destColl.replaceOne({ _id: docId }, change.fullDocument, { upsert: true });
-            }
-            break;
-          case 'delete':
-            await destColl.deleteOne({ _id: docId });
-            break;
-          case 'drop':
-            try {
-              await destColl.drop();
-            } catch {}
-            break;
-        }
-
+        await this.applyOperationToDest(conn, collName, change);
         this.configService.updateRuntimeStatus(dbConfig.id, {
           syncStatus: 'in_sync',
           lastSyncedAt: new Date().toISOString(),
         });
       } catch (err: any) {
-        this.logger.warn(`Failed to replicate change to ${dbConfig.name}: ${err?.message}`);
+        const errMsg = err?.message || '';
+        const isSessionOrConnError =
+          errMsg.includes('session that has ended') ||
+          err?.name === 'MongoExpiredSessionError' ||
+          err?.name === 'MongoNetworkError' ||
+          err?.name === 'MongoServerSelectionError' ||
+          errMsg.includes('connection closed') ||
+          errMsg.includes('topology was destroyed');
+
+        if (isSessionOrConnError) {
+          this.logger.warn(`Stale session/connection on backup ${dbConfig.name} (${errMsg}). Auto-reconnecting...`);
+          await this.evictBackupConnection(dbConfig.id);
+          this.failedConnectionCooldown.delete(dbConfig.id);
+
+          try {
+            const freshConn = await this.connectBackup(dbConfig);
+            if (freshConn?.db) {
+              await this.applyOperationToDest(freshConn, collName, change);
+              this.configService.updateRuntimeStatus(dbConfig.id, {
+                syncStatus: 'in_sync',
+                lastSyncedAt: new Date().toISOString(),
+              });
+              continue;
+            }
+          } catch (retryErr: any) {
+            this.logger.warn(`Replication retry failed for ${dbConfig.name}: ${retryErr?.message}`);
+          }
+        } else {
+          this.logger.warn(`Failed to replicate change to ${dbConfig.name}: ${errMsg}`);
+        }
+
         this.configService.updateRuntimeStatus(dbConfig.id, {
           syncStatus: 'failed',
         });
