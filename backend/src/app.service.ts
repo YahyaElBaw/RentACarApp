@@ -42,7 +42,7 @@ export class AppService implements OnModuleInit {
   }
 
   getAppVersion(): string {
-    return '3.5.0'; // Current Production Version
+    return '3.5.1'; // Current Production Version
   }
 
   async backupDatabase(targetUriOverride?: string): Promise<{
