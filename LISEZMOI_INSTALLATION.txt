@@ -1,0 +1,62 @@
+================================================================
+  DJERBA RENT A CAR - SERVEUR BACKEND & OUTILS DE GESTION
+  Version 3.5.1
+================================================================
+
+Ce dossier contient l'ensemble des fichiers nécessaires pour héberger
+et exécuter le serveur backend de l'application sur un nouvel ordinateur.
+
+----------------------------------------------------------------
+COMMENT DÉMARRER LE SERVEUR SUR CE PC ?
+----------------------------------------------------------------
+
+Option 1 : Via l'application graphique (RECOMMANDÉ)
+---------------------------------------------------
+1. Double-cliquez sur :
+   👉 "DJERBA RENT A CAR - Serveur Manager.exe"
+
+2. Cliquez sur le bouton vert : "▶ DÉMARRER LE SERVEUR"
+   - Au tout premier lancement, l'application vérifie et installe
+     automatiquement toutes les dépendances nécessaires.
+   - Dès que le voyant passe au vert "SERVEUR EN LIGNE", votre
+     serveur est opérationnel !
+
+3. Pour créer un raccourci sur votre Bureau Windows :
+   👉 Double-cliquez sur "CREER_RACCOURCI_BUREAU.bat"
+
+
+Option 2 : Via la Console Interactive
+-------------------------------------
+1. Double-cliquez sur :
+   👉 "console.bat"
+2. Tapez 1 pour lancer le serveur avec Node.js.
+3. Tapez 3 pour lancer le serveur avec Docker (si Docker est installé).
+
+
+Option 3 : Via Docker (Serveur Dédié / Linux / Windows)
+------------------------------------------------------
+1. Assurez-vous que Docker Desktop est ouvert.
+2. Ouvrez le dossier "backend" et double-cliquez sur :
+   👉 "demarrer.bat" (ou exécutez "docker compose up -d")
+
+
+----------------------------------------------------------------
+COMMENT CONNECTER VOS PC CLIENTS / TABLETTES ?
+----------------------------------------------------------------
+1. Dans le "Serveur Manager", repérez l'adresse IP affichée
+   (Exemple : http://192.168.1.128:3000).
+   Cliquez sur "Copier API".
+
+2. Sur vos ordinateurs clients ou tablettes :
+   - Lancez l'application "DJERBA RENT A CAR".
+   - Sur l'écran de connexion, cliquez sur l'icône Serveur ⚙️ (en haut à droite).
+   - Sélectionnez "Réseau Local (LAN)" et collez l'adresse IP.
+   - Cliquez sur "Tester la connexion" (voyant vert) puis "Enregistrer".
+
+3. Pare-feu Windows :
+   Si les autres appareils ne parviennent pas à se connecter, faites un
+   clic droit puis "Exécuter en tant qu'administrateur" sur :
+   👉 "ACTIVER_RESEAU_LAN.bat"
+   Cela autorise automatiquement les ports 3000 et 5173 dans le pare-feu.
+
+================================================================
