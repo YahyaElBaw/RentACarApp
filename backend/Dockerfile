@@ -50,3 +50,4 @@ EXPOSE 3000
 
 # Démarrage du serveur NestJS
 CMD ["node", "dist/main"]
+

@@ -8,3 +8,4 @@ docker compose down
 echo.
 echo Le serveur Backend est arrêté.
 pause
+

@@ -73,3 +73,4 @@ Depuis n'importe quel autre ordinateur ou tablette sur le même réseau Wi-Fi / 
 | **Voir les logs en direct** | Double-clic sur `logs.bat` | `./logs.sh` ou `docker compose logs -f backend` |
 | **Arrêter le serveur** | Double-clic sur `arreter.bat` | `./arreter.sh` ou `docker compose down` |
 | **Vérifier l'état** | `docker ps` | `docker ps` |
+
