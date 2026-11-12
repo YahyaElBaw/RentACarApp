@@ -1,9 +1,21 @@
 import axios from 'axios';
 import router from '../router';
+import { getApiBaseUrl } from './serverConfig';
+
+export * from './serverConfig';
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000',
+  baseURL: getApiBaseUrl(),
 });
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('server-url-changed', (e: any) => {
+    if (e?.detail?.url) {
+      api.defaults.baseURL = e.detail.url;
+      console.log('🔄 API baseURL dynamically switched to:', e.detail.url);
+    }
+  });
+}
 
 api.interceptors.request.use((config) => {
   const token = sessionStorage.getItem('token');
@@ -261,7 +273,7 @@ export const databaseApi = {
 export const getImageUrl = (path: string) => {
   if (!path) return '';
   if (path.startsWith('http')) return path;
-  const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+  const baseUrl = getApiBaseUrl();
   return `${baseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
 };
 

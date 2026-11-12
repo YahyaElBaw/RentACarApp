@@ -4,6 +4,7 @@ import { io, Socket } from 'socket.io-client';
 import { useAuthStore } from './auth';
 import { useDataCacheStore } from './dataCache';
 import { presenceApi } from '../api';
+import { getApiBaseUrl } from '../api/serverConfig';
 
 export interface ActiveUser {
   socketId: string;
@@ -24,11 +25,24 @@ export const useSocketStore = defineStore('socket', () => {
   let presenceTimer: ReturnType<typeof setInterval> | null = null;
   let windowListenersAttached = false;
 
+  if (typeof window !== 'undefined' && !(window as any).__socketUrlListenerAttached) {
+    (window as any).__socketUrlListenerAttached = true;
+    window.addEventListener('server-url-changed', () => {
+      if (socket.value) {
+        console.log('🔄 Reconnecting Socket.IO to new server URL...');
+        socket.value.disconnect();
+        socket.value = null;
+        isConnected.value = false;
+        connect();
+      }
+    });
+  }
+
   function connect() {
     if (socket.value && socket.value.connected) return;
 
     const authStore = useAuthStore();
-    const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+    const backendUrl = getApiBaseUrl();
 
     socket.value = io(backendUrl, {
       transports: ['websocket', 'polling'],

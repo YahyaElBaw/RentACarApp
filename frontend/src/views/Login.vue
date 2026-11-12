@@ -2,10 +2,30 @@
 import { ref, reactive, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { Car, IdCard, Loader2, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X, Clock } from 'lucide-vue-next'
+import { Car, IdCard, Loader2, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X, Clock, Server } from 'lucide-vue-next'
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { getApiBaseUrl } from '@/api/serverConfig'
+import ServerConfigModal from '@/components/ServerConfigModal.vue'
+
+const showServerModal = ref(false)
+const currentServerUrl = ref(getApiBaseUrl())
+
+const currentServerModeLabel = computed(() => {
+  const url = currentServerUrl.value.toLowerCase()
+  if (url.includes('localhost') || url.includes('127.0.0.1')) return 'Localhost'
+  if (/192\.168\./.test(url) || /10\./.test(url)) return 'Réseau LAN'
+  return 'Cloud'
+})
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('server-url-changed', (e: any) => {
+    if (e?.detail?.url) {
+      currentServerUrl.value = e.detail.url
+    }
+  })
+}
 
 const router = useRouter()
 const route = useRoute()
@@ -153,13 +173,27 @@ const handleLogin = async () => {
             </form>
           </CardContent>
 
-          <CardFooter class="bg-slate-50/50 p-8 flex flex-col items-center border-t border-slate-100">
+          <CardFooter class="bg-slate-50/50 p-6 flex flex-col items-center gap-3 border-t border-slate-100">
+            <!-- Server Connection Picker Button -->
+            <button 
+              type="button" 
+              @click="showServerModal = true"
+              class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-black tracking-wider uppercase transition-all shadow-sm active:scale-95 cursor-pointer"
+            >
+              <div class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+              <Server class="w-3.5 h-3.5 text-indigo-600" />
+              <span>Serveur : <strong class="text-indigo-600">{{ currentServerModeLabel }}</strong></span>
+            </button>
+
             <p class="text-[9px] font-black text-slate-500 uppercase tracking-[0.3em] text-center leading-relaxed italic">
               Environnement Sécurisé • Accès Restreint<br/>
               © 2026 Fleet Authority System
             </p>
           </CardFooter>
         </Card>
+
+        <!-- Server Configuration Modal -->
+        <ServerConfigModal v-model="showServerModal" />
       </div>
     </transition>
   </div>

@@ -9,6 +9,19 @@ import { Label } from '@/components/ui/label'
 import { useAuthStore } from '@/stores/auth'
 import { Car, Users, Calculator, RefreshCw, AlertTriangle, FileText, Wrench, KeyRound, UserCircle2, Eye, EyeOff, Loader2, Gauge, Tags, X, Plus, Route, Trash2, RotateCcw, CheckSquare, Square, Search, BookOpen, Sliders, Database, Server, Activity, CheckCircle2, AlertCircle, ArrowRightLeft, HardDrive, Zap, Copy, Check, ShieldCheck, Power, Sparkles } from 'lucide-vue-next'
 import { useToast } from 'primevue/usetoast'
+import { getApiBaseUrl } from '@/api/serverConfig'
+import ServerConfigModal from '@/components/ServerConfigModal.vue'
+
+const showServerModal = ref(false)
+const currentServerUrl = ref(getApiBaseUrl())
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('server-url-changed', (e: any) => {
+    if (e?.detail?.url) {
+      currentServerUrl.value = e.detail.url
+    }
+  })
+}
 
 const authStore = useAuthStore()
 const toast = useToast()
@@ -949,6 +962,61 @@ const isClusterInSync = (cluster: any) => {
       <!-- BASES DE DONNÉES / MULTI-DB TAB (Super Admin only) -->
       <div v-if="activeTab === 'databases' && authStore.isSuperAdmin" class="space-y-8 animate-in slide-in-from-right-4 duration-500">
         
+        <!-- Backend Server & LAN Configuration Card -->
+        <Card class="border-indigo-100 shadow-xl shadow-indigo-900/5 bg-gradient-to-br from-white to-indigo-50/20 rounded-[2.5rem] overflow-hidden">
+          <CardHeader class="p-6 pb-4 border-b border-indigo-50">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-indigo-600/10 flex items-center justify-center text-indigo-600">
+                  <Server class="w-6 h-6" />
+                </div>
+                <div>
+                  <CardTitle class="text-lg font-black uppercase text-slate-900 tracking-tight">
+                    Hébergement &amp; Connexion Backend
+                  </CardTitle>
+                  <CardDescription class="text-xs font-semibold text-slate-500">
+                    Mode actif : <strong class="text-indigo-600 font-mono">{{ currentServerUrl }}</strong>
+                  </CardDescription>
+                </div>
+              </div>
+
+              <Button 
+                @click="showServerModal = true"
+                class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl h-10 px-5 text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-md shadow-indigo-600/20 cursor-pointer"
+              >
+                <Sliders class="w-4 h-4" />
+                Changer de Serveur (LAN / Localhost / Cloud)
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent class="p-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-start gap-3">
+                <Wifi class="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div class="space-y-1">
+                  <p class="text-xs font-black text-slate-900 uppercase">Partage Réseau Local (Wi-Fi / LAN)</p>
+                  <p class="text-[11px] text-slate-500 leading-relaxed font-medium">
+                    Pour accéder depuis les autres PC ou téléphones de l'agence, ouvrez leur navigateur sur :
+                  </p>
+                  <code class="inline-block px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-mono text-xs font-bold">
+                    http://192.168.1.128:5173
+                  </code>
+                </div>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-start gap-3">
+                <ShieldCheck class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
+                <div class="space-y-1">
+                  <p class="text-xs font-black text-slate-900 uppercase">Protection &amp; Indépendance</p>
+                  <p class="text-[11px] text-slate-500 leading-relaxed font-medium">
+                    En hébergeant le backend sur ce PC en LAN ou en local, vous ne dépendez plus des limites de Vercel. Les données restent sauvegardées et sécurisées sur MongoDB Atlas.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
         <!-- Header & Pool Controls Card -->
         <Card class="border-emerald-100 shadow-2xl shadow-emerald-900/5 bg-gradient-to-br from-white via-white to-emerald-50/30 rounded-[2.5rem] overflow-hidden">
           <CardHeader class="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white p-8">
@@ -1363,6 +1431,9 @@ const isClusterInSync = (cluster: any) => {
       </div>
 
     </div>
+
+    <!-- Server & Network Modal -->
+    <ServerConfigModal v-model="showServerModal" />
   </div>
 </template>
 <style scoped>
