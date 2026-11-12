@@ -73,6 +73,20 @@ namespace ServerManager
             this.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             this.BackColor = Color.FromArgb(248, 250, 252); // slate-50
 
+            try
+            {
+                using var stream = typeof(Form1).Assembly.GetManifestResourceStream("ServerManager.app.ico");
+                if (stream != null)
+                {
+                    this.Icon = new Icon(stream);
+                }
+                else
+                {
+                    this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                }
+            }
+            catch { }
+
             // Header Panel
             _pnlHeader = new Panel
             {
@@ -82,13 +96,25 @@ namespace ServerManager
                 Padding = new Padding(24, 12, 24, 12)
             };
 
+            var picLogo = new PictureBox
+            {
+                Size = new Size(46, 46),
+                Location = new Point(20, 13),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = Color.Transparent
+            };
+            if (this.Icon != null)
+            {
+                picLogo.Image = this.Icon.ToBitmap();
+            }
+
             _lblTitle = new Label
             {
                 Text = "DJERBA RENT A CAR",
                 Font = new Font("Segoe UI", 15f, FontStyle.Bold),
                 ForeColor = Color.White,
                 AutoSize = true,
-                Location = new Point(24, 12)
+                Location = new Point(76, 12)
             };
 
             _lblVersion = new Label
@@ -97,7 +123,7 @@ namespace ServerManager
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(99, 102, 241), // indigo-500
                 AutoSize = true,
-                Location = new Point(235, 17)
+                Location = new Point(288, 17)
             };
 
             _lblSubtitle = new Label
@@ -106,10 +132,10 @@ namespace ServerManager
                 Font = new Font("Segoe UI", 9f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(148, 163, 184), // slate-400
                 AutoSize = true,
-                Location = new Point(25, 40)
+                Location = new Point(78, 40)
             };
 
-            _pnlHeader.Controls.AddRange(new Control[] { _lblTitle, _lblVersion, _lblSubtitle });
+            _pnlHeader.Controls.AddRange(new Control[] { picLogo, _lblTitle, _lblVersion, _lblSubtitle });
 
             // Status Card Panel
             _pnlStatusCard = new Panel

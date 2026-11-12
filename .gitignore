@@ -16,4 +16,5 @@ frontend/release/
 release-server-manager/
 tools/**/bin/
 tools/**/obj/
+tools/**/publish/
 *.exe

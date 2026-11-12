@@ -1,8 +1,33 @@
 @echo off
-title Compilation ServerManager
+title Compilation - DJERBA RENT A CAR Serveur Manager
 cd /d "%~dp0"
-echo Compilation de DJERBA RENT A CAR - Serveur Manager en cours...
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o "../../"
+
+echo ========================================================
+echo   COMPILATION DU SERVEUR MANAGER (C# .NET)
+echo ========================================================
 echo.
-echo Fini ! Fichier genere a la racine : DJERBA RENT A CAR - Serveur Manager.exe
+
+echo [1/2] Publication du projet en executable autonome...
+dotnet publish ServerManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o "publish"
+
+if %errorlevel% neq 0 (
+    echo.
+    echo [ERREUR] Echec de la compilation.
+    pause
+    exit /b %errorlevel%
+)
+
+echo.
+echo [2/2] Deploiement des executables...
+copy /y "publish\ServerManager.exe" "..\..\DJERBA RENT A CAR - Serveur Manager.exe" >nul
+copy /y "publish\ServerManager.exe" "..\..\backend\DJERBA RENT A CAR - Serveur Manager.exe" >nul
+
+echo.
+echo ========================================================
+echo   SUCCES !
+echo   Executable genere avec son icone :
+echo   - Racine  : DJERBA RENT A CAR - Serveur Manager.exe
+echo   - Backend : backend\DJERBA RENT A CAR - Serveur Manager.exe
+echo ========================================================
+echo.
 pause

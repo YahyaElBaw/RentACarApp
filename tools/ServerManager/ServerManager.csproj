@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <StartupObject>ServerManager.Program</StartupObject>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>DJERBA RENT A CAR - Serveur Manager</AssemblyTitle>
     <Product>DJERBA RENT A CAR - Serveur Manager</Product>
@@ -14,5 +15,9 @@
     <AssemblyVersion>3.5.1.0</AssemblyVersion>
     <FileVersion>3.5.1.0</FileVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="app.ico" />
+  </ItemGroup>
 
 </Project>
