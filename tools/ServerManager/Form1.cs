@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -22,37 +23,56 @@ namespace ServerManager
 
     public partial class Form1 : Form
     {
-        private ServerState _state = ServerState.Stopped;
+        private ServerState _serverState = ServerState.Stopped;
         private Process? _serverProcess = null;
+        private Process? _webPreviewProcess = null;
         private readonly System.Windows.Forms.Timer _healthTimer = new();
         private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(2) };
-        private string _backendDirectory = "";
+        
+        private string _rootDir = "";
+        private string _backendDir = "";
         private string _localIp = "127.0.0.1";
 
         // UI Controls
         private Panel _pnlHeader = null!;
+        private PictureBox _picLogo = null!;
         private Label _lblTitle = null!;
-        private Label _lblSubtitle = null!;
         private Label _lblVersion = null!;
+        private Label _lblSubtitle = null!;
 
-        private Panel _pnlStatusCard = null!;
-        private Label _lblStatusBadge = null!;
-        private Label _lblStatusDetails = null!;
-        private Label _lblIpAddress = null!;
-        private Button _btnCopyIp = null!;
-        private Button _btnTestBrowser = null!;
+        // Network Card
+        private Panel _pnlNetwork = null!;
+        private Label _lblLanInfo = null!;
+        private Label _lblApiUrl = null!;
+        private Button _btnCopyApi = null!;
+        private Label _lblWebUrl = null!;
+        private Button _btnCopyWeb = null!;
 
-        private Panel _pnlControls = null!;
-        private Button _btnStart = null!;
-        private Button _btnStop = null!;
-        private Button _btnRestart = null!;
+        // Server Card
+        private GroupBox _grpServer = null!;
+        private Label _lblServerBadge = null!;
+        private Label _lblServerDetails = null!;
+        private Button _btnStartServer = null!;
+        private Button _btnStopServer = null!;
+        private Button _btnRestartServer = null!;
+
+        // Client Card
+        private GroupBox _grpClient = null!;
+        private Button _btnLaunchDesktop = null!;
+        private Button _btnLaunchWeb = null!;
+        private Button _btnStopWeb = null!;
+
+        // Maintenance Card
+        private GroupBox _grpTools = null!;
+        private Button _btnInstallDeps = null!;
         private Button _btnFirewall = null!;
-        private Button _btnReinstall = null!;
+        private Button _btnPingTest = null!;
 
+        // Logs Console
         private Panel _pnlLogHeader = null!;
         private Label _lblLogTitle = null!;
-        private Button _btnClearLogs = null!;
         private CheckBox _chkAutoScroll = null!;
+        private Button _btnClearLogs = null!;
         private RichTextBox _rtbLogs = null!;
 
         private StatusStrip _statusStrip = null!;
@@ -61,240 +81,353 @@ namespace ServerManager
         public Form1()
         {
             InitializeComponentManual();
-            InitializeServerManager();
+            InitializeLauncher();
         }
 
         private void InitializeComponentManual()
         {
-            this.Text = "DJERBA RENT A CAR - Serveur Manager";
-            this.Size = new Size(920, 680);
-            this.MinimumSize = new Size(820, 580);
+            this.Text = "DJERBA RENT A CAR - Lanceur & Contrôleur Serveur";
+            this.Size = new Size(960, 760);
+            this.MinimumSize = new Size(880, 680);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             this.BackColor = Color.FromArgb(248, 250, 252); // slate-50
 
+            // Load application icon
             try
             {
                 using var stream = typeof(Form1).Assembly.GetManifestResourceStream("ServerManager.app.ico");
-                if (stream != null)
-                {
-                    this.Icon = new Icon(stream);
-                }
-                else
-                {
-                    this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-                }
+                if (stream != null) this.Icon = new Icon(stream);
+                else this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             }
             catch { }
 
-            // Header Panel
+            // ==========================================
+            // HEADER PANEL
+            // ==========================================
             _pnlHeader = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 72,
+                Height = 74,
                 BackColor = Color.FromArgb(15, 23, 42), // slate-900
-                Padding = new Padding(24, 12, 24, 12)
+                Padding = new Padding(20, 12, 20, 12)
             };
 
-            var picLogo = new PictureBox
+            _picLogo = new PictureBox
             {
-                Size = new Size(46, 46),
+                Size = new Size(48, 48),
                 Location = new Point(20, 13),
                 SizeMode = PictureBoxSizeMode.Zoom,
                 BackColor = Color.Transparent
             };
-            if (this.Icon != null)
-            {
-                picLogo.Image = this.Icon.ToBitmap();
-            }
+            if (this.Icon != null) _picLogo.Image = this.Icon.ToBitmap();
 
             _lblTitle = new Label
             {
                 Text = "DJERBA RENT A CAR",
-                Font = new Font("Segoe UI", 15f, FontStyle.Bold),
+                Font = new Font("Segoe UI", 16f, FontStyle.Bold),
                 ForeColor = Color.White,
                 AutoSize = true,
-                Location = new Point(76, 12)
+                Location = new Point(78, 12)
             };
 
             _lblVersion = new Label
             {
-                Text = "v3.5.1 - LAN SERVEUR",
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Text = "v3.5.1  •  LANCEUR & SERVEUR LAN",
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(99, 102, 241), // indigo-500
                 AutoSize = true,
-                Location = new Point(288, 17)
+                Location = new Point(310, 18)
             };
 
             _lblSubtitle = new Label
             {
-                Text = "Gestionnaire autonome et panneau de contrôle du serveur backend",
+                Text = "Gestionnaire tout-en-un : Démarrage du Serveur Backend, Détection IP LAN & Lancement Client",
                 Font = new Font("Segoe UI", 9f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(148, 163, 184), // slate-400
                 AutoSize = true,
-                Location = new Point(78, 40)
+                Location = new Point(80, 42)
             };
 
-            _pnlHeader.Controls.AddRange(new Control[] { picLogo, _lblTitle, _lblVersion, _lblSubtitle });
+            _pnlHeader.Controls.AddRange(new Control[] { _picLogo, _lblTitle, _lblVersion, _lblSubtitle });
 
-            // Status Card Panel
-            _pnlStatusCard = new Panel
+            // ==========================================
+            // NETWORK BANNER PANEL
+            // ==========================================
+            _pnlNetwork = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 88,
-                BackColor = Color.White,
-                Padding = new Padding(20, 14, 20, 14)
+                Height = 62,
+                BackColor = Color.FromArgb(238, 242, 255), // indigo-50
+                Padding = new Padding(20, 10, 20, 10)
             };
 
-            _lblStatusBadge = new Label
+            _lblLanInfo = new Label
             {
-                Text = "● SERVEUR ARRÊTÉ",
-                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(220, 38, 38), // red-600
-                BackColor = Color.FromArgb(254, 226, 226), // red-100
-                AutoSize = false,
-                Size = new Size(200, 34),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Location = new Point(24, 16)
-            };
-
-            _lblIpAddress = new Label
-            {
-                Text = "Adresse LAN : Détection en cours...",
-                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(30, 41, 59),
+                Text = "🌐 RÉSEAU LOCAL (LAN) DÉTECTÉ :",
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(49, 46, 129), // indigo-900
                 AutoSize = true,
-                Location = new Point(240, 14)
+                Location = new Point(20, 12)
             };
 
-            _lblStatusDetails = new Label
+            _lblApiUrl = new Label
             {
-                Text = "Cliquez sur 'Démarrer le Serveur' pour lancer le backend et écouter sur le réseau local.",
+                Text = "API Backend : http://127.0.0.1:3000",
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(67, 56, 202), // indigo-700
+                AutoSize = true,
+                Location = new Point(20, 32)
+            };
+
+            _btnCopyApi = new Button
+            {
+                Text = "📋 Copier API",
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(100, 116, 139),
+                Size = new Size(100, 26),
+                Location = new Point(330, 28),
+                BackColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand
+            };
+            _btnCopyApi.FlatAppearance.BorderColor = Color.FromArgb(199, 210, 254);
+            _btnCopyApi.Click += (s, e) => CopyToClipboard($"http://{_localIp}:3000", "URL API Backend");
+
+            _lblWebUrl = new Label
+            {
+                Text = "Accès Web : http://127.0.0.1:5173",
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(15, 118, 110), // teal-700
                 AutoSize = true,
-                Location = new Point(240, 36)
+                Location = new Point(470, 32)
             };
 
-            _btnCopyIp = new Button
+            _btnCopyWeb = new Button
             {
-                Text = "📋 Copier URL",
-                Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                Size = new Size(110, 32),
-                Location = new Point(640, 16),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                BackColor = Color.FromArgb(241, 245, 249),
+                Text = "📋 Copier Web",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                Size = new Size(105, 26),
+                Location = new Point(760, 28),
+                BackColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand
             };
-            _btnCopyIp.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
-            _btnCopyIp.Click += (s, e) => CopyIpToClipboard();
+            _btnCopyWeb.FlatAppearance.BorderColor = Color.FromArgb(153, 246, 228);
+            _btnCopyWeb.Click += (s, e) => CopyToClipboard($"http://{_localIp}:5173", "URL Web Client");
 
-            _btnTestBrowser = new Button
-            {
-                Text = "🌐 Tester (Navigateur)",
-                Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                Size = new Size(145, 32),
-                Location = new Point(760, 16),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                BackColor = Color.FromArgb(241, 245, 249),
-                FlatStyle = FlatStyle.Flat,
-                Cursor = Cursors.Hand
-            };
-            _btnTestBrowser.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
-            _btnTestBrowser.Click += (s, e) => OpenInBrowser();
-
-            _pnlStatusCard.Controls.AddRange(new Control[] {
-                _lblStatusBadge, _lblIpAddress, _lblStatusDetails, _btnCopyIp, _btnTestBrowser
+            _pnlNetwork.Controls.AddRange(new Control[] {
+                _lblLanInfo, _lblApiUrl, _btnCopyApi, _lblWebUrl, _btnCopyWeb
             });
 
-            // Action Controls Panel
-            _pnlControls = new Panel
+            // ==========================================
+            // ACTION PANELS (SERVER + CLIENT + TOOLS)
+            // ==========================================
+            Panel pnlActionGrid = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 64,
+                Height = 158,
                 BackColor = Color.FromArgb(248, 250, 252),
-                Padding = new Padding(24, 10, 24, 10)
+                Padding = new Padding(16, 8, 16, 8)
             };
 
-            _btnStart = new Button
+            // Group 1: Serveur Backend
+            _grpServer = new GroupBox
             {
-                Text = "▶  DÉMARRER LE SERVEUR",
-                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+                Text = " 🖥️ SERVEUR BACKEND (API & BASE DE DONNÉES) ",
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(30, 41, 59),
+                Size = new Size(380, 140),
+                Location = new Point(16, 6)
+            };
+
+            _lblServerBadge = new Label
+            {
+                Text = "● SERVEUR ARRÊTÉ",
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(220, 38, 38),
+                BackColor = Color.FromArgb(254, 226, 226),
+                AutoSize = false,
+                Size = new Size(180, 28),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(16, 26)
+            };
+
+            _lblServerDetails = new Label
+            {
+                Text = "Port 3000 libre. Prêt à démarrer.",
+                Font = new Font("Segoe UI", 8f, FontStyle.Regular),
+                ForeColor = Color.FromArgb(100, 116, 139),
+                AutoSize = true,
+                Location = new Point(16, 58)
+            };
+
+            _btnStartServer = new Button
+            {
+                Text = "▶ DÉMARRER",
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
                 ForeColor = Color.White,
                 BackColor = Color.FromArgb(16, 185, 129), // emerald-500
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(230, 44),
-                Location = new Point(24, 10),
+                Size = new Size(130, 42),
+                Location = new Point(16, 84),
                 Cursor = Cursors.Hand
             };
-            _btnStart.FlatAppearance.BorderSize = 0;
-            _btnStart.Click += async (s, e) => await StartServerAsync();
+            _btnStartServer.FlatAppearance.BorderSize = 0;
+            _btnStartServer.Click += async (s, e) => await StartServerAsync();
 
-            _btnStop = new Button
+            _btnStopServer = new Button
             {
-                Text = "⏹  ARRÊTER",
-                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                Text = "⏹ ARRÊTER",
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 ForeColor = Color.White,
                 BackColor = Color.FromArgb(239, 68, 68), // red-500
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(130, 44),
-                Location = new Point(265, 10),
+                Size = new Size(100, 42),
+                Location = new Point(152, 84),
                 Enabled = false,
                 Cursor = Cursors.Hand
             };
-            _btnStop.FlatAppearance.BorderSize = 0;
-            _btnStop.Click += (s, e) => StopServer();
+            _btnStopServer.FlatAppearance.BorderSize = 0;
+            _btnStopServer.Click += (s, e) => StopServer();
 
-            _btnRestart = new Button
+            _btnRestartServer = new Button
             {
-                Text = "🔄  REDÉMARRER",
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Text = "🔄",
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(30, 41, 59),
                 BackColor = Color.FromArgb(226, 232, 240),
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(140, 44),
-                Location = new Point(405, 10),
+                Size = new Size(45, 42),
+                Location = new Point(258, 84),
                 Enabled = false,
                 Cursor = Cursors.Hand
             };
-            _btnRestart.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
-            _btnRestart.Click += async (s, e) => { StopServer(); await Task.Delay(1000); await StartServerAsync(); };
+            _btnRestartServer.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+            _btnRestartServer.Click += async (s, e) => { StopServer(); await Task.Delay(1000); await StartServerAsync(); };
+
+            _grpServer.Controls.AddRange(new Control[] {
+                _lblServerBadge, _lblServerDetails, _btnStartServer, _btnStopServer, _btnRestartServer
+            });
+
+            // Group 2: Client Application
+            _grpClient = new GroupBox
+            {
+                Text = " 💻 APPLICATION CLIENT (FRONTEND) ",
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(30, 41, 59),
+                Size = new Size(310, 140),
+                Location = new Point(406, 6)
+            };
+
+            _btnLaunchDesktop = new Button
+            {
+                Text = "🚀 Lancer App Bureau",
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = Color.White,
+                BackColor = Color.FromArgb(79, 70, 229), // indigo-600
+                FlatStyle = FlatStyle.Flat,
+                Size = new Size(270, 38),
+                Location = new Point(20, 26),
+                Cursor = Cursors.Hand
+            };
+            _btnLaunchDesktop.FlatAppearance.BorderSize = 0;
+            _btnLaunchDesktop.Click += (s, e) => LaunchDesktopClient();
+
+            _btnLaunchWeb = new Button
+            {
+                Text = "🌐 Ouvrir Client Web",
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(15, 118, 110),
+                BackColor = Color.FromArgb(240, 253, 250),
+                FlatStyle = FlatStyle.Flat,
+                Size = new Size(180, 36),
+                Location = new Point(20, 70),
+                Cursor = Cursors.Hand
+            };
+            _btnLaunchWeb.FlatAppearance.BorderColor = Color.FromArgb(153, 246, 228);
+            _btnLaunchWeb.Click += async (s, e) => await StartWebClientAsync();
+
+            _btnStopWeb = new Button
+            {
+                Text = "⏹ Web",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                ForeColor = Color.FromArgb(220, 38, 38),
+                BackColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Size = new Size(82, 36),
+                Location = new Point(208, 70),
+                Cursor = Cursors.Hand
+            };
+            _btnStopWeb.FlatAppearance.BorderColor = Color.FromArgb(254, 202, 202);
+            _btnStopWeb.Click += (s, e) => StopWebClient();
+
+            _grpClient.Controls.AddRange(new Control[] {
+                _btnLaunchDesktop, _btnLaunchWeb, _btnStopWeb
+            });
+
+            // Group 3: Outils & Pare-feu
+            _grpTools = new GroupBox
+            {
+                Text = " 🛠️ MAINTENANCE ",
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(30, 41, 59),
+                Size = new Size(204, 140),
+                Location = new Point(726, 6)
+            };
 
             _btnFirewall = new Button
             {
-                Text = "🛡️  Ouvrir Pare-Feu",
-                Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(51, 65, 85),
+                Text = "🛡️ Ouvrir Pare-Feu",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                ForeColor = Color.FromArgb(30, 41, 59),
                 BackColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(140, 44),
-                Location = new Point(555, 10),
+                Size = new Size(170, 34),
+                Location = new Point(16, 24),
                 Cursor = Cursors.Hand
             };
             _btnFirewall.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
-            _btnFirewall.Click += (s, e) => ConfigureFirewall();
+            _btnFirewall.Click += (s, e) => ConfigureFirewallPorts();
 
-            _btnReinstall = new Button
+            _btnInstallDeps = new Button
             {
-                Text = "📦  Réinstaller Dépendances",
-                Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(71, 85, 105),
+                Text = "📦 Installer Dépendances",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                ForeColor = Color.FromArgb(30, 41, 59),
                 BackColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(180, 44),
-                Location = new Point(705, 10),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Size = new Size(170, 34),
+                Location = new Point(16, 62),
                 Cursor = Cursors.Hand
             };
-            _btnReinstall.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
-            _btnReinstall.Click += async (s, e) => await ForceReinstallAsync();
+            _btnInstallDeps.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+            _btnInstallDeps.Click += async (s, e) => await AutoInstallAllDependenciesAsync(true);
 
-            _pnlControls.Controls.AddRange(new Control[] {
-                _btnStart, _btnStop, _btnRestart, _btnFirewall, _btnReinstall
+            _btnPingTest = new Button
+            {
+                Text = "🔍 Tester API (Ping)",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                ForeColor = Color.FromArgb(30, 41, 59),
+                BackColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Size = new Size(170, 30),
+                Location = new Point(16, 100),
+                Cursor = Cursors.Hand
+            };
+            _btnPingTest.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+            _btnPingTest.Click += async (s, e) => await TestApiPingAsync();
+
+            _grpTools.Controls.AddRange(new Control[] {
+                _btnFirewall, _btnInstallDeps, _btnPingTest
             });
 
-            // Log Header Panel
+            pnlActionGrid.Controls.AddRange(new Control[] {
+                _grpServer, _grpClient, _grpTools
+            });
+
+            // ==========================================
+            // LOG CONSOLE HEADER
+            // ==========================================
             _pnlLogHeader = new Panel
             {
                 Dock = DockStyle.Top,
@@ -305,7 +438,7 @@ namespace ServerManager
 
             _lblLogTitle = new Label
             {
-                Text = "JOURNAL D'EXÉCUTION DU SERVEUR (LOGS EN TEMPS RÉEL) :",
+                Text = "CONSOLE DES LOGS EN TEMPS RÉEL :",
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(203, 213, 225),
                 AutoSize = true,
@@ -319,7 +452,7 @@ namespace ServerManager
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(203, 213, 225),
                 AutoSize = true,
-                Location = new Point(700, 8),
+                Location = new Point(740, 8),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
 
@@ -331,7 +464,7 @@ namespace ServerManager
                 BackColor = Color.FromArgb(51, 65, 85),
                 FlatStyle = FlatStyle.Flat,
                 Size = new Size(70, 24),
-                Location = new Point(830, 6),
+                Location = new Point(865, 6),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
                 Cursor = Cursors.Hand
             };
@@ -342,7 +475,9 @@ namespace ServerManager
                 _lblLogTitle, _chkAutoScroll, _btnClearLogs
             });
 
-            // Log Console RichTextBox
+            // ==========================================
+            // LOG CONSOLE RICHTEXTBOX
+            // ==========================================
             _rtbLogs = new RichTextBox
             {
                 Dock = DockStyle.Fill,
@@ -356,47 +491,54 @@ namespace ServerManager
             };
 
             // Status Strip
-            _statusStrip = new StatusStrip
-            {
-                BackColor = Color.FromArgb(241, 245, 249)
-            };
+            _statusStrip = new StatusStrip { BackColor = Color.FromArgb(241, 245, 249) };
             _statusLabel = new ToolStripStatusLabel
             {
-                Text = "Prêt. Cliquez sur Démarrer pour lancer le serveur backend.",
+                Text = "Prêt. Cliquez sur 'DÉMARRER' pour lancer le serveur backend.",
                 ForeColor = Color.FromArgb(71, 85, 105)
             };
             _statusStrip.Items.Add(_statusLabel);
 
-            // Add all controls to Form
+            // Assemble Form
             this.Controls.Add(_rtbLogs);
             this.Controls.Add(_pnlLogHeader);
-            this.Controls.Add(_pnlControls);
-            this.Controls.Add(_pnlStatusCard);
+            this.Controls.Add(pnlActionGrid);
+            this.Controls.Add(_pnlNetwork);
             this.Controls.Add(_pnlHeader);
             this.Controls.Add(_statusStrip);
 
             this.FormClosing += Form1_FormClosing;
         }
 
-        private void InitializeServerManager()
+        private void InitializeLauncher()
         {
-            _backendDirectory = FindBackendDirectory();
-            _localIp = DetectLocalIp();
-            _lblIpAddress.Text = $"Adresse LAN : http://{_localIp}:3000";
+            _rootDir = FindProjectRootDirectory();
+            _backendDir = Path.Combine(_rootDir, "backend");
+            _localIp = DetectBestLanIp();
 
-            Log("[SERVEUR MANAGER] Application démarrée.");
-            Log($"Dossier Backend : {_backendDirectory}");
-            Log($"Adresse IP Locale détectée : {_localIp}");
+            // Refresh UI with auto-detected IP
+            _lblApiUrl.Text = $"API Backend : http://{_localIp}:3000";
+            _lblWebUrl.Text = $"Accès Web : http://{_localIp}:5173";
 
-            // Configure health timer (checks every 2 seconds when running)
-            _healthTimer.Interval = 2000;
+            Log("================================================================");
+            Log("  DJERBA RENT A CAR - LANCEUR & GESTIONNAIRE SERVEUR");
+            Log("================================================================");
+            Log($"Dossier Projet   : {_rootDir}");
+            Log($"Dossier Backend  : {_backendDir}");
+            Log($"Adresse IP LAN   : {_localIp}");
+
+            // Automatically synchronize LAN IP into frontend configuration files
+            SyncLanIpConfiguration(_localIp);
+
+            // Configure health monitoring timer
+            _healthTimer.Interval = 2500;
             _healthTimer.Tick += async (s, e) => await CheckServerHealthAsync();
 
-            // Check if server is already running on port 3000
+            // Check if backend port 3000 is already running
             if (IsPortOccupied(3000))
             {
-                Log("[INFO] Un service écoute déjà sur le port 3000.");
-                SetServerState(ServerState.Running, "En ligne (Processus existant détecté)");
+                Log("[INFO] Un serveur backend est déjà en cours d'exécution sur le port 3000.");
+                SetServerState(ServerState.Running, "En ligne (Serveur existant détecté)");
                 _healthTimer.Start();
             }
             else
@@ -405,166 +547,141 @@ namespace ServerManager
             }
         }
 
+        private void SyncLanIpConfiguration(string ip)
+        {
+            try
+            {
+                string json = $"{{\n  \"lanIp\": \"{ip}\",\n  \"apiUrl\": \"http://{ip}:3000\",\n  \"webUrl\": \"http://{ip}:5173\",\n  \"updatedAt\": \"{DateTime.UtcNow:O}\"\n}}";
+
+                // 1. frontend/public/server-config.json
+                string fePublic = Path.Combine(_rootDir, "frontend", "public", "server-config.json");
+                Directory.CreateDirectory(Path.GetDirectoryName(fePublic)!);
+                File.WriteAllText(fePublic, json);
+
+                // 2. frontend/dist/server-config.json (if built)
+                string feDist = Path.Combine(_rootDir, "frontend", "dist", "server-config.json");
+                if (Directory.Exists(Path.GetDirectoryName(feDist)!))
+                {
+                    File.WriteAllText(feDist, json);
+                }
+
+                // 3. backend/public/server-config.json
+                string bePublic = Path.Combine(_backendDir, "public", "server-config.json");
+                Directory.CreateDirectory(Path.GetDirectoryName(bePublic)!);
+                File.WriteAllText(bePublic, json);
+
+                // 4. frontend/.env.local (takes precedence in Vite)
+                string feEnvLocal = Path.Combine(_rootDir, "frontend", ".env.local");
+                File.WriteAllText(feEnvLocal, $"VITE_API_URL=http://{ip}:3000\n");
+
+                Log($"✓ Configuration IP synchronisée : http://{ip}:3000");
+            }
+            catch (Exception ex)
+            {
+                Log($"[INFO] Synchronisation config IP : {ex.Message}");
+            }
+        }
+
         private void SetServerState(ServerState state, string details)
         {
-            _state = state;
-            _lblStatusDetails.Text = details;
+            _serverState = state;
+            _lblServerDetails.Text = details;
             _statusLabel.Text = details;
 
             switch (state)
             {
                 case ServerState.Stopped:
-                    _lblStatusBadge.Text = "● SERVEUR ARRÊTÉ";
-                    _lblStatusBadge.ForeColor = Color.FromArgb(220, 38, 38);
-                    _lblStatusBadge.BackColor = Color.FromArgb(254, 226, 226);
-                    _btnStart.Enabled = true;
-                    _btnStop.Enabled = false;
-                    _btnRestart.Enabled = false;
-                    _btnReinstall.Enabled = true;
+                    _lblServerBadge.Text = "● SERVEUR ARRÊTÉ";
+                    _lblServerBadge.ForeColor = Color.FromArgb(220, 38, 38);
+                    _lblServerBadge.BackColor = Color.FromArgb(254, 226, 226);
+                    _btnStartServer.Enabled = true;
+                    _btnStopServer.Enabled = false;
+                    _btnRestartServer.Enabled = false;
                     _healthTimer.Stop();
                     break;
 
                 case ServerState.Starting:
-                    _lblStatusBadge.Text = "● INITIALISATION...";
-                    _lblStatusBadge.ForeColor = Color.FromArgb(217, 119, 6);
-                    _lblStatusBadge.BackColor = Color.FromArgb(254, 243, 199);
-                    _btnStart.Enabled = false;
-                    _btnStop.Enabled = true;
-                    _btnRestart.Enabled = false;
-                    _btnReinstall.Enabled = false;
+                    _lblServerBadge.Text = "● DÉMARRAGE...";
+                    _lblServerBadge.ForeColor = Color.FromArgb(217, 119, 6);
+                    _lblServerBadge.BackColor = Color.FromArgb(254, 243, 199);
+                    _btnStartServer.Enabled = false;
+                    _btnStopServer.Enabled = true;
+                    _btnRestartServer.Enabled = false;
                     break;
 
                 case ServerState.Running:
-                    _lblStatusBadge.Text = "● SERVEUR EN LIGNE";
-                    _lblStatusBadge.ForeColor = Color.FromArgb(22, 163, 74);
-                    _lblStatusBadge.BackColor = Color.FromArgb(220, 252, 231);
-                    _btnStart.Enabled = false;
-                    _btnStop.Enabled = true;
-                    _btnRestart.Enabled = true;
-                    _btnReinstall.Enabled = false;
+                    _lblServerBadge.Text = "● SERVEUR EN LIGNE";
+                    _lblServerBadge.ForeColor = Color.FromArgb(22, 163, 74);
+                    _lblServerBadge.BackColor = Color.FromArgb(220, 252, 231);
+                    _btnStartServer.Enabled = false;
+                    _btnStopServer.Enabled = true;
+                    _btnRestartServer.Enabled = true;
                     _healthTimer.Start();
                     break;
 
                 case ServerState.Stopping:
-                    _lblStatusBadge.Text = "● ARRÊT EN COURS...";
-                    _lblStatusBadge.ForeColor = Color.FromArgb(100, 116, 139);
-                    _lblStatusBadge.BackColor = Color.FromArgb(241, 245, 249);
-                    _btnStart.Enabled = false;
-                    _btnStop.Enabled = false;
-                    _btnRestart.Enabled = false;
-                    _btnReinstall.Enabled = false;
+                    _lblServerBadge.Text = "● ARRÊT EN COURS...";
+                    _lblServerBadge.ForeColor = Color.FromArgb(100, 116, 139);
+                    _lblServerBadge.BackColor = Color.FromArgb(241, 245, 249);
+                    _btnStartServer.Enabled = false;
+                    _btnStopServer.Enabled = false;
+                    _btnRestartServer.Enabled = false;
                     break;
             }
         }
 
         private async Task StartServerAsync()
         {
-            if (_state == ServerState.Running || _state == ServerState.Starting) return;
+            if (_serverState == ServerState.Running || _serverState == ServerState.Starting) return;
 
-            SetServerState(ServerState.Starting, "Vérification des composants requis...");
-            Log("========================================================");
-            Log("🚀 LANCEMENT DU SERVEUR BACKEND");
-            Log("========================================================");
+            SetServerState(ServerState.Starting, "Vérification des dépendances...");
+            Log("================================================================");
+            Log("🚀 DÉMARRAGE DU SERVEUR BACKEND");
+            Log("================================================================");
 
             // Step 1: Detect Node.js
             string? nodePath = FindNodeExecutable();
             if (string.IsNullOrEmpty(nodePath))
             {
-                Log("[ERREUR CRITIQUE] Node.js n'a pas été trouvé sur votre ordinateur !");
-                MessageBox.Show(
-                    "Node.js est nécessaire pour exécuter le serveur backend.\n\n" +
-                    "Veuillez télécharger et installer Node.js (version LTS) depuis :\n" +
-                    "https://nodejs.org\n\n" +
-                    "Une fois installé, relancez cette application.",
+                Log("[ERREUR] Node.js est introuvable sur cet ordinateur !");
+                var res = MessageBox.Show(
+                    "Node.js est obligatoire pour faire fonctionner le serveur backend.\n\n" +
+                    "Voulez-vous ouvrir la page officielle de téléchargement de Node.js (https://nodejs.org) ?",
                     "Node.js Manquant",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning
                 );
-                SetServerState(ServerState.Stopped, "Node.js introuvable");
+                if (res == DialogResult.Yes)
+                {
+                    OpenBrowserUrl("https://nodejs.org/en/download");
+                }
+                SetServerState(ServerState.Stopped, "Node.js manquant");
                 return;
             }
-            Log($"✓ Node.js détecté : {nodePath}");
 
-            // Step 2: Check & Copy .env
-            string envFile = Path.Combine(_backendDirectory, ".env");
-            string envExample = Path.Combine(_backendDirectory, ".env.example");
-            if (!File.Exists(envFile))
+            // Step 2: Auto-install any missing dependencies and build artifacts
+            bool depsReady = await AutoInstallAllDependenciesAsync(false);
+            if (!depsReady)
             {
-                if (File.Exists(envExample))
-                {
-                    Log("[CONFIG] Création automatique de .env depuis .env.example...");
-                    try
-                    {
-                        File.Copy(envExample, envFile);
-                        Log("✓ Fichier .env configuré avec succès.");
-                    }
-                    catch (Exception ex)
-                    {
-                        Log($"[AVERTISSEMENT] Impossible de créer .env : {ex.Message}");
-                    }
-                }
-                else
-                {
-                    Log("[AVERTISSEMENT] Fichier .env absent.");
-                }
+                SetServerState(ServerState.Stopped, "Échec de l'installation des dépendances");
+                return;
             }
 
-            // Step 3: Check node_modules (Auto-install on first run!)
-            string nodeModules = Path.Combine(_backendDirectory, "node_modules");
-            if (!Directory.Exists(nodeModules))
-            {
-                SetServerState(ServerState.Starting, "Premier lancement : Installation des dépendances npm...");
-                Log("========================================================");
-                Log("📦 PREMIER LANCEMENT DÉTECTÉ : INSTALLATION DES DÉPENDANCES");
-                Log("Veuillez patienter pendant l'installation (1 à 2 minutes)...");
-                Log("========================================================");
+            // Step 3: Refresh and sync LAN IP
+            _localIp = DetectBestLanIp();
+            SyncLanIpConfiguration(_localIp);
 
-                bool installSuccess = await RunProcessWithLogsAsync("npm.cmd", "ci", _backendDirectory);
-                if (!installSuccess)
-                {
-                    Log("[INFO] Essai alternatif avec 'npm install'...");
-                    installSuccess = await RunProcessWithLogsAsync("npm.cmd", "install", _backendDirectory);
-                }
-
-                if (!installSuccess || !Directory.Exists(nodeModules))
-                {
-                    Log("[ERREUR] L'installation des dépendances npm a échoué.");
-                    SetServerState(ServerState.Stopped, "Erreur npm install");
-                    return;
-                }
-                Log("✓ Dépendances installées avec succès.");
-            }
-
-            // Step 4: Check dist/main.js (Auto-build on first run!)
-            string distMain = Path.Combine(_backendDirectory, "dist", "main.js");
-            if (!File.Exists(distMain))
-            {
-                SetServerState(ServerState.Starting, "Premier lancement : Compilation TypeScript...");
-                Log("========================================================");
-                Log("🔨 COMPILATION DU PROJET (npm run build)");
-                Log("========================================================");
-
-                bool buildSuccess = await RunProcessWithLogsAsync("npm.cmd", "run build", _backendDirectory);
-                if (!buildSuccess || !File.Exists(distMain))
-                {
-                    Log("[ERREUR] La compilation du projet a échoué.");
-                    SetServerState(ServerState.Stopped, "Erreur build");
-                    return;
-                }
-                Log("✓ Compilation terminée avec succès.");
-            }
-
-            // Step 5: Free Port 3000 if blocked by old dead process
+            // Step 4: Free port 3000 if blocked
             if (IsPortOccupied(3000))
             {
-                Log("[NETTOYAGE] Le port 3000 est actuellement occupé. Libération du port...");
+                Log("[NETTOYAGE] Libération du port 3000...");
                 KillProcessesOnPort(3000);
                 await Task.Delay(1000);
             }
 
-            // Step 6: Start node dist/main.js
-            SetServerState(ServerState.Starting, "Démarrage du processus NestJS...");
-            Log($"[LANCEMENT] node dist/main.js dans {_backendDirectory}");
+            // Step 5: Launch node dist/main.js
+            SetServerState(ServerState.Starting, "Lancement du processus NestJS...");
+            Log($"[LANCEMENT] node dist/main.js");
 
             try
             {
@@ -572,7 +689,7 @@ namespace ServerManager
                 {
                     FileName = nodePath,
                     Arguments = "dist/main.js",
-                    WorkingDirectory = _backendDirectory,
+                    WorkingDirectory = _backendDir,
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
@@ -589,8 +706,8 @@ namespace ServerManager
                     {
                         Log(args.Data);
                         if (args.Data.Contains("Nest application successfully started") ||
-                            args.Data.Contains("Listening on") ||
-                            args.Data.Contains("Starting Nest application"))
+                            args.Data.Contains("Starting Nest application") ||
+                            args.Data.Contains("Listening on"))
                         {
                             this.BeginInvoke(new Action(() => {
                                 SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:3000");
@@ -608,7 +725,7 @@ namespace ServerManager
                 {
                     this.BeginInvoke(new Action(() =>
                     {
-                        Log("[SERVEUR] Le processus du serveur s'est arrêté.");
+                        Log("[SERVEUR] Le processus s'est arrêté.");
                         SetServerState(ServerState.Stopped, "Serveur arrêté");
                         _serverProcess = null;
                     }));
@@ -618,7 +735,7 @@ namespace ServerManager
                 _serverProcess.BeginOutputReadLine();
                 _serverProcess.BeginErrorReadLine();
 
-                // Wait up to 10 seconds for healthy ping
+                // Health ping loop for up to 15 seconds
                 _ = Task.Run(async () =>
                 {
                     for (int i = 0; i < 15; i++)
@@ -629,9 +746,9 @@ namespace ServerManager
                             this.BeginInvoke(new Action(() =>
                             {
                                 SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:3000");
-                                Log("========================================================");
-                                Log($"🟢 SERVEUR OPÉRATIONNEL SUR http://{_localIp}:3000");
-                                Log("========================================================");
+                                Log("================================================================");
+                                Log($"🟢 SERVEUR OPÉRATIONNEL : http://{_localIp}:3000");
+                                Log("================================================================");
                             }));
                             break;
                         }
@@ -647,8 +764,8 @@ namespace ServerManager
 
         private void StopServer()
         {
-            SetServerState(ServerState.Stopping, "Arrêt du serveur en cours...");
-            Log("[ARRÊT] Arrêt du serveur demandé...");
+            SetServerState(ServerState.Stopping, "Arrêt du serveur...");
+            Log("[ARRÊT] Arrêt du serveur backend demandé...");
 
             try
             {
@@ -658,111 +775,222 @@ namespace ServerManager
                     _serverProcess = null;
                 }
             }
-            catch (Exception ex)
-            {
-                Log($"[INFO] {ex.Message}");
-            }
+            catch { }
 
             KillProcessesOnPort(3000);
             SetServerState(ServerState.Stopped, "Serveur arrêté");
-            Log("✓ Serveur arrêté avec succès.");
+            Log("✓ Serveur arrêté.");
         }
 
-        private async Task ForceReinstallAsync()
+        private async Task<bool> AutoInstallAllDependenciesAsync(bool forceReinstall)
         {
-            var res = MessageBox.Show(
-                "Voulez-vous réinstaller les dépendances npm et recompiler le projet backend ?\nCette opération peut prendre 1 à 2 minutes.",
-                "Confirmation de réinstallation",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question
-            );
-            if (res != DialogResult.Yes) return;
+            Log("[VÉRIFICATION] Contrôle des dépendances et de l'environnement...");
 
-            StopServer();
-            SetServerState(ServerState.Starting, "Réinstallation des dépendances...");
-            Log("========================================================");
-            Log("📦 RÉINSTALLATION DES DÉPENDANCES NPM");
-            Log("========================================================");
-
-            await RunProcessWithLogsAsync("npm.cmd", "install", _backendDirectory);
-            Log("🔨 Recompilation du backend (npm run build)...");
-            await RunProcessWithLogsAsync("npm.cmd", "run build", _backendDirectory);
-            Log("✓ Réinstallation et compilation terminées !");
-            SetServerState(ServerState.Stopped, "Réinstallation terminée. Prêt à démarrer.");
-        }
-
-        private void ConfigureFirewall()
-        {
-            string batFile = Path.Combine(_backendDirectory, "OUVRIR_PARE_FEU.bat");
-            if (File.Exists(batFile))
+            // 1. Check .env
+            string envFile = Path.Combine(_backendDir, ".env");
+            string envExample = Path.Combine(_backendDir, ".env.example");
+            if (!File.Exists(envFile) && File.Exists(envExample))
             {
-                try
+                Log("[CONFIG] Création automatique de .env...");
+                try { File.Copy(envExample, envFile); Log("✓ Fichier .env créé."); } catch { }
+            }
+
+            // 2. Check backend/node_modules
+            string beModules = Path.Combine(_backendDir, "node_modules");
+            if (!Directory.Exists(beModules) || forceReinstall)
+            {
+                Log("================================================================");
+                Log("📦 INSTALLATION DES DÉPENDANCES BACKEND (npm install)");
+                Log("================================================================");
+                bool ok = await RunProcessWithLogsAsync("npm.cmd", "install", _backendDir);
+                if (!ok)
                 {
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = batFile,
-                        UseShellExecute = true,
-                        Verb = "runas"
-                    };
-                    Process.Start(psi);
-                    Log("[PARE-FEU] Script d'ouverture du port 3000 exécuté avec élévation administrateur.");
+                    Log("[ERREUR] Échec de 'npm install' dans le dossier backend.");
+                    return false;
                 }
-                catch (Exception ex)
+                Log("✓ Dépendances backend installées.");
+            }
+
+            // 3. Check backend/dist/main.js
+            string beDistMain = Path.Combine(_backendDir, "dist", "main.js");
+            if (!File.Exists(beDistMain) || forceReinstall)
+            {
+                Log("🔨 Compilation du backend (npm run build)...");
+                bool ok = await RunProcessWithLogsAsync("npm.cmd", "run build", _backendDir);
+                if (!ok || !File.Exists(beDistMain))
                 {
-                    Log($"[ERREUR PARE-FEU] {ex.Message}");
+                    Log("[ERREUR] Échec de la compilation du backend.");
+                    return false;
+                }
+                Log("✓ Backend compilé avec succès.");
+            }
+
+            return true;
+        }
+
+        private void LaunchDesktopClient()
+        {
+            string[] candidates = new[]
+            {
+                Path.Combine(_rootDir, "frontend", "release", "win-unpacked", "DJERBA RENT A CAR - Local App Hosted.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "djerba-rent-a-car", "DJERBA RENT A CAR - Local App Hosted.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "djerba-rent-a-car-local", "DJERBA RENT A CAR - Local App Hosted.exe")
+            };
+
+            foreach (var p in candidates)
+            {
+                if (File.Exists(p))
+                {
+                    Log($"[CLIENT BUREAU] Lancement de l'application : {p}");
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo { FileName = p, UseShellExecute = true });
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log($"[ERREUR CLIENT] {ex.Message}");
+                    }
                 }
             }
-            else
+
+            Log("[INFO] Application bureau compilée introuvable, ouverture dans le navigateur web...");
+            _ = StartWebClientAsync();
+        }
+
+        private async Task StartWebClientAsync()
+        {
+            if (IsPortOccupied(5173))
             {
-                // Direct netsh command
-                try
-                {
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = "netsh",
-                        Arguments = "advfirewall firewall add rule name=\"RentACar Backend (Port 3000)\" dir=in action=allow protocol=TCP localport=3000",
-                        UseShellExecute = true,
-                        Verb = "runas"
-                    };
-                    Process.Start(psi);
-                    Log("[PARE-FEU] Règle de pare-feu ajoutée pour le port 3000.");
-                }
-                catch (Exception ex)
-                {
-                    Log($"[ERREUR PARE-FEU] {ex.Message}");
-                }
+                Log("[WEB] Le client web tourne déjà sur le port 5173. Ouverture du navigateur...");
+                OpenBrowserUrl($"http://{_localIp}:5173");
+                return;
             }
-        }
 
-        private void CopyIpToClipboard()
-        {
-            string url = $"http://{_localIp}:3000";
-            Clipboard.SetText(url);
-            _statusLabel.Text = $"URL copiée dans le presse-papier : {url}";
-            MessageBox.Show($"Adresse URL copiée :\n{url}\n\nVous pouvez la coller dans l'écran de connexion de l'application client.", "URL Copiée", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
+            string feDir = Path.Combine(_rootDir, "frontend");
+            string feDist = Path.Combine(feDir, "dist", "index.html");
 
-        private void OpenInBrowser()
-        {
-            string url = $"http://localhost:3000/version";
+            // Check if frontend is built
+            if (!File.Exists(feDist))
+            {
+                Log("[WEB] Le dossier frontend/dist est absent. Installation et compilation...");
+                string feModules = Path.Combine(feDir, "node_modules");
+                if (!Directory.Exists(feModules))
+                {
+                    await RunProcessWithLogsAsync("npm.cmd", "install", feDir);
+                }
+                await RunProcessWithLogsAsync("npm.cmd", "run build", feDir);
+            }
+
+            Log("[WEB] Démarrage du serveur web Vite (port 5173)...");
             try
             {
-                Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "npx.cmd",
+                    Arguments = "vite preview --host 0.0.0.0 --port 5173",
+                    WorkingDirectory = feDir,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+
+                _webPreviewProcess = new Process { StartInfo = psi, EnableRaisingEvents = true };
+                _webPreviewProcess.OutputDataReceived += (s, e) => { if (e.Data != null) Log($"[WEB] {e.Data}"); };
+                _webPreviewProcess.ErrorDataReceived += (s, e) => { if (e.Data != null) Log($"[WEB] {e.Data}"); };
+                _webPreviewProcess.Start();
+                _webPreviewProcess.BeginOutputReadLine();
+                _webPreviewProcess.BeginErrorReadLine();
+
+                await Task.Delay(2000);
+                OpenBrowserUrl($"http://{_localIp}:5173");
             }
             catch (Exception ex)
             {
-                Log($"[INFO] Impossible d'ouvrir le navigateur : {ex.Message}");
+                Log($"[ERREUR WEB] {ex.Message}");
             }
+        }
+
+        private void StopWebClient()
+        {
+            try
+            {
+                if (_webPreviewProcess != null && !_webPreviewProcess.HasExited)
+                {
+                    KillProcessTree(_webPreviewProcess.Id);
+                    _webPreviewProcess = null;
+                }
+            }
+            catch { }
+
+            KillProcessesOnPort(5173);
+            Log("✓ Serveur Web arrêté.");
+        }
+
+        private void ConfigureFirewallPorts()
+        {
+            try
+            {
+                string script = 
+                    "powershell -NoProfile -Command \"" +
+                    "Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private; " +
+                    "netsh advfirewall firewall add rule name='RentACar Backend (Port 3000)' dir=in action=allow protocol=TCP localport=3000; " +
+                    "netsh advfirewall firewall add rule name='RentACar Web (Port 5173)' dir=in action=allow protocol=TCP localport=5173" +
+                    "\"";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c {script}",
+                    UseShellExecute = true,
+                    Verb = "runas"
+                };
+                Process.Start(psi);
+                Log("[PARE-FEU] Règles d'autorisation des ports 3000 et 5173 exécutées avec droits administrateur.");
+            }
+            catch (Exception ex)
+            {
+                Log($"[ERREUR PARE-FEU] {ex.Message}");
+            }
+        }
+
+        private async Task TestApiPingAsync()
+        {
+            Log("[TEST] Test de l'API Backend sur /ping...");
+            bool ok = await PingServerAsync();
+            if (ok)
+            {
+                Log($"✓ SUCCÈS : L'API répond parfaitement sur http://{_localIp}:3000/ping");
+                MessageBox.Show($"Connexion réussie !\nL'API Backend répond sur http://{_localIp}:3000", "Test Réussi", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                Log($"✗ ÉCHEC : L'API ne répond pas sur http://{_localIp}:3000/ping");
+                MessageBox.Show($"Le serveur ne répond pas sur http://{_localIp}:3000.\nAssurez-vous qu'il est bien démarré.", "Test Échoué", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void CopyToClipboard(string text, string label)
+        {
+            Clipboard.SetText(text);
+            _statusLabel.Text = $"{label} copiée : {text}";
+            MessageBox.Show($"Adresse copiée dans le presse-papier :\n{text}", label, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void OpenBrowserUrl(string url)
+        {
+            try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); } catch { }
         }
 
         private async Task CheckServerHealthAsync()
         {
-            bool isHealthy = await PingServerAsync();
-            if (isHealthy && _state != ServerState.Running)
+            bool ok = await PingServerAsync();
+            if (ok && _serverState != ServerState.Running)
             {
                 SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:3000");
             }
-            else if (!isHealthy && _state == ServerState.Running)
+            else if (!ok && _serverState == ServerState.Running)
             {
                 SetServerState(ServerState.Starting, "En attente de réponse...");
             }
@@ -772,13 +1000,10 @@ namespace ServerManager
         {
             try
             {
-                var resp = await _httpClient.GetAsync("http://127.0.0.1:3000/ping");
+                var resp = await _httpClient.GetAsync($"http://127.0.0.1:3000/ping");
                 return resp.IsSuccessStatusCode;
             }
-            catch
-            {
-                return false;
-            }
+            catch { return false; }
         }
 
         private async Task<bool> RunProcessWithLogsAsync(string command, string arguments, string workingDir)
@@ -814,39 +1039,74 @@ namespace ServerManager
             }
         }
 
-        private string FindBackendDirectory()
+        private string DetectBestLanIp()
+        {
+            // Method 1: Connect UDP socket towards Google DNS to resolve default gateway interface
+            try
+            {
+                using Socket socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
+                socket.Connect("8.8.8.8", 65530);
+                if (socket.LocalEndPoint is IPEndPoint endPoint)
+                {
+                    string ip = endPoint.Address.ToString();
+                    if (!ip.StartsWith("127.") && !ip.StartsWith("169.254.")) return ip;
+                }
+            }
+            catch { }
+
+            // Method 2: Enumerate interfaces with active gateways
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
+                    string desc = (ni.Description + " " + ni.Name).ToLower();
+                    if (desc.Contains("virtual") || desc.Contains("pseudo") || desc.Contains("wsl") || desc.Contains("vbox") || desc.Contains("vmware"))
+                        continue;
+
+                    var props = ni.GetIPProperties();
+                    if (props.GatewayAddresses.Count == 0) continue;
+
+                    foreach (var addr in props.UnicastAddresses)
+                    {
+                        if (addr.Address.AddressFamily == AddressFamily.InterNetwork)
+                        {
+                            string ip = addr.Address.ToString();
+                            if (!ip.StartsWith("127.") && !ip.StartsWith("169.254.")) return ip;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return "127.0.0.1";
+        }
+
+        private string FindProjectRootDirectory()
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string[] candidates = new[]
             {
-                Path.Combine(baseDir, "backend"),
                 baseDir,
-                Path.Combine(baseDir, "..", "backend"),
-                Path.Combine(baseDir, "..", "..", "backend"),
-                Path.Combine(baseDir, "..", "..", "..", "backend"),
-                Path.Combine(baseDir, "..", "..", "..", "..", "backend"),
-                Directory.GetCurrentDirectory(),
-                Path.Combine(Directory.GetCurrentDirectory(), "backend")
+                Path.Combine(baseDir, ".."),
+                Path.Combine(baseDir, "..", ".."),
+                Path.Combine(baseDir, "..", "..", ".."),
+                Path.Combine(baseDir, "..", "..", "..", ".."),
+                Directory.GetCurrentDirectory()
             };
 
             foreach (var c in candidates)
             {
-                try
+                string full = Path.GetFullPath(c);
+                if (Directory.Exists(Path.Combine(full, "backend")) && Directory.Exists(Path.Combine(full, "frontend")))
                 {
-                    string fullPath = Path.GetFullPath(c);
-                    if (Directory.Exists(fullPath) && File.Exists(Path.Combine(fullPath, "package.json")))
-                    {
-                        string content = File.ReadAllText(Path.Combine(fullPath, "package.json"));
-                        if (content.Contains("\"name\": \"backend\"") || content.Contains("nest build"))
-                        {
-                            return fullPath;
-                        }
-                    }
+                    return full;
                 }
-                catch { }
             }
 
-            return Path.GetFullPath(Path.Combine(baseDir, "..", "backend"));
+            return Path.GetFullPath(Path.Combine(baseDir, ".."));
         }
 
         private string? FindNodeExecutable()
@@ -868,14 +1128,14 @@ namespace ServerManager
                     p.WaitForExit();
                     if (!string.IsNullOrWhiteSpace(output))
                     {
-                        string firstLine = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0].Trim();
-                        if (File.Exists(firstLine)) return firstLine;
+                        string first = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0].Trim();
+                        if (File.Exists(first)) return first;
                     }
                 }
             }
             catch { }
 
-            string[] commonPaths = new[]
+            string[] common = new[]
             {
                 @"C:\Program Files\nodejs\node.exe",
                 @"C:\Program Files (x86)\nodejs\node.exe",
@@ -883,40 +1143,8 @@ namespace ServerManager
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\node\node.exe")
             };
 
-            foreach (var p in commonPaths)
-            {
-                if (File.Exists(p)) return p;
-            }
-
+            foreach (var p in common) { if (File.Exists(p)) return p; }
             return null;
-        }
-
-        private string DetectLocalIp()
-        {
-            try
-            {
-                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-
-                    var props = ni.GetIPProperties();
-                    foreach (var addr in props.UnicastAddresses)
-                    {
-                        if (addr.Address.AddressFamily == AddressFamily.InterNetwork)
-                        {
-                            string ip = addr.Address.ToString();
-                            if (!ip.StartsWith("127.") && !ip.StartsWith("169.254."))
-                            {
-                                return ip;
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-
-            return "127.0.0.1";
         }
 
         private bool IsPortOccupied(int port)
@@ -924,8 +1152,7 @@ namespace ServerManager
             try
             {
                 var ipProps = IPGlobalProperties.GetIPGlobalProperties();
-                var listeners = ipProps.GetActiveTcpListeners();
-                foreach (var ep in listeners)
+                foreach (var ep in ipProps.GetActiveTcpListeners())
                 {
                     if (ep.Port == port) return true;
                 }
@@ -971,15 +1198,14 @@ namespace ServerManager
         private void Log(string message)
         {
             if (this.IsDisposed) return;
-
             if (_rtbLogs.InvokeRequired)
             {
                 this.BeginInvoke(new Action(() => Log(message)));
                 return;
             }
 
-            string timestamp = DateTime.Now.ToString("HH:mm:ss");
-            _rtbLogs.AppendText($"[{timestamp}] {message}\n");
+            string ts = DateTime.Now.ToString("HH:mm:ss");
+            _rtbLogs.AppendText($"[{ts}] {message}\n");
 
             if (_chkAutoScroll.Checked)
             {
@@ -990,11 +1216,11 @@ namespace ServerManager
 
         private void Form1_FormClosing(object? sender, FormClosingEventArgs e)
         {
-            if (_state == ServerState.Running || _serverProcess != null)
+            if (_serverState == ServerState.Running || _serverProcess != null || _webPreviewProcess != null)
             {
                 var res = MessageBox.Show(
-                    "Le serveur backend est toujours en cours d'exécution.\n\nVoulez-vous arrêter le serveur avant de quitter l'application ?",
-                    "Fermeture du Serveur Manager",
+                    "Le serveur backend ou le client web est toujours en cours d'exécution.\n\nVoulez-vous tout arrêter avant de quitter l'application ?",
+                    "Fermeture",
                     MessageBoxButtons.YesNoCancel,
                     MessageBoxIcon.Question
                 );
@@ -1008,6 +1234,7 @@ namespace ServerManager
                 if (res == DialogResult.Yes)
                 {
                     StopServer();
+                    StopWebClient();
                 }
             }
         }

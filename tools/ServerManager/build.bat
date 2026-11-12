@@ -7,6 +7,11 @@ echo   COMPILATION DU SERVEUR MANAGER (C# .NET)
 echo ========================================================
 echo.
 
+:: Fermer d'eventuels processus en cours pour liberer les fichiers
+taskkill /f /im ServerManager.exe >nul 2>&1
+taskkill /f /im "DJERBA RENT A CAR - Serveur Manager.exe" >nul 2>&1
+timeout /t 1 >nul
+
 echo [1/2] Publication du projet en executable autonome...
 dotnet publish ServerManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o "publish"
 

@@ -9,6 +9,24 @@
 const STORAGE_KEY = 'rentacar_server_url';
 const DEFAULT_PORT = 3000;
 
+// Auto-detect server configuration from server-config.json if not already manually configured
+if (typeof window !== 'undefined') {
+  fetch('/server-config.json', { cache: 'no-cache' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((cfg) => {
+      if (cfg && cfg.apiUrl) {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        // If no user override or if current override is default localhost, apply the detected LAN API!
+        if (!saved || saved === 'http://localhost:3000' || saved === 'http://127.0.0.1:3000') {
+          console.log('[ServerConfig] Auto-configured LAN backend:', cfg.apiUrl);
+          localStorage.setItem(STORAGE_KEY, cfg.apiUrl.replace(/\/+$/, ''));
+          window.dispatchEvent(new CustomEvent('server-url-changed', { detail: { url: cfg.apiUrl } }));
+        }
+      }
+    })
+    .catch(() => {});
+}
+
 export interface ServerOption {
   id: 'localhost' | 'lan' | 'custom';
   label: string;
