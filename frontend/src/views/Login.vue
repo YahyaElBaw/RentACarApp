@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { Car, IdCard, Loader2, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X, Clock, Server } from 'lucide-vue-next'
+import { Car, IdCard, Loader2, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X, Clock, Server, AlertTriangle } from 'lucide-vue-next'
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { getApiBaseUrl } from '@/api/serverConfig'
+import { getApiBaseUrl, testServerConnection } from '@/api/serverConfig'
 import ServerConfigModal from '@/components/ServerConfigModal.vue'
 
 const showServerModal = ref(false)
 const currentServerUrl = ref(getApiBaseUrl())
+const serverOnline = ref<boolean | null>(null)
+const serverLatency = ref(0)
 
 const currentServerModeLabel = computed(() => {
   const url = currentServerUrl.value.toLowerCase()
@@ -19,10 +21,25 @@ const currentServerModeLabel = computed(() => {
   return 'Cloud'
 })
 
+const checkServer = async () => {
+  try {
+    const res = await testServerConnection(currentServerUrl.value)
+    serverOnline.value = res.ok
+    serverLatency.value = res.latencyMs
+  } catch {
+    serverOnline.value = false
+  }
+}
+
+onMounted(() => {
+  void checkServer()
+})
+
 if (typeof window !== 'undefined') {
   window.addEventListener('server-url-changed', (e: any) => {
     if (e?.detail?.url) {
       currentServerUrl.value = e.detail.url
+      void checkServer()
     }
   })
 }
@@ -54,7 +71,12 @@ const handleLogin = async () => {
       router.push('/')
     }
   } catch (err: any) {
-    error.value = err.response?.data?.message || 'Identifiants invalides. Veuillez vérifier votre CIN et Téléphone.'
+    if (!err.response || err.code === 'ERR_NETWORK' || err.message === 'Network Error') {
+      serverOnline.value = false
+      error.value = `Impossible de contacter le serveur (${currentServerUrl.value}). Assurez-vous que le serveur tourne et que le script ACTIVER_RESEAU_LAN.bat a été lancé sur le PC hôte.`
+    } else {
+      error.value = err.response?.data?.message || 'Identifiants invalides. Veuillez vérifier votre CIN et Téléphone.'
+    }
   } finally {
     loading.value = false
   }
@@ -112,6 +134,28 @@ const handleLogin = async () => {
               Déconnexion automatique après 3 heures. Veuillez vous reconnecter.
             </p>
           </div>
+        </div>
+
+        <!-- Server Offline Warning Notification -->
+        <div 
+          v-if="serverOnline === false" 
+          @click="showServerModal = true"
+          class="mb-6 p-4 rounded-2xl bg-rose-500/10 border-2 border-rose-500/30 text-rose-900 text-xs font-bold flex items-center justify-between gap-3 shadow-md cursor-pointer hover:bg-rose-500/15 transition-all animate-in fade-in slide-in-from-top-4 duration-300"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-8 h-8 rounded-xl bg-rose-500/20 flex items-center justify-center shrink-0">
+              <AlertTriangle class="w-4 h-4 text-rose-600" />
+            </div>
+            <div class="min-w-0">
+              <p class="font-black uppercase tracking-wider text-[10px] text-rose-800">Serveur Non Connecté</p>
+              <p class="text-rose-700 font-semibold text-[11px] leading-tight mt-0.5 truncate">
+                Inaccessible sur {{ currentServerUrl }}
+              </p>
+            </div>
+          </div>
+          <span class="px-3 py-1 rounded-xl bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider shrink-0 shadow-sm">
+            Régler l'IP
+          </span>
         </div>
 
         <Card class="bg-white/70 backdrop-blur-3xl border-slate-200/60 shadow-3xl rounded-[3rem] overflow-hidden">
@@ -178,11 +222,17 @@ const handleLogin = async () => {
             <button 
               type="button" 
               @click="showServerModal = true"
-              class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-black tracking-wider uppercase transition-all shadow-sm active:scale-95 cursor-pointer"
+              class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-black tracking-wider uppercase transition-all shadow-sm active:scale-95 cursor-pointer"
             >
-              <div class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+              <div v-if="serverOnline === true" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+              <div v-else-if="serverOnline === false" class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></div>
+              <Loader2 v-else class="w-3 h-3 text-slate-400 animate-spin" />
               <Server class="w-3.5 h-3.5 text-indigo-600" />
-              <span>Serveur : <strong class="text-indigo-600">{{ currentServerModeLabel }}</strong></span>
+              <span>
+                Serveur : <strong class="text-indigo-600">{{ currentServerModeLabel }}</strong>
+                <span v-if="serverOnline === true" class="text-emerald-700 ml-1 font-mono font-bold">({{ serverLatency }}ms)</span>
+                <span v-else-if="serverOnline === false" class="text-rose-600 ml-1 font-bold">Inaccessible</span>
+              </span>
             </button>
 
             <p class="text-[9px] font-black text-slate-500 uppercase tracking-[0.3em] text-center leading-relaxed italic">
