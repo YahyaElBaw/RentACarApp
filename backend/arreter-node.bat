@@ -7,3 +7,4 @@ powershell -NoProfile -Command "$conn = Get-NetTCPConnection -LocalPort 3000 -Er
 
 echo.
 timeout /t 2 >nul
+

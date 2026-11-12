@@ -12,3 +12,8 @@ release/
 frontend/release/
 .DS_Store
 *.log
+
+release-server-manager/
+tools/**/bin/
+tools/**/obj/
+*.exe

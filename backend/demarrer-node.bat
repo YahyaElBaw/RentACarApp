@@ -55,3 +55,4 @@ echo Le serveur tourne dans une fenetre separee.
 echo Pour l'arreter, fermez sa fenetre ou lancez 'arreter-node.bat'.
 echo.
 timeout /t 3 >nul
+
