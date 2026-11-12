@@ -43,8 +43,8 @@
     "vue-router": "^5.0.4"
   },
   "build": {
-    "appId": "com.djerba.rentacar.app",
-    "productName": "DJERBA RENT A CAR",
+    "appId": "com.djerba.rentacar.local",
+    "productName": "DJERBA RENT A CAR - Local App Hosted",
     "files": [
       "dist/**/*",
       "electron/**/*"

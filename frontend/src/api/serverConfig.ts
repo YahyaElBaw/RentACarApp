@@ -117,3 +117,4 @@ export async function testServerConnection(url: string): Promise<{
     return { ok: false, latencyMs, error: 'Serveur inaccessible ou CORS bloqué' };
   }
 }
+

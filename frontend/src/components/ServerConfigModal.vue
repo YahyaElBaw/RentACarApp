@@ -310,3 +310,4 @@ onMounted(() => {
   font-family: 'Outfit', sans-serif;
 }
 </style>
+
