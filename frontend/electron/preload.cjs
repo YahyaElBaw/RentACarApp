@@ -13,4 +13,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onMaximizeChange: (callback) => {
     ipcRenderer.on('window:maximized-changed', (_event, value) => callback(value));
   },
+  getLocalIps: () => ipcRenderer.invoke('net:get-local-ips'),
 });

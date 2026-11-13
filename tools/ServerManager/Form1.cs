@@ -32,6 +32,7 @@ namespace ServerManager
         private string _rootDir = "";
         private string _backendDir = "";
         private string _localIp = "127.0.0.1";
+        private int _serverPort = 3000;
 
         // UI Controls
         private Panel _pnlHeader = null!;
@@ -515,9 +516,10 @@ namespace ServerManager
             _rootDir = FindProjectRootDirectory();
             _backendDir = Path.Combine(_rootDir, "backend");
             _localIp = DetectBestLanIp();
+            _serverPort = DetectBackendPort();
 
-            // Refresh UI with auto-detected IP
-            _lblApiUrl.Text = $"API Backend : http://{_localIp}:3000";
+            // Refresh UI with auto-detected IP and Port
+            _lblApiUrl.Text = $"API Backend : http://{_localIp}:{_serverPort}";
             _lblWebUrl.Text = $"Accès Web : http://{_localIp}:5173";
 
             Log("================================================================");
@@ -526,19 +528,20 @@ namespace ServerManager
             Log($"Dossier Projet   : {_rootDir}");
             Log($"Dossier Backend  : {_backendDir}");
             Log($"Adresse IP LAN   : {_localIp}");
+            Log($"Port Serveur     : {_serverPort}");
 
             // Automatically synchronize LAN IP into frontend configuration files
-            SyncLanIpConfiguration(_localIp);
+            SyncLanIpConfiguration(_localIp, _serverPort);
 
             // Configure health monitoring timer
             _healthTimer.Interval = 2500;
             _healthTimer.Tick += async (s, e) => await CheckServerHealthAsync();
 
-            // Check if backend port 3000 is already running
-            if (IsPortOccupied(3000))
+            // Check if backend port is already running
+            if (IsPortOccupied(_serverPort))
             {
-                Log("[INFO] Un serveur backend est déjà en cours d'exécution sur le port 3000.");
-                SetServerState(ServerState.Running, "En ligne (Serveur existant détecté)");
+                Log($"[INFO] Un serveur backend est déjà en cours d'exécution sur le port {_serverPort}.");
+                SetServerState(ServerState.Running, $"En ligne sur le port {_serverPort}");
                 _healthTimer.Start();
             }
             else
@@ -547,11 +550,39 @@ namespace ServerManager
             }
         }
 
-        private void SyncLanIpConfiguration(string ip)
+        private int DetectBackendPort()
         {
             try
             {
-                string json = $"{{\n  \"lanIp\": \"{ip}\",\n  \"apiUrl\": \"http://{ip}:3000\",\n  \"webUrl\": \"http://{ip}:5173\",\n  \"updatedAt\": \"{DateTime.UtcNow:O}\"\n}}";
+                string envFile = Path.Combine(_backendDir, ".env");
+                if (File.Exists(envFile))
+                {
+                    foreach (var line in File.ReadAllLines(envFile))
+                    {
+                        var trimmed = line.Trim();
+                        if (trimmed.StartsWith("PORT=") || trimmed.StartsWith("PORT ="))
+                        {
+                            var val = trimmed.Split('=')[1].Trim().Trim('"', '\'');
+                            if (int.TryParse(val, out int p) && p > 0 && p < 65536) return p;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            foreach (int p in new[] { 3000, 3001, 3002, 4000 })
+            {
+                if (IsPortOccupied(p)) return p;
+            }
+
+            return 3000;
+        }
+
+        private void SyncLanIpConfiguration(string ip, int port)
+        {
+            try
+            {
+                string json = $"{{\n  \"lanIp\": \"{ip}\",\n  \"port\": {port},\n  \"apiUrl\": \"http://{ip}:{port}\",\n  \"webUrl\": \"http://{ip}:5173\",\n  \"updatedAt\": \"{DateTime.UtcNow:O}\"\n}}";
 
                 // 1. frontend/public/server-config.json
                 string fePublic = Path.Combine(_rootDir, "frontend", "public", "server-config.json");
@@ -572,9 +603,9 @@ namespace ServerManager
 
                 // 4. frontend/.env.local (takes precedence in Vite)
                 string feEnvLocal = Path.Combine(_rootDir, "frontend", ".env.local");
-                File.WriteAllText(feEnvLocal, $"VITE_API_URL=http://{ip}:3000\n");
+                File.WriteAllText(feEnvLocal, $"VITE_API_URL=http://{ip}:{port}\n");
 
-                Log($"✓ Configuration IP synchronisée : http://{ip}:3000");
+                Log($"✓ Configuration IP & Port ({port}) synchronisée : http://{ip}:{port}");
             }
             catch (Exception ex)
             {
@@ -667,21 +698,22 @@ namespace ServerManager
                 return;
             }
 
-            // Step 3: Refresh and sync LAN IP
+            // Step 3: Refresh and sync LAN IP and Port
             _localIp = DetectBestLanIp();
-            SyncLanIpConfiguration(_localIp);
+            _serverPort = DetectBackendPort();
+            SyncLanIpConfiguration(_localIp, _serverPort);
 
-            // Step 4: Free port 3000 if blocked
-            if (IsPortOccupied(3000))
+            // Step 4: Free port if blocked
+            if (IsPortOccupied(_serverPort))
             {
-                Log("[NETTOYAGE] Libération du port 3000...");
-                KillProcessesOnPort(3000);
+                Log($"[NETTOYAGE] Libération du port {_serverPort}...");
+                KillProcessesOnPort(_serverPort);
                 await Task.Delay(1000);
             }
 
             // Step 5: Launch node dist/main.js
-            SetServerState(ServerState.Starting, "Lancement du processus NestJS...");
-            Log($"[LANCEMENT] node dist/main.js");
+            SetServerState(ServerState.Starting, $"Lancement du serveur sur le port {_serverPort}...");
+            Log($"[LANCEMENT] node dist/main.js (Port {_serverPort})");
 
             try
             {
@@ -710,7 +742,7 @@ namespace ServerManager
                             args.Data.Contains("Listening on"))
                         {
                             this.BeginInvoke(new Action(() => {
-                                SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:3000");
+                                SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:{_serverPort}");
                             }));
                         }
                     }
@@ -745,9 +777,9 @@ namespace ServerManager
                         {
                             this.BeginInvoke(new Action(() =>
                             {
-                                SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:3000");
+                                SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:{_serverPort}");
                                 Log("================================================================");
-                                Log($"🟢 SERVEUR OPÉRATIONNEL : http://{_localIp}:3000");
+                                Log($"🟢 SERVEUR OPÉRATIONNEL : http://{_localIp}:{_serverPort}");
                                 Log("================================================================");
                             }));
                             break;
@@ -777,7 +809,8 @@ namespace ServerManager
             }
             catch { }
 
-            KillProcessesOnPort(3000);
+            KillProcessesOnPort(_serverPort);
+            if (_serverPort != 3000) KillProcessesOnPort(3000);
             SetServerState(ServerState.Stopped, "Serveur arrêté");
             Log("✓ Serveur arrêté.");
         }
@@ -988,7 +1021,7 @@ namespace ServerManager
             bool ok = await PingServerAsync();
             if (ok && _serverState != ServerState.Running)
             {
-                SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:3000");
+                SetServerState(ServerState.Running, $"En ligne sur http://{_localIp}:{_serverPort}");
             }
             else if (!ok && _serverState == ServerState.Running)
             {
@@ -1000,7 +1033,7 @@ namespace ServerManager
         {
             try
             {
-                var resp = await _httpClient.GetAsync($"http://127.0.0.1:3000/ping");
+                var resp = await _httpClient.GetAsync($"http://127.0.0.1:{_serverPort}/ping");
                 return resp.IsSuccessStatusCode;
             }
             catch { return false; }

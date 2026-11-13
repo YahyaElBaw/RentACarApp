@@ -1,5 +1,6 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron');
 const path = require('path');
+const os = require('os');
 
 let mainWindow;
 let isQuitting = false;
@@ -94,6 +95,21 @@ ipcMain.on('window:close', () => {
 
 ipcMain.handle('window:is-maximized', () => {
   return mainWindow ? mainWindow.isMaximized() : false;
+});
+
+ipcMain.handle('net:get-local-ips', () => {
+  const ips = [];
+  try {
+    const ifaces = os.networkInterfaces();
+    for (const name of Object.keys(ifaces)) {
+      for (const net of ifaces[name] || []) {
+        if (net.family === 'IPv4' && !net.internal && !net.address.startsWith('127.')) {
+          ips.push(net.address);
+        }
+      }
+    }
+  } catch {}
+  return ips;
 });
 
 app.whenReady().then(createWindow);

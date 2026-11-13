@@ -6,28 +6,61 @@ import { Car, IdCard, Loader2, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X, Cl
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { getApiBaseUrl, testServerConnection } from '@/api/serverConfig'
+import { getApiBaseUrl, setApiBaseUrl, testServerConnection, autoDiscoverServer } from '@/api/serverConfig'
 import ServerConfigModal from '@/components/ServerConfigModal.vue'
 
 const showServerModal = ref(false)
 const currentServerUrl = ref(getApiBaseUrl())
 const serverOnline = ref<boolean | null>(null)
 const serverLatency = ref(0)
+const isAutoScanning = ref(false)
+const autoFoundMessage = ref('')
+
+const currentPort = computed(() => {
+  const m = currentServerUrl.value.match(/:(\d+)/)
+  return m ? m[1] : '3000'
+})
 
 const currentServerModeLabel = computed(() => {
   const url = currentServerUrl.value.toLowerCase()
-  if (url.includes('localhost') || url.includes('127.0.0.1')) return 'Localhost'
-  if (/192\.168\./.test(url) || /10\./.test(url)) return 'Réseau LAN'
-  return 'Cloud'
+  if (url.includes('localhost') || url.includes('127.0.0.1')) return `Localhost (:${currentPort.value})`
+  if (/192\.168\./.test(url) || /10\./.test(url)) return `LAN (:${currentPort.value})`
+  return `Cloud (:${currentPort.value})`
 })
+
+const runAutoDiscovery = async () => {
+  isAutoScanning.value = true
+  autoFoundMessage.value = ''
+  try {
+    const discovered = await autoDiscoverServer({ scanSubnet: true, timeoutMs: 1500 })
+    if (discovered) {
+      setApiBaseUrl(discovered.url)
+      currentServerUrl.value = discovered.url
+      serverOnline.value = true
+      serverLatency.value = discovered.latencyMs
+      autoFoundMessage.value = `Port ${discovered.port} détecté automatiquement !`
+      setTimeout(() => { autoFoundMessage.value = '' }, 4000)
+    } else {
+      serverOnline.value = false
+    }
+  } catch {
+    serverOnline.value = false
+  } finally {
+    isAutoScanning.value = false
+  }
+}
 
 const checkServer = async () => {
   try {
     const res = await testServerConnection(currentServerUrl.value)
     serverOnline.value = res.ok
     serverLatency.value = res.latencyMs
+    if (!res.ok) {
+      // If current configured URL fails, run auto-discovery across candidate ports and LAN
+      await runAutoDiscovery()
+    }
   } catch {
-    serverOnline.value = false
+    await runAutoDiscovery()
   }
 }
 
@@ -136,26 +169,63 @@ const handleLogin = async () => {
           </div>
         </div>
 
-        <!-- Server Offline Warning Notification -->
+        <!-- Auto-Found Server Success Notification -->
         <div 
-          v-if="serverOnline === false" 
-          @click="showServerModal = true"
-          class="mb-6 p-4 rounded-2xl bg-rose-500/10 border-2 border-rose-500/30 text-rose-900 text-xs font-bold flex items-center justify-between gap-3 shadow-md cursor-pointer hover:bg-rose-500/15 transition-all animate-in fade-in slide-in-from-top-4 duration-300"
+          v-if="autoFoundMessage" 
+          class="mb-6 p-4 rounded-2xl bg-emerald-500/15 border-2 border-emerald-500/40 text-emerald-950 text-xs font-bold flex items-center justify-between gap-3 shadow-md animate-in fade-in slide-in-from-top-4 duration-300"
         >
           <div class="flex items-center gap-3 min-w-0">
-            <div class="w-8 h-8 rounded-xl bg-rose-500/20 flex items-center justify-center shrink-0">
-              <AlertTriangle class="w-4 h-4 text-rose-600" />
+            <div class="w-8 h-8 rounded-xl bg-emerald-500/20 flex items-center justify-center shrink-0">
+              <ShieldCheck class="w-4 h-4 text-emerald-700" />
             </div>
             <div class="min-w-0">
-              <p class="font-black uppercase tracking-wider text-[10px] text-rose-800">Serveur Non Connecté</p>
-              <p class="text-rose-700 font-semibold text-[11px] leading-tight mt-0.5 truncate">
-                Inaccessible sur {{ currentServerUrl }}
+              <p class="font-black uppercase tracking-wider text-[10px] text-emerald-800">Serveur Détecté !</p>
+              <p class="text-emerald-900 font-bold text-[11px] leading-tight mt-0.5 truncate">
+                {{ autoFoundMessage }} ({{ currentServerUrl }})
               </p>
             </div>
           </div>
-          <span class="px-3 py-1 rounded-xl bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider shrink-0 shadow-sm">
-            Régler l'IP
+          <span class="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider shrink-0 shadow-sm">
+            Connecté
           </span>
+        </div>
+
+        <!-- Server Offline Warning Notification with 1-click Auto-Detect -->
+        <div 
+          v-if="serverOnline === false && !autoFoundMessage" 
+          class="mb-6 p-4 rounded-2xl bg-rose-500/10 border-2 border-rose-500/30 text-rose-900 text-xs font-bold flex items-center justify-between gap-3 shadow-md transition-all animate-in fade-in slide-in-from-top-4 duration-300"
+        >
+          <div class="flex items-center gap-3 min-w-0 cursor-pointer" @click="showServerModal = true">
+            <div class="w-8 h-8 rounded-xl bg-rose-500/20 flex items-center justify-center shrink-0">
+              <Loader2 v-if="isAutoScanning" class="w-4 h-4 text-rose-600 animate-spin" />
+              <AlertTriangle v-else class="w-4 h-4 text-rose-600" />
+            </div>
+            <div class="min-w-0">
+              <p class="font-black uppercase tracking-wider text-[10px] text-rose-800">
+                {{ isAutoScanning ? 'Recherche du Port LAN...' : 'Serveur Inaccessible' }}
+              </p>
+              <p class="text-rose-700 font-semibold text-[11px] leading-tight mt-0.5 truncate">
+                {{ isAutoScanning ? 'Scan des ports 3000, 3001, 4000...' : currentServerUrl }}
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button 
+              type="button" 
+              @click.stop="runAutoDiscovery" 
+              :disabled="isAutoScanning"
+              class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase tracking-wider shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+            >
+              {{ isAutoScanning ? 'Scan...' : 'Auto-Détecter' }}
+            </button>
+            <button 
+              type="button" 
+              @click.stop="showServerModal = true" 
+              class="px-2.5 py-1.5 rounded-xl bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 text-[10px] font-black uppercase tracking-wider shadow-sm transition-all cursor-pointer"
+            >
+              Régler
+            </button>
+          </div>
         </div>
 
         <Card class="bg-white/70 backdrop-blur-3xl border-slate-200/60 shadow-3xl rounded-[3rem] overflow-hidden">

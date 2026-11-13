@@ -11,9 +11,18 @@ import {
   X, 
   RotateCw, 
   Copy, 
-  Check 
+  Check,
+  Search,
+  Zap
 } from 'lucide-vue-next';
-import { getApiBaseUrl, setApiBaseUrl, resetApiBaseUrl, testServerConnection } from '@/api/serverConfig';
+import { 
+  getApiBaseUrl, 
+  setApiBaseUrl, 
+  resetApiBaseUrl, 
+  testServerConnection,
+  autoDiscoverServer,
+  CANDIDATE_PORTS 
+} from '@/api/serverConfig';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -30,6 +39,7 @@ const detectedHost = typeof window !== 'undefined' && window.location.hostname !
 
 const defaultLocalhostUrl = 'http://localhost:3000';
 const lanHost = ref(detectedHost || '192.168.1.128');
+const lanPort = ref(3000);
 
 const selectedMode = ref<'localhost' | 'lan' | 'custom'>('localhost');
 const customUrl = ref('');
@@ -37,12 +47,16 @@ const testing = ref(false);
 const testResult = ref<{ ok: boolean; latencyMs: number; version?: string; error?: string } | null>(null);
 const copied = ref(false);
 
+const autoDetecting = ref(false);
+const autoDetectMessage = ref<{ ok: boolean; text: string } | null>(null);
+
 const activeTargetUrl = computed(() => {
-  if (selectedMode.value === 'localhost') return defaultLocalhostUrl;
+  if (selectedMode.value === 'localhost') return `http://localhost:${lanPort.value || 3000}`;
   if (selectedMode.value === 'lan') {
     const raw = (lanHost.value || '192.168.1.128').trim();
-    const clean = raw.replace(/^https?:\/\//, '').replace(/:3000.*$/, '').replace(/\/+$/, '');
-    return `http://${clean || '192.168.1.128'}:3000`;
+    const cleanHost = raw.replace(/^https?:\/\//, '').replace(/:.*$/, '').replace(/\/+$/, '');
+    const port = lanPort.value || 3000;
+    return `http://${cleanHost || '192.168.1.128'}:${port}`;
   }
   return customUrl.value.trim();
 });
@@ -54,15 +68,21 @@ const clientShareUrl = computed(() => {
 
 const loadCurrent = () => {
   const current = getApiBaseUrl();
+  const match = current.match(/https?:\/\/([^:/]+)(?::(\d+))?/);
+  if (match) {
+    if (match[1] && match[1] !== 'localhost' && match[1] !== '127.0.0.1') {
+      lanHost.value = match[1];
+    }
+    if (match[2]) {
+      lanPort.value = parseInt(match[2], 10);
+    }
+  }
+
   if (current.includes('localhost') || current.includes('127.0.0.1')) {
     selectedMode.value = 'localhost';
     customUrl.value = current;
   } else if (/192\.168\.\d+\.\d+/.test(current) || /10\.\d+\.\d+\.\d+/.test(current) || current.includes(detectedHost)) {
     selectedMode.value = 'lan';
-    const match = current.match(/https?:\/\/([^:/]+)/);
-    if (match && match[1]) {
-      lanHost.value = match[1];
-    }
     customUrl.value = current;
   } else {
     selectedMode.value = 'custom';
@@ -91,6 +111,41 @@ const testConnection = async () => {
   }
 };
 
+const handleAutoDetect = async () => {
+  autoDetecting.value = true;
+  autoDetectMessage.value = null;
+  try {
+    const res = await autoDiscoverServer({ 
+      preferredHost: lanHost.value, 
+      scanSubnet: true,
+      timeoutMs: 1500 
+    });
+    if (res) {
+      selectedMode.value = 'lan';
+      lanHost.value = res.host;
+      lanPort.value = res.port;
+      customUrl.value = res.url;
+      autoDetectMessage.value = {
+        ok: true,
+        text: `✓ Serveur trouvé sur le port ${res.port} (${res.url}) - Latence : ${res.latencyMs}ms`
+      };
+      await testConnection();
+    } else {
+      autoDetectMessage.value = {
+        ok: false,
+        text: `Aucun serveur n'a répondu sur les ports testés (${CANDIDATE_PORTS.join(', ')}). Vérifiez que le serveur est démarré.`
+      };
+    }
+  } finally {
+    autoDetecting.value = false;
+  }
+};
+
+const setPortQuick = (port: number) => {
+  lanPort.value = port;
+  testConnection();
+};
+
 const handleApply = () => {
   setApiBaseUrl(activeTargetUrl.value);
   emit('update:modelValue', false);
@@ -115,35 +170,59 @@ onMounted(() => {
 </script>
 
 <template>
-  <div v-if="modelValue" class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
-    <div class="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden font-outfit animate-in zoom-in-95 duration-200">
+  <div v-if="modelValue" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div class="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden font-outfit">
       
       <!-- Header -->
-      <div class="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-slate-50/70">
+      <div class="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-indigo-50/40">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-2xl bg-indigo-600/10 flex items-center justify-center text-indigo-600">
             <Server class="w-5 h-5" />
           </div>
           <div>
-            <h3 class="text-base font-black text-slate-900 tracking-tight">Configuration Serveur & Réseau</h3>
-            <p class="text-xs text-slate-500 font-medium">Choisissez où l'application doit se connecter</p>
+            <h3 class="text-base font-black text-slate-900 tracking-tight">Configuration du Serveur & Port</h3>
+            <p class="text-xs text-slate-500 font-medium">Détection automatique et connexion réseau LAN</p>
           </div>
         </div>
         <button 
-          @click="emit('update:modelValue', false)" 
-          type="button" 
-          class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/50 transition-colors"
+          @click="emit('update:modelValue', false)"
+          class="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
         >
           <X class="w-4 h-4" />
         </button>
       </div>
 
-      <!-- Body -->
-      <div class="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+      <!-- Body Content -->
+      <div class="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
         
-        <!-- Options List -->
-        <div class="space-y-3">
-          
+        <!-- AUTO-DETECT BUTTON -->
+        <div class="space-y-2">
+          <button 
+            type="button" 
+            :disabled="autoDetecting"
+            @click="handleAutoDetect"
+            class="w-full flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white font-extrabold text-xs shadow-md shadow-indigo-600/20 active:scale-[0.99] transition-all disabled:opacity-60 cursor-pointer"
+          >
+            <Loader2 v-if="autoDetecting" class="w-4 h-4 animate-spin" />
+            <Search v-else class="w-4 h-4" />
+            <span>{{ autoDetecting ? 'Scan des ports LAN en cours (3000, 3001, 4000...)...' : '🔍 Détecter automatiquement le port & le serveur LAN' }}</span>
+          </button>
+
+          <!-- Auto-detect feedback -->
+          <div v-if="autoDetectMessage" :class="[
+            'p-3 rounded-xl text-xs font-bold flex items-center gap-2 transition-all',
+            autoDetectMessage.ok ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'
+          ]">
+            <CheckCircle2 v-if="autoDetectMessage.ok" class="w-4 h-4 text-emerald-600 shrink-0" />
+            <AlertCircle v-else class="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{{ autoDetectMessage.text }}</span>
+          </div>
+        </div>
+
+        <!-- Mode Selection -->
+        <div class="space-y-3 pt-1">
+          <label class="text-[11px] font-black uppercase tracking-wider text-slate-400">Mode d'accès serveur :</label>
+
           <!-- Mode 1: Localhost -->
           <div 
             :class="[
@@ -165,9 +244,9 @@ onMounted(() => {
                 <Laptop class="w-4 h-4 text-slate-700" />
                 <span class="text-xs font-black text-slate-900 uppercase tracking-wider">Localhost (Ce PC uniquement)</span>
               </div>
-              <p class="text-[11px] text-slate-500 mt-0.5">Pour utiliser l'application localement sur cet ordinateur.</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">Pour exécuter le backend et le frontend sur cette même machine.</p>
               <code class="inline-block mt-1.5 px-2 py-0.5 rounded-lg bg-slate-100 text-[11px] font-mono font-bold text-slate-700">
-                {{ defaultLocalhostUrl }}
+                http://localhost:{{ lanPort }}
               </code>
             </div>
           </div>
@@ -195,30 +274,53 @@ onMounted(() => {
                   <span class="text-xs font-black text-slate-900 uppercase tracking-wider">Réseau Local (LAN / Wi-Fi)</span>
                   <span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[9px] font-black uppercase">Partagé</span>
                 </div>
-                <p class="text-[11px] text-slate-500 mt-0.5">Permet aux collègues et autres appareils du même réseau de se connecter.</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Permet aux autres ordinateurs et tablettes du réseau de se connecter.</p>
               </div>
             </div>
 
-            <div v-if="selectedMode === 'lan'" class="pl-7 space-y-2" @click.stop>
-              <label class="text-[10px] font-black uppercase tracking-wider text-slate-500">Adresse IP du PC Serveur :</label>
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-mono font-bold text-slate-500">http://</span>
-                <input 
-                  type="text" 
-                  v-model="lanHost" 
-                  @input="debouncedTestConnection"
-                  placeholder="192.168.1.128" 
-                  class="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-mono font-bold text-slate-900 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/10 transition-all"
-                />
-                <span class="text-xs font-mono font-bold text-slate-500">:3000</span>
+            <div v-if="selectedMode === 'lan'" class="pl-7 space-y-3" @click.stop>
+              <!-- IP and Port inputs -->
+              <div class="grid grid-cols-3 gap-2">
+                <div class="col-span-2 space-y-1">
+                  <label class="text-[10px] font-black uppercase tracking-wider text-slate-500">Adresse IP du Serveur :</label>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-mono font-bold text-slate-400">http://</span>
+                    <input 
+                      type="text" 
+                      v-model="lanHost" 
+                      @input="debouncedTestConnection"
+                      placeholder="192.168.1.128" 
+                      class="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-mono font-bold text-slate-900 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/10 transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div class="col-span-1 space-y-1">
+                  <label class="text-[10px] font-black uppercase tracking-wider text-slate-500">Port :</label>
+                  <input 
+                    type="number" 
+                    v-model.number="lanPort" 
+                    @input="debouncedTestConnection"
+                    placeholder="3000" 
+                    class="w-full px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-mono font-bold text-slate-900 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/10 transition-all"
+                  />
+                </div>
               </div>
-              <div class="flex items-center gap-2 pt-1">
+
+              <!-- Quick Port Pills -->
+              <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                <span class="text-[10px] font-bold text-slate-400 mr-1">Ports fréquents :</span>
                 <button 
+                  v-for="p in [3000, 3001, 4000, 8080]" 
+                  :key="p"
                   type="button" 
-                  @click="lanHost = '192.168.1.128'; testConnection()"
-                  class="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-bold transition-colors cursor-pointer"
+                  @click="setPortQuick(p)"
+                  :class="[
+                    'px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer',
+                    lanPort === p ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  ]"
                 >
-                  PC Hôte actuel : 192.168.1.128
+                  :{{ p }}
                 </button>
               </div>
             </div>
@@ -244,9 +346,9 @@ onMounted(() => {
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2">
                   <Globe class="w-4 h-4 text-blue-600" />
-                  <span class="text-xs font-black text-slate-900 uppercase tracking-wider">Serveur Cloud / Déploiement</span>
+                  <span class="text-xs font-black text-slate-900 uppercase tracking-wider">Serveur Cloud / URL Personnalisée</span>
                 </div>
-                <p class="text-[11px] text-slate-500 mt-0.5">Entrez l'adresse de votre serveur en ligne (VPS, Render, etc.).</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Entrez une adresse distante complète (ex: https://mon-serveur.com).</p>
               </div>
             </div>
 
@@ -271,7 +373,7 @@ onMounted(() => {
             
             <div class="min-w-0">
               <p class="text-xs font-bold text-slate-900 truncate">
-                <span v-if="testing">Test de connexion en cours...</span>
+                <span v-if="testing">Test de connexion sur {{ activeTargetUrl }}...</span>
                 <span v-else-if="testResult?.ok" class="text-emerald-700">
                   Connecté ({{ testResult.latencyMs }} ms)
                   <span v-if="testResult.version" class="text-slate-500 text-[10px] font-normal ml-1">v{{ testResult.version }}</span>
@@ -299,12 +401,12 @@ onMounted(() => {
         <div v-if="!testResult?.ok && !testing" class="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-amber-900 space-y-1.5 text-xs">
           <p class="font-black text-[11px] uppercase tracking-wide flex items-center gap-1.5 text-amber-800">
             <AlertCircle class="w-4 h-4 text-amber-600 shrink-0" />
-            Pourquoi le serveur ne répond pas ?
+            Conseils si le serveur ne répond pas :
           </p>
           <ul class="list-disc list-inside space-y-1 text-[11px] text-amber-800 font-medium">
-            <li>Sur le PC Serveur, lancez le script <strong>ACTIVER_RESEAU_LAN.bat</strong> (autorise le pare-feu).</li>
-            <li>Assurez-vous que le serveur est bien démarré (<code>npm run start</code>).</li>
-            <li>Vérifiez que vos deux appareils sont bien sur le <strong>même réseau Wi-Fi</strong>.</li>
+            <li>Cliquez sur <strong>"Détecter automatiquement le port"</strong> ci-dessus pour scanner le réseau.</li>
+            <li>Sur le PC Serveur, exécutez <strong>ACTIVER_RESEAU_LAN.bat</strong> pour ouvrir les ports 3000 & 5173.</li>
+            <li>Assurez-vous que les appareils sont sur le même réseau Wi-Fi.</li>
           </ul>
         </div>
 
@@ -312,7 +414,7 @@ onMounted(() => {
         <div v-if="selectedMode === 'lan'" class="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/70 space-y-2">
           <p class="text-xs font-black text-indigo-900 uppercase tracking-wide">📲 Pour connecter d'autres appareils :</p>
           <p class="text-[11px] text-indigo-800 leading-relaxed font-medium">
-            Depuis n'importe quel autre PC, smartphone ou tablette connecté au même réseau Wi-Fi, ouvrez votre navigateur et tapez :
+            Ouvrez votre navigateur depuis un autre PC ou smartphone du même réseau Wi-Fi :
           </p>
           <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-indigo-200 font-mono text-xs font-black text-indigo-950">
             <span>{{ clientShareUrl }}</span>
