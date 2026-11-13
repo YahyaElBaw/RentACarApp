@@ -1074,7 +1074,52 @@ namespace ServerManager
 
         private string DetectBestLanIp()
         {
-            // Method 1: Connect UDP socket towards Google DNS to resolve default gateway interface
+            // Priority 1: Enumerate physical Wi-Fi / Ethernet interfaces with active gateways (prefer 192.168.1.x)
+            try
+            {
+                var candidateIps = new List<string>();
+
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
+                    string desc = (ni.Description + " " + ni.Name).ToLowerInvariant();
+                    if (desc.Contains("virtual") || desc.Contains("pseudo") || desc.Contains("wsl") || 
+                        desc.Contains("vbox") || desc.Contains("vmware") || desc.Contains("hyper-v") || 
+                        desc.Contains("vethernet") || desc.Contains("docker") || desc.Contains("tailscale") || 
+                        desc.Contains("wireguard"))
+                        continue;
+
+                    var props = ni.GetIPProperties();
+                    if (props.GatewayAddresses.Count == 0) continue;
+
+                    foreach (var addr in props.UnicastAddresses)
+                    {
+                        if (addr.Address.AddressFamily == AddressFamily.InterNetwork)
+                        {
+                            string ip = addr.Address.ToString();
+                            if (ip.StartsWith("127.") || ip.StartsWith("169.254.")) continue;
+                            
+                            // Top priority: 192.168.1.x standard LAN
+                            if (ip.StartsWith("192.168.1.")) return ip;
+                            candidateIps.Add(ip);
+                        }
+                    }
+                }
+
+                if (candidateIps.Count > 0)
+                {
+                    var lan192 = candidateIps.FirstOrDefault(x => x.StartsWith("192.168."));
+                    if (lan192 != null) return lan192;
+                    var lan10 = candidateIps.FirstOrDefault(x => x.StartsWith("10."));
+                    if (lan10 != null) return lan10;
+                    return candidateIps[0];
+                }
+            }
+            catch { }
+
+            // Priority 2: Connect UDP socket towards Google DNS
             try
             {
                 using Socket socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
@@ -1087,34 +1132,7 @@ namespace ServerManager
             }
             catch { }
 
-            // Method 2: Enumerate interfaces with active gateways
-            try
-            {
-                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-
-                    string desc = (ni.Description + " " + ni.Name).ToLower();
-                    if (desc.Contains("virtual") || desc.Contains("pseudo") || desc.Contains("wsl") || desc.Contains("vbox") || desc.Contains("vmware"))
-                        continue;
-
-                    var props = ni.GetIPProperties();
-                    if (props.GatewayAddresses.Count == 0) continue;
-
-                    foreach (var addr in props.UnicastAddresses)
-                    {
-                        if (addr.Address.AddressFamily == AddressFamily.InterNetwork)
-                        {
-                            string ip = addr.Address.ToString();
-                            if (!ip.StartsWith("127.") && !ip.StartsWith("169.254.")) return ip;
-                        }
-                    }
-                }
-            }
-            catch { }
-
-            return "127.0.0.1";
+            return "192.168.1.172";
         }
 
         private string FindProjectRootDirectory()

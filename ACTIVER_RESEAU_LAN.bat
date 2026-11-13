@@ -19,13 +19,13 @@ powershell -NoProfile -Command "Get-NetConnectionProfile | Set-NetConnectionProf
 echo    -> Profil reseau configure en mode Prive avec succes.
 echo.
 
-echo [2/3] Ajout des regles du Pare-feu Windows (Ports 3000 et 5173)...
+echo [2/3] Ajout des regles du Pare-feu Windows (Ports 3000-3003, 4000, 5000, 5173)...
 netsh advfirewall firewall delete rule name="RentCar App LAN (Port 3000 Backend)" >nul 2>&1
 netsh advfirewall firewall delete rule name="RentCar App LAN (Port 5173 Frontend)" >nul 2>&1
 
-netsh advfirewall firewall add rule name="RentCar App LAN (Port 3000 Backend)" dir=in action=allow protocol=TCP localport=3000 profile=any >nul
-netsh advfirewall firewall add rule name="RentCar App LAN (Port 5173 Frontend)" dir=in action=allow protocol=TCP localport=5173 profile=any >nul
-echo    -> Ports 3000 et 5173 autorises dans le Pare-feu Windows (Profils: Public, Prive, Domaine).
+netsh advfirewall firewall add rule name="RentCar App LAN (Port 3000 Backend)" dir=in action=allow protocol=TCP localport=3000,3001,3002,3003,4000,5000,8000,8080 profile=any >nul
+netsh advfirewall firewall add rule name="RentCar App LAN (Port 5173 Frontend)" dir=in action=allow protocol=TCP localport=5173,4173,80 profile=any >nul
+echo    -> Ports Backend et Frontend autorises dans le Pare-feu Windows (Profils: Public, Prive, Domaine).
 echo.
 
 echo [3/3] Recuperation de votre adresse IP locale...
@@ -46,7 +46,7 @@ echo.
 echo Pour les autres appareils (PC, Tablettes, Smartphones) :
 echo Connectez-les au meme Wi-Fi et ouvrez leur navigateur sur :
 echo.
-echo    👉  http://192.168.1.128:5173
+echo    👉  http://%IP%:5173  (ou http://192.168.1.172:5173)
 echo.
 echo (Et l'API Backend repond sur : http://192.168.1.128:3000)
 echo ========================================================

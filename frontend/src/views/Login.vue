@@ -6,7 +6,13 @@ import { Car, IdCard, Loader2, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X, Cl
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { getApiBaseUrl, setApiBaseUrl, testServerConnection, autoDiscoverServer } from '@/api/serverConfig'
+import { 
+  getApiBaseUrl, 
+  setApiBaseUrl, 
+  testServerConnection, 
+  autoDiscoverServer, 
+  PRIMARY_LAN_IP 
+} from '@/api/serverConfig'
 import ServerConfigModal from '@/components/ServerConfigModal.vue'
 
 const showServerModal = ref(false)
@@ -28,17 +34,21 @@ const currentServerModeLabel = computed(() => {
   return `Cloud (:${currentPort.value})`
 })
 
-const runAutoDiscovery = async () => {
+const runAutoDiscovery = async (targetHost?: string) => {
   isAutoScanning.value = true
   autoFoundMessage.value = ''
   try {
-    const discovered = await autoDiscoverServer({ scanSubnet: true, timeoutMs: 1500 })
+    const discovered = await autoDiscoverServer({ 
+      preferredHost: targetHost || PRIMARY_LAN_IP,
+      scanSubnet: true, 
+      timeoutMs: 1500 
+    })
     if (discovered) {
       setApiBaseUrl(discovered.url)
       currentServerUrl.value = discovered.url
       serverOnline.value = true
       serverLatency.value = discovered.latencyMs
-      autoFoundMessage.value = `Port ${discovered.port} détecté automatiquement !`
+      autoFoundMessage.value = `Serveur connecté sur ${discovered.host}:${discovered.port} !`
       setTimeout(() => { autoFoundMessage.value = '' }, 4000)
     } else {
       serverOnline.value = false
@@ -50,17 +60,24 @@ const runAutoDiscovery = async () => {
   }
 }
 
+const connectDirect = async (ip: string) => {
+  const url = `http://${ip}:${currentPort.value || 3000}`
+  setApiBaseUrl(url)
+  currentServerUrl.value = url
+  await checkServer()
+}
+
 const checkServer = async () => {
   try {
-    const res = await testServerConnection(currentServerUrl.value)
+    const res = await testServerConnection(currentServerUrl.value, 1500)
     serverOnline.value = res.ok
     serverLatency.value = res.latencyMs
     if (!res.ok) {
-      // If current configured URL fails, run auto-discovery across candidate ports and LAN
-      await runAutoDiscovery()
+      // If current configured URL fails, run auto-discovery prioritizing PRIMARY_LAN_IP (192.168.1.172)
+      await runAutoDiscovery(PRIMARY_LAN_IP)
     }
   } catch {
-    await runAutoDiscovery()
+    await runAutoDiscovery(PRIMARY_LAN_IP)
   }
 }
 
@@ -202,21 +219,29 @@ const handleLogin = async () => {
             </div>
             <div class="min-w-0">
               <p class="font-black uppercase tracking-wider text-[10px] text-rose-800">
-                {{ isAutoScanning ? 'Recherche du Port LAN...' : 'Serveur Inaccessible' }}
+                {{ isAutoScanning ? 'Recherche LAN en cours...' : 'Serveur Inaccessible' }}
               </p>
               <p class="text-rose-700 font-semibold text-[11px] leading-tight mt-0.5 truncate">
-                {{ isAutoScanning ? 'Scan des ports 3000, 3001, 4000...' : currentServerUrl }}
+                {{ isAutoScanning ? 'Scan de 192.168.1.172 & ports...' : currentServerUrl }}
               </p>
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button 
               type="button" 
-              @click.stop="runAutoDiscovery" 
+              @click.stop="runAutoDiscovery(PRIMARY_LAN_IP)" 
               :disabled="isAutoScanning"
               class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase tracking-wider shadow-sm transition-all disabled:opacity-50 cursor-pointer"
             >
               {{ isAutoScanning ? 'Scan...' : 'Auto-Détecter' }}
+            </button>
+            <button 
+              type="button" 
+              @click.stop="connectDirect(PRIMARY_LAN_IP)" 
+              class="px-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-wider shadow-sm transition-all cursor-pointer"
+              title="Connexion directe à 192.168.1.172"
+            >
+              192.168.1.172
             </button>
             <button 
               type="button" 

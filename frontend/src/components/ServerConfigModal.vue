@@ -21,7 +21,8 @@ import {
   resetApiBaseUrl, 
   testServerConnection,
   autoDiscoverServer,
-  CANDIDATE_PORTS 
+  CANDIDATE_PORTS,
+  PRIMARY_LAN_IP 
 } from '@/api/serverConfig';
 
 const props = defineProps<{
@@ -35,10 +36,10 @@ const emit = defineEmits<{
 // Suggested LAN IP from host or current window
 const detectedHost = typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
   ? window.location.hostname
-  : '192.168.1.128';
+  : PRIMARY_LAN_IP;
 
 const defaultLocalhostUrl = 'http://localhost:3000';
-const lanHost = ref(detectedHost || '192.168.1.128');
+const lanHost = ref(detectedHost || PRIMARY_LAN_IP);
 const lanPort = ref(3000);
 
 const selectedMode = ref<'localhost' | 'lan' | 'custom'>('localhost');
@@ -53,16 +54,16 @@ const autoDetectMessage = ref<{ ok: boolean; text: string } | null>(null);
 const activeTargetUrl = computed(() => {
   if (selectedMode.value === 'localhost') return `http://localhost:${lanPort.value || 3000}`;
   if (selectedMode.value === 'lan') {
-    const raw = (lanHost.value || '192.168.1.128').trim();
+    const raw = (lanHost.value || PRIMARY_LAN_IP).trim();
     const cleanHost = raw.replace(/^https?:\/\//, '').replace(/:.*$/, '').replace(/\/+$/, '');
     const port = lanPort.value || 3000;
-    return `http://${cleanHost || '192.168.1.128'}:${port}`;
+    return `http://${cleanHost || PRIMARY_LAN_IP}:${port}`;
   }
   return customUrl.value.trim();
 });
 
 const clientShareUrl = computed(() => {
-  const host = (lanHost.value || detectedHost || '192.168.1.128').trim().replace(/^https?:\/\//, '').replace(/:.*$/, '');
+  const host = (lanHost.value || detectedHost || PRIMARY_LAN_IP).trim().replace(/^https?:\/\//, '').replace(/:.*$/, '');
   return `http://${host}:5173`;
 });
 
@@ -116,7 +117,7 @@ const handleAutoDetect = async () => {
   autoDetectMessage.value = null;
   try {
     const res = await autoDiscoverServer({ 
-      preferredHost: lanHost.value, 
+      preferredHost: lanHost.value || PRIMARY_LAN_IP, 
       scanSubnet: true,
       timeoutMs: 1500 
     });
@@ -127,18 +128,23 @@ const handleAutoDetect = async () => {
       customUrl.value = res.url;
       autoDetectMessage.value = {
         ok: true,
-        text: `✓ Serveur trouvé sur le port ${res.port} (${res.url}) - Latence : ${res.latencyMs}ms`
+        text: `✓ Serveur trouvé sur ${res.host}:${res.port} (${res.url}) - Latence : ${res.latencyMs}ms`
       };
       await testConnection();
     } else {
       autoDetectMessage.value = {
         ok: false,
-        text: `Aucun serveur n'a répondu sur les ports testés (${CANDIDATE_PORTS.join(', ')}). Vérifiez que le serveur est démarré.`
+        text: `Aucun serveur n'a répondu sur les ports testés (${CANDIDATE_PORTS.join(', ')}). Vérifiez que le serveur est démarré sur ${PRIMARY_LAN_IP} et que le pare-feu autorise le port.`
       };
     }
   } finally {
     autoDetecting.value = false;
   }
+};
+
+const setIpQuick = (ip: string) => {
+  lanHost.value = ip;
+  testConnection();
 };
 
 const setPortQuick = (port: number) => {
@@ -289,7 +295,7 @@ onMounted(() => {
                       type="text" 
                       v-model="lanHost" 
                       @input="debouncedTestConnection"
-                      placeholder="192.168.1.128" 
+                      :placeholder="PRIMARY_LAN_IP" 
                       class="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-mono font-bold text-slate-900 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/10 transition-all"
                     />
                   </div>
@@ -307,9 +313,23 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- Quick Port Pills -->
+              <!-- Quick IP & Port Pills -->
               <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
-                <span class="text-[10px] font-bold text-slate-400 mr-1">Ports fréquents :</span>
+                <span class="text-[10px] font-bold text-slate-400 mr-1">IPs LAN :</span>
+                <button 
+                  v-for="ip in ['192.168.1.172', '192.168.1.128', '127.0.0.1']" 
+                  :key="ip"
+                  type="button" 
+                  @click="setIpQuick(ip)"
+                  :class="[
+                    'px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer',
+                    lanHost === ip ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  ]"
+                >
+                  {{ ip }}
+                </button>
+
+                <span class="text-[10px] font-bold text-slate-400 ml-2 mr-1">Ports :</span>
                 <button 
                   v-for="p in [3000, 3001, 4000, 8080]" 
                   :key="p"

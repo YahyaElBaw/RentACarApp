@@ -12,6 +12,12 @@ const STORAGE_KEY = 'rentacar_server_url';
 export const DEFAULT_PORT = 3000;
 
 /**
+ * Primary LAN host IP for the backend server.
+ * Prioritized during auto-discovery and initial fallback.
+ */
+export const PRIMARY_LAN_IP = '192.168.1.172';
+
+/**
  * Common candidate ports used to host the backend server
  */
 export const CANDIDATE_PORTS = [3000, 3001, 3002, 3003, 4000, 5000, 8000, 8080];
@@ -39,8 +45,8 @@ if (typeof window !== 'undefined') {
     .then((cfg) => {
       if (cfg && cfg.apiUrl) {
         const saved = localStorage.getItem(STORAGE_KEY);
-        // If no user override or if current override is default localhost, apply the detected LAN API!
-        if (!saved || saved === 'http://localhost:3000' || saved === 'http://127.0.0.1:3000') {
+        // If no user override or if current override is default localhost or a stale virtual IP (e.g. 172.16.x), apply the detected LAN API!
+        if (!saved || saved === 'http://localhost:3000' || saved === 'http://127.0.0.1:3000' || saved.includes('172.16.')) {
           console.log('[ServerConfig] Auto-configured LAN backend from server-config.json:', cfg.apiUrl);
           localStorage.setItem(STORAGE_KEY, cfg.apiUrl.replace(/\/+$/, ''));
           window.dispatchEvent(new CustomEvent('server-url-changed', { detail: { url: cfg.apiUrl } }));
@@ -48,6 +54,17 @@ if (typeof window !== 'undefined') {
       }
     })
     .catch(() => {});
+
+  // Proactive background auto-detection on startup if current URL is unreachable
+  setTimeout(() => {
+    const current = getApiBaseUrl();
+    testServerConnection(current, 1200).then((res) => {
+      if (!res.ok) {
+        console.log(`[ServerConfig] Current server (${current}) unreachable, auto-discovering on LAN (primary: ${PRIMARY_LAN_IP})...`);
+        autoDiscoverAndApply({ preferredHost: PRIMARY_LAN_IP });
+      }
+    });
+  }, 150);
 }
 
 /**
@@ -79,8 +96,8 @@ export function getApiBaseUrl(): string {
     return envUrl.trim().replace(/\/+$/, '');
   }
 
-  // 4. Default fallback
-  return `http://localhost:${DEFAULT_PORT}`;
+  // 4. Default fallback: fallback to PRIMARY_LAN_IP (192.168.1.172)
+  return `http://${PRIMARY_LAN_IP}:${DEFAULT_PORT}`;
 }
 
 /**
@@ -187,13 +204,16 @@ export async function autoDiscoverServer(options?: {
   
   const hosts = new Set<string>();
 
-  // 1. Preferred host if specified
+  // 1. Highest Priority: PRIMARY_LAN_IP (192.168.1.172)
+  hosts.add(PRIMARY_LAN_IP);
+
+  // 2. Preferred host if specified
   if (options?.preferredHost) {
     const clean = options.preferredHost.trim().replace(/^https?:\/\//, '').replace(/:.*$/, '');
     if (clean) hosts.add(clean);
   }
 
-  // 2. Currently configured URL in localStorage
+  // 3. Currently configured URL in localStorage
   if (typeof window !== 'undefined') {
     const currentSaved = localStorage.getItem(STORAGE_KEY);
     if (currentSaved) {
@@ -201,7 +221,7 @@ export async function autoDiscoverServer(options?: {
       if (m && m[1]) hosts.add(m[1]);
     }
 
-    // 3. Current browser hostname
+    // 4. Current browser hostname
     if (window.location && window.location.hostname) {
       const h = window.location.hostname;
       if (h && h !== 'localhost' && h !== '127.0.0.1') {
@@ -210,7 +230,7 @@ export async function autoDiscoverServer(options?: {
     }
   }
 
-  // 4. Probe /server-config.json
+  // 5. Probe /server-config.json
   try {
     const cfgRes = await fetch('/server-config.json', { cache: 'no-cache' });
     if (cfgRes.ok) {
@@ -229,7 +249,7 @@ export async function autoDiscoverServer(options?: {
     }
   } catch {}
 
-  // 5. Electron local IPs (if running in desktop app)
+  // 6. Electron local IPs (if running in desktop app)
   if (typeof window !== 'undefined' && (window as any).electronAPI?.getLocalIps) {
     try {
       const ips: string[] = await (window as any).electronAPI.getLocalIps();
@@ -239,17 +259,18 @@ export async function autoDiscoverServer(options?: {
     } catch {}
   }
 
-  // 6. Common LAN and Localhost fallbacks
+  // 7. Common LAN and Localhost fallbacks
+  hosts.add(PRIMARY_LAN_IP);
   hosts.add('192.168.1.128');
   hosts.add('127.0.0.1');
   hosts.add('localhost');
 
-  // 7. Expand subnet IPs if scanSubnet requested
+  // 8. Expand subnet IPs if scanSubnet requested
   if (options?.scanSubnet) {
     for (const h of Array.from(hosts)) {
       if (/^\d+\.\d+\.\d+\.\d+$/.test(h) && !h.startsWith('127.')) {
         const subnet = h.substring(0, h.lastIndexOf('.') + 1);
-        const commonEnds = [1, 2, 10, 20, 50, 100, 101, 102, 128, 150, 200];
+        const commonEnds = [172, 128, 1, 2, 10, 20, 50, 100, 101, 102, 150, 200];
         for (const end of commonEnds) {
           hosts.add(`${subnet}${end}`);
         }
