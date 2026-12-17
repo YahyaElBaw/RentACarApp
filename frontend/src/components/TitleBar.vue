@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { Car, Minus, Square, Copy, X } from 'lucide-vue-next'
+import { Car, Minus, Square, Copy, X, RefreshCw, Download, Check } from 'lucide-vue-next'
 
 const route = useRoute()
 const isMaximized = ref(true)
 let cleanup: (() => void) | null = null
+let cleanupUpdate: (() => void) | null = null
 
 const electron = (window as any).electronAPI
 const isElectron = !!electron
+
+const appVersion = ref('3.5.2')
+const updateState = ref<'idle' | 'checking' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'>('idle')
+const updatePercent = ref(0)
+const updateVersion = ref('')
 
 const pageLabels: Record<string, string> = {
   dashboard: 'Tableau de bord',
@@ -42,17 +48,57 @@ const minimize = () => electron?.windowMinimize()
 const toggleMaximize = () => electron?.windowToggleMaximize()
 const closeWindow = () => electron?.windowClose()
 
+const handleCheckUpdate = async () => {
+  if (!electron) return
+  if (updateState.value === 'downloaded') {
+    electron.quitAndInstallUpdate?.()
+    return
+  }
+  updateState.value = 'checking'
+  try {
+    const res = await electron.checkForUpdates?.()
+    if (res?.status === 'dev-mode') {
+      updateState.value = 'up-to-date'
+      setTimeout(() => { if (updateState.value === 'up-to-date') updateState.value = 'idle' }, 3000)
+    } else if (res?.status === 'error') {
+      updateState.value = 'error'
+      setTimeout(() => { if (updateState.value === 'error') updateState.value = 'idle' }, 3500)
+    }
+  } catch {
+    updateState.value = 'error'
+    setTimeout(() => { if (updateState.value === 'error') updateState.value = 'idle' }, 3500)
+  }
+}
+
 onMounted(() => {
   if (!electron) return
+  electron.getAppVersion?.().then((v: string) => { if (v) appVersion.value = v })
   electron.isMaximized?.().then((v: boolean) => (isMaximized.value = v))
   const handler = (v: boolean) => (isMaximized.value = v)
   electron.onMaximizeChange?.(handler)
   cleanup = () => {
-    // no-op: ipcRenderer listeners are torn down with the window
     void handler
   }
+  cleanupUpdate = electron.onUpdateStatus?.((payload: any) => {
+    if (!payload?.status) return
+    if (payload.version) updateVersion.value = payload.version
+    if (typeof payload.percent === 'number') updatePercent.value = payload.percent
+    if (payload.status === 'checking') updateState.value = 'checking'
+    else if (payload.status === 'available' || payload.status === 'downloading') updateState.value = 'downloading'
+    else if (payload.status === 'downloaded') updateState.value = 'downloaded'
+    else if (payload.status === 'up-to-date') {
+      updateState.value = 'up-to-date'
+      setTimeout(() => { if (updateState.value === 'up-to-date') updateState.value = 'idle' }, 3000)
+    } else if (payload.status === 'error') {
+      updateState.value = 'error'
+      setTimeout(() => { if (updateState.value === 'error') updateState.value = 'idle' }, 3500)
+    }
+  }) || null
 })
-onUnmounted(() => cleanup?.())
+onUnmounted(() => {
+  cleanup?.()
+  cleanupUpdate?.()
+})
 </script>
 
 <template>
@@ -77,8 +123,36 @@ onUnmounted(() => cleanup?.())
       <span class="text-[9px] font-black uppercase tracking-[0.25em] text-slate-400 whitespace-nowrap">{{ pageTitle }}</span>
     </div>
 
-    <!-- Right: Window controls -->
+    <!-- Right: Update button + Window controls -->
     <div class="ml-auto flex items-stretch h-full" style="-webkit-app-region: no-drag">
+      <div class="flex items-center pr-2">
+        <button
+          type="button"
+          @click="handleCheckUpdate"
+          :disabled="updateState === 'checking' || updateState === 'downloading'"
+          :title="`Version actuelle v${appVersion} — Cliquer pour vérifier les mises à jour`"
+          :class="[
+            'h-6 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border',
+            updateState === 'downloaded'
+              ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-500 animate-pulse'
+              : updateState === 'up-to-date'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : updateState === 'error'
+                  ? 'bg-rose-50 text-rose-600 border-rose-200'
+                  : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+          ]"
+        >
+          <Download v-if="updateState === 'downloaded'" class="w-3 h-3" />
+          <Check v-else-if="updateState === 'up-to-date'" class="w-3 h-3" />
+          <RefreshCw v-else :class="['w-3 h-3', (updateState === 'checking' || updateState === 'downloading') ? 'animate-spin' : '']" />
+          <span v-if="updateState === 'checking'">Vérif...</span>
+          <span v-else-if="updateState === 'downloading'">MAJ {{ updatePercent }}%</span>
+          <span v-else-if="updateState === 'downloaded'">Installer v{{ updateVersion }}</span>
+          <span v-else-if="updateState === 'up-to-date'">À jour (v{{ appVersion }})</span>
+          <span v-else-if="updateState === 'error'">Réessayer MAJ</span>
+          <span v-else>v{{ appVersion }} • MAJ</span>
+        </button>
+      </div>
       <button @click="minimize" title="Réduire"
         class="w-12 h-full flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors">
         <Minus class="w-4 h-4" />

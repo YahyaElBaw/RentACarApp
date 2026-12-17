@@ -1,7 +1,7 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "3.5.1",
+  "version": "3.5.2",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -68,8 +68,7 @@
         "repo": "RentACarApp",
         "releaseType": "release"
       }
-    ],
-    "electronDist": "node_modules/electron/dist"
+    ]
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.2",
