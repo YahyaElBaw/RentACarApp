@@ -11,7 +11,7 @@ import {
   Eye as EyeIcon, EyeOff as EyeOffIcon, Monitor, Smartphone,
   CheckSquare, Square, Trash2, Filter, RotateCcw,
   Wrench, Gauge, Clock, ArrowRight, AlertTriangle, Sparkles,
-  Droplets, Check
+  Droplets, Check, Download, RefreshCw
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -46,6 +46,83 @@ const user = computed(() => authStore.user)
 const isMobileMenuOpen = ref(false)
 const isElectron = !!(window as any).electronAPI
 const chromePad = computed(() => (isElectron ? 'pt-[38px]' : ''))
+
+// Sidebar App Auto-Update Controls
+const appVersion = ref('3.5.3')
+const sidebarUpdateState = ref<'idle' | 'checking' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'>('idle')
+const sidebarUpdatePercent = ref(0)
+const sidebarUpdateVersion = ref('')
+let cleanupSidebarUpdate: (() => void) | null = null
+
+const handleSidebarCheckUpdate = async () => {
+  const api = (window as any).electronAPI
+  if (sidebarUpdateState.value === 'downloaded' && api?.quitAndInstallUpdate) {
+    api.quitAndInstallUpdate()
+    return
+  }
+
+  sidebarUpdateState.value = 'checking'
+  if (api?.checkForUpdates) {
+    try {
+      const res = await api.checkForUpdates()
+      if (res?.status === 'dev-mode') {
+        sidebarUpdateState.value = 'up-to-date'
+        setTimeout(() => { if (sidebarUpdateState.value === 'up-to-date') sidebarUpdateState.value = 'idle' }, 3000)
+      } else if (res?.status === 'error') {
+        sidebarUpdateState.value = 'error'
+        setTimeout(() => { if (sidebarUpdateState.value === 'error') sidebarUpdateState.value = 'idle' }, 3500)
+      }
+    } catch {
+      sidebarUpdateState.value = 'error'
+      setTimeout(() => { if (sidebarUpdateState.value === 'error') sidebarUpdateState.value = 'idle' }, 3500)
+    }
+    return
+  }
+
+  // Web fallback: check latest GitHub release
+  try {
+    const resp = await fetch('https://api.github.com/repos/YahyaElBaw/RentACarApp/releases/latest')
+    if (!resp.ok) throw new Error('HTTP ' + resp.status)
+    const data = await resp.json()
+    const latest = String(data?.tag_name || '').replace(/^v/i, '')
+    if (latest && latest !== appVersion.value) {
+      sidebarUpdateVersion.value = latest
+      sidebarUpdateState.value = 'up-to-date'
+      window.open(data.html_url || 'https://github.com/YahyaElBaw/RentACarApp/releases/latest', '_blank')
+    } else {
+      sidebarUpdateState.value = 'up-to-date'
+    }
+    setTimeout(() => { if (sidebarUpdateState.value === 'up-to-date') sidebarUpdateState.value = 'idle' }, 3000)
+  } catch {
+    sidebarUpdateState.value = 'error'
+    setTimeout(() => { if (sidebarUpdateState.value === 'error') sidebarUpdateState.value = 'idle' }, 3500)
+  }
+}
+
+onMounted(() => {
+  const api = (window as any).electronAPI
+  if (!api) return
+  api.getAppVersion?.().then((v: string) => { if (v) appVersion.value = v })
+  cleanupSidebarUpdate = api.onUpdateStatus?.((payload: any) => {
+    if (!payload?.status) return
+    if (payload.version) sidebarUpdateVersion.value = payload.version
+    if (typeof payload.percent === 'number') sidebarUpdatePercent.value = payload.percent
+    if (payload.status === 'checking') sidebarUpdateState.value = 'checking'
+    else if (payload.status === 'available' || payload.status === 'downloading') sidebarUpdateState.value = 'downloading'
+    else if (payload.status === 'downloaded') sidebarUpdateState.value = 'downloaded'
+    else if (payload.status === 'up-to-date') {
+      sidebarUpdateState.value = 'up-to-date'
+      setTimeout(() => { if (sidebarUpdateState.value === 'up-to-date') sidebarUpdateState.value = 'idle' }, 3000)
+    } else if (payload.status === 'error') {
+      sidebarUpdateState.value = 'error'
+      setTimeout(() => { if (sidebarUpdateState.value === 'error') sidebarUpdateState.value = 'idle' }, 3500)
+    }
+  }) || null
+})
+
+onUnmounted(() => {
+  cleanupSidebarUpdate?.()
+})
 
 // Close sidebar on route change
 watch(() => route.path, () => {
@@ -1098,8 +1175,39 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
           </template>
         </nav>
 
-        <!-- User Profile Card in Sidebar Footer -->
-        <div class="p-4 border-t border-slate-100">
+        <!-- App Update Button & User Profile Card in Sidebar Footer -->
+        <div class="p-4 border-t border-slate-100 space-y-2.5">
+          <button
+            type="button"
+            @click="handleSidebarCheckUpdate"
+            :disabled="sidebarUpdateState === 'checking' || sidebarUpdateState === 'downloading'"
+            :class="[
+              'w-full px-3.5 py-2.5 rounded-2xl border text-xs font-black uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer',
+              sidebarUpdateState === 'downloaded'
+                ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/20 animate-pulse'
+                : sidebarUpdateState === 'up-to-date'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : sidebarUpdateState === 'error'
+                    ? 'bg-rose-50 text-rose-600 border-rose-200'
+                    : 'bg-indigo-50/80 text-indigo-700 border-indigo-200/80 hover:bg-indigo-100'
+            ]"
+          >
+            <div class="flex items-center gap-2 min-w-0">
+              <Download v-if="sidebarUpdateState === 'downloaded'" class="w-4 h-4 shrink-0" />
+              <Check v-else-if="sidebarUpdateState === 'up-to-date'" class="w-4 h-4 shrink-0" />
+              <RefreshCw v-else :class="['w-4 h-4 shrink-0', (sidebarUpdateState === 'checking' || sidebarUpdateState === 'downloading') ? 'animate-spin' : '']" />
+              <span class="truncate">
+                <template v-if="sidebarUpdateState === 'checking'">Vérification...</template>
+                <template v-else-if="sidebarUpdateState === 'downloading'">MAJ {{ sidebarUpdatePercent }}%</template>
+                <template v-else-if="sidebarUpdateState === 'downloaded'">Installer v{{ sidebarUpdateVersion }}</template>
+                <template v-else-if="sidebarUpdateState === 'up-to-date'">À jour</template>
+                <template v-else-if="sidebarUpdateState === 'error'">Réessayer MAJ</template>
+                <template v-else>Mise à jour</template>
+              </span>
+            </div>
+            <span class="text-[10px] font-bold opacity-80 shrink-0">v{{ appVersion }}</span>
+          </button>
+
           <div class="rounded-2xl p-3 flex items-center gap-3 border border-slate-200/70 bg-slate-50/80 shadow-xs">
              <div class="relative">
                <Avatar class="w-10 h-10 border border-white shadow-xs">
