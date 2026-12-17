@@ -1073,7 +1073,7 @@ namespace ServerManager
 
         private async Task<bool> RunNpmAsync(string npmArguments, string workingDir)
         {
-            string? nodePath = FindNodePath();
+            string? nodePath = FindNodeExecutable();
             if (!string.IsNullOrEmpty(nodePath))
             {
                 string? nodeDir = Path.GetDirectoryName(nodePath);
