@@ -20,6 +20,9 @@ tools/**/obj/
 tools/**/publish/
 *.exe
 *.zip
+*.bat
+!frontend/android/gradlew.bat
+!tools/ServerManager/build.bat
 
 # Security: never commit secrets, keys, local DBs, configs, or user uploads
 *.pem
