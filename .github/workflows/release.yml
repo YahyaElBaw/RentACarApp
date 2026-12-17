@@ -38,11 +38,25 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run electron:build -- --publish never
 
-      - name: Build C# Serveur Manager
+      - name: Build C# Serveur Manager & Setup Installer
         working-directory: tools/ServerManager
         run: |
           dotnet publish ServerManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
           copy publish\ServerManager.exe "publish\DJERBA RENT A CAR - Serveur Manager.exe"
+          [xml]$proj = Get-Content ServerManager.csproj
+          $ver = $proj.Project.PropertyGroup.Version
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis) {
+            if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") {
+              $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+            } else {
+              choco install nsis -y --no-progress
+              $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+            }
+          } else {
+            $makensis = $makensis.Source
+          }
+          & $makensis "/DVERSION=$ver" setup.nsi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -52,5 +66,6 @@ jobs:
             frontend/release/*.blockmap
             frontend/release/latest.yml
             tools/ServerManager/publish/DJERBA RENT A CAR - Serveur Manager.exe
+            tools/ServerManager/publish/ServeurManager-Setup-*.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

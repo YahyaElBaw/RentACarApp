@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
@@ -851,6 +852,22 @@ namespace ServerManager
         {
             Log("[VÉRIFICATION] Contrôle des dépendances et de l'environnement...");
 
+            // 0. Ensure backend/package.json exists; if missing, auto-download from GitHub
+            string bePackageJson = Path.Combine(_backendDir, "package.json");
+            if (!File.Exists(bePackageJson))
+            {
+                Log("================================================================");
+                Log("📥 TÉLÉCHARGEMENT DU SERVEUR BACKEND DEPUIS GITHUB...");
+                Log("================================================================");
+                bool downloaded = await DownloadProjectFromGitHubAsync();
+                if (!downloaded || !File.Exists(bePackageJson))
+                {
+                    Log("[ERREUR] Impossible de télécharger les fichiers du serveur backend.");
+                    return false;
+                }
+                Log("✓ Fichiers du serveur backend installés dans : " + _rootDir);
+            }
+
             // 1. Check .env
             string envFile = Path.Combine(_backendDir, ".env");
             string envExample = Path.Combine(_backendDir, ".env.example");
@@ -1190,9 +1207,75 @@ namespace ServerManager
             return "192.168.1.172";
         }
 
+        private async Task<bool> DownloadProjectFromGitHubAsync()
+        {
+            const string zipUrl = "https://github.com/YahyaElBaw/RentACarApp/archive/refs/heads/master.zip";
+            string tempZip = Path.Combine(Path.GetTempPath(), "rentcarapp_master.zip");
+            string tempExtract = Path.Combine(Path.GetTempPath(), "rentcarapp_extract");
+
+            try
+            {
+                Directory.CreateDirectory(_rootDir);
+                if (File.Exists(tempZip)) File.Delete(tempZip);
+                if (Directory.Exists(tempExtract)) Directory.Delete(tempExtract, true);
+
+                using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) })
+                {
+                    client.DefaultRequestHeaders.Add("User-Agent", "DjerbaRentACar-ServerManager");
+                    byte[] bytes = await client.GetByteArrayAsync(zipUrl);
+                    await File.WriteAllBytesAsync(tempZip, bytes);
+                }
+
+                Log("[EXTRACTION] Extraction des fichiers du projet...");
+                ZipFile.ExtractToDirectory(tempZip, tempExtract, true);
+
+                string? extractedRoot = Directory.GetDirectories(tempExtract).FirstOrDefault();
+                if (string.IsNullOrEmpty(extractedRoot)) return false;
+
+                foreach (string folder in new[] { "backend", "frontend" })
+                {
+                    string src = Path.Combine(extractedRoot, folder);
+                    string dst = Path.Combine(_rootDir, folder);
+                    if (Directory.Exists(src))
+                    {
+                        CopyDirectoryRecursive(src, dst);
+                    }
+                }
+
+                try { File.Delete(tempZip); } catch { }
+                try { Directory.Delete(tempExtract, true); } catch { }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log($"[ERREUR TÉLÉCHARGEMENT] {ex.Message}");
+                return false;
+            }
+        }
+
+        private static void CopyDirectoryRecursive(string sourceDir, string destDir)
+        {
+            Directory.CreateDirectory(destDir);
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string destFile = Path.Combine(destDir, Path.GetFileName(file));
+                // Do not overwrite an existing .env configuration
+                if (Path.GetFileName(file).Equals(".env", StringComparison.OrdinalIgnoreCase) && File.Exists(destFile))
+                    continue;
+                File.Copy(file, destFile, true);
+            }
+            foreach (string subDir in Directory.GetDirectories(sourceDir))
+            {
+                string name = Path.GetFileName(subDir);
+                if (name == "node_modules" || name == ".git") continue;
+                CopyDirectoryRecursive(subDir, Path.Combine(destDir, name));
+            }
+        }
+
         private string FindProjectRootDirectory()
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string localAppData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DjerbaRentACar");
             string[] candidates = new[]
             {
                 baseDir,
@@ -1200,19 +1283,30 @@ namespace ServerManager
                 Path.Combine(baseDir, "..", ".."),
                 Path.Combine(baseDir, "..", "..", ".."),
                 Path.Combine(baseDir, "..", "..", "..", ".."),
-                Directory.GetCurrentDirectory()
+                Directory.GetCurrentDirectory(),
+                localAppData,
+                @"D:\Projects\RentCarApp",
+                @"C:\Projects\RentCarApp",
+                @"C:\RentCarApp",
+                @"D:\RentCarApp"
             };
 
             foreach (var c in candidates)
             {
-                string full = Path.GetFullPath(c);
-                if (Directory.Exists(Path.Combine(full, "backend")) && Directory.Exists(Path.Combine(full, "frontend")))
+                try
                 {
-                    return full;
+                    string full = Path.GetFullPath(c);
+                    if (File.Exists(Path.Combine(full, "backend", "package.json")))
+                    {
+                        return full;
+                    }
                 }
+                catch { }
             }
 
-            return Path.GetFullPath(Path.Combine(baseDir, ".."));
+            // Fallback to LocalApplicationData\DjerbaRentACar so standalone Setup installs cleanly
+            Directory.CreateDirectory(localAppData);
+            return localAppData;
         }
 
         private string? FindNodeExecutable()
