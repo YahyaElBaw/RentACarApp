@@ -16,6 +16,7 @@ const appVersion = ref(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ 
 const updateState = ref<'idle' | 'checking' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'>('idle')
 const updatePercent = ref(0)
 const updateVersion = ref('')
+const updateErrorMsg = ref('')
 
 const pageLabels: Record<string, string> = {
   dashboard: 'Tableau de bord',
@@ -92,7 +93,8 @@ onMounted(() => {
       setTimeout(() => { if (updateState.value === 'up-to-date') updateState.value = 'idle' }, 3000)
     } else if (payload.status === 'error') {
       updateState.value = 'error'
-      setTimeout(() => { if (updateState.value === 'error') updateState.value = 'idle' }, 3500)
+      updateErrorMsg.value = payload.message || 'Erreur inconnue'
+      setTimeout(() => { if (updateState.value === 'error') updateState.value = 'idle' }, 5000)
     }
   }) || null
 })
@@ -131,7 +133,7 @@ onUnmounted(() => {
           type="button"
           @click="handleCheckUpdate"
           :disabled="updateState === 'checking' || updateState === 'downloading'"
-          :title="`Version actuelle v${appVersion} — Cliquer pour vérifier les mises à jour`"
+          :title="updateState === 'error' && updateErrorMsg ? updateErrorMsg : `Version actuelle v${appVersion} — Cliquer pour vérifier les mises à jour`"
           :class="[
             'h-6 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer border',
             updateState === 'downloaded'
