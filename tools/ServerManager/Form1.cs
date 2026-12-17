@@ -867,7 +867,7 @@ namespace ServerManager
                 Log("================================================================");
                 Log("📦 INSTALLATION DES DÉPENDANCES BACKEND (npm install)");
                 Log("================================================================");
-                bool ok = await RunProcessWithLogsAsync("npm.cmd", "install", _backendDir);
+                bool ok = await RunNpmAsync("install", _backendDir);
                 if (!ok)
                 {
                     Log("[ERREUR] Échec de 'npm install' dans le dossier backend.");
@@ -881,7 +881,7 @@ namespace ServerManager
             if (!File.Exists(beDistMain) || forceReinstall)
             {
                 Log("🔨 Compilation du backend (npm run build)...");
-                bool ok = await RunProcessWithLogsAsync("npm.cmd", "run build", _backendDir);
+                bool ok = await RunNpmAsync("run build", _backendDir);
                 if (!ok || !File.Exists(beDistMain))
                 {
                     Log("[ERREUR] Échec de la compilation du backend.");
@@ -942,9 +942,9 @@ namespace ServerManager
                 string feModules = Path.Combine(feDir, "node_modules");
                 if (!Directory.Exists(feModules))
                 {
-                    await RunProcessWithLogsAsync("npm.cmd", "install", feDir);
+                    await RunNpmAsync("install", feDir);
                 }
-                await RunProcessWithLogsAsync("npm.cmd", "run build", feDir);
+                await RunNpmAsync("run build", feDir);
             }
 
             Log("[WEB] Démarrage du serveur web Vite (port 5173)...");
@@ -1069,6 +1069,29 @@ namespace ServerManager
                 return resp.IsSuccessStatusCode;
             }
             catch { return false; }
+        }
+
+        private async Task<bool> RunNpmAsync(string npmArguments, string workingDir)
+        {
+            string? nodePath = FindNodePath();
+            if (!string.IsNullOrEmpty(nodePath))
+            {
+                string? nodeDir = Path.GetDirectoryName(nodePath);
+                if (!string.IsNullOrEmpty(nodeDir))
+                {
+                    string npmCli = Path.Combine(nodeDir, "node_modules", "npm", "bin", "npm-cli.js");
+                    if (File.Exists(npmCli))
+                    {
+                        return await RunProcessWithLogsAsync(nodePath, $"\"{npmCli}\" {npmArguments}", workingDir);
+                    }
+                    string npmCmd = Path.Combine(nodeDir, "npm.cmd");
+                    if (File.Exists(npmCmd))
+                    {
+                        return await RunProcessWithLogsAsync("cmd.exe", $"/c \"\"{npmCmd}\" {npmArguments}\"", workingDir);
+                    }
+                }
+            }
+            return await RunProcessWithLogsAsync("cmd.exe", $"/c npm {npmArguments}", workingDir);
         }
 
         private async Task<bool> RunProcessWithLogsAsync(string command, string arguments, string workingDir)
