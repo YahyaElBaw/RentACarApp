@@ -1,5 +1,8 @@
 import { Controller, Get, Post, Body, Query, UseGuards } from '@nestjs/common';
 import { AppService } from './app.service';
+import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { RolesGuard } from './auth/guards/roles.guard';
+import { Roles } from './auth/decorators/roles.decorator';
 
 @Controller()
 export class AppController {
@@ -21,11 +24,15 @@ export class AppController {
     return { ok: true, ts: Date.now() };
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('super_admin')
   @Post('admin/backup-db')
   async triggerBackupPost(@Body('uri') customUri?: string) {
     return this.appService.backupDatabase(customUri);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('super_admin')
   @Get('admin/backup-db')
   async triggerBackupGet(@Query('uri') customUri?: string) {
     return this.appService.backupDatabase(customUri);

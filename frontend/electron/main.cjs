@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron');
 const path = require('path');
 const os = require('os');
+const { autoUpdater } = require('electron-updater');
 
 let mainWindow;
 let isQuitting = false;
@@ -112,7 +113,78 @@ ipcMain.handle('net:get-local-ips', () => {
   return ips;
 });
 
-app.whenReady().then(createWindow);
+ipcMain.handle('app:get-version', () => app.getVersion());
+
+function sendUpdateStatus(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update:status', payload);
+  }
+}
+
+function setupAutoUpdater() {
+  if (!app.isPackaged) return;
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => {
+    sendUpdateStatus({ status: 'checking' });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    sendUpdateStatus({ status: 'available', version: info?.version });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    sendUpdateStatus({ status: 'up-to-date', version: app.getVersion() });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    sendUpdateStatus({
+      status: 'downloading',
+      percent: Math.round(progress?.percent || 0),
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    sendUpdateStatus({ status: 'downloaded', version: info?.version });
+  });
+
+  autoUpdater.on('error', (err) => {
+    sendUpdateStatus({ status: 'error', message: err?.message || 'Erreur de mise à jour' });
+  });
+
+  // Check for updates shortly after launch, then every 4 hours
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch(() => {});
+  }, 4000);
+
+  setInterval(() => {
+    autoUpdater.checkForUpdates().catch(() => {});
+  }, 4 * 60 * 60 * 1000);
+}
+
+ipcMain.handle('update:check', async () => {
+  if (!app.isPackaged) {
+    return { status: 'dev-mode', version: app.getVersion() };
+  }
+  try {
+    const res = await autoUpdater.checkForUpdates();
+    return { status: 'checked', version: res?.updateInfo?.version || app.getVersion() };
+  } catch (err) {
+    return { status: 'error', message: err?.message || 'Erreur de vérification' };
+  }
+});
+
+ipcMain.on('update:install', () => {
+  isQuitting = true;
+  autoUpdater.quitAndInstall(false, true);
+});
+
+app.whenReady().then(() => {
+  createWindow();
+  setupAutoUpdater();
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

@@ -4,12 +4,15 @@ import {
   Req,
   BadRequestException,
   Inject,
+  UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { CLOUDINARY } from '../cloudinary/cloudinary.provider';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Busboy = require('busboy');
 
+@UseGuards(JwtAuthGuard)
 @Controller('upload')
 export class UploadController {
   constructor(@Inject(CLOUDINARY) private readonly cloudinary: any) {}
@@ -19,8 +22,12 @@ export class UploadController {
     return new Promise<any>((resolve, reject) => {
       let fileBuffer: Buffer | null = null;
       let originalName = '';
+      let sizeExceeded = false;
 
-      const busboy = Busboy({ headers: req.headers });
+      const busboy = Busboy({
+        headers: req.headers,
+        limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+      });
 
       busboy.on(
         'file',
@@ -32,13 +39,22 @@ export class UploadController {
           originalName = info.filename;
           const chunks: Buffer[] = [];
           file.on('data', (chunk: Buffer) => chunks.push(chunk));
+          file.on('limit', () => {
+            sizeExceeded = true;
+          });
           file.on('end', () => {
-            fileBuffer = Buffer.concat(chunks);
+            if (!sizeExceeded) {
+              fileBuffer = Buffer.concat(chunks);
+            }
           });
         },
       );
 
       busboy.on('finish', async () => {
+        if (sizeExceeded) {
+          reject(new BadRequestException('File size exceeds 10MB limit'));
+          return;
+        }
         if (!fileBuffer) {
           reject(new BadRequestException('File is required'));
           return;

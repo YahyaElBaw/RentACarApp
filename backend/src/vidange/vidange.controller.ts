@@ -6,9 +6,12 @@ import {
   Param,
   Delete,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { VidangeService } from './vidange.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
+@UseGuards(JwtAuthGuard)
 @Controller('vidanges')
 export class VidangeController {
   constructor(private readonly vidangeService: VidangeService) {}

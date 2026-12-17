@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -40,6 +41,7 @@ namespace ServerManager
         private Label _lblTitle = null!;
         private Label _lblVersion = null!;
         private Label _lblSubtitle = null!;
+        private Button _btnCheckUpdate = null!;
 
         // Network Card
         private Panel _pnlNetwork = null!;
@@ -132,9 +134,12 @@ namespace ServerManager
                 Location = new Point(78, 12)
             };
 
+            var appVer = typeof(Form1).Assembly.GetName().Version;
+            string verStr = appVer != null ? $"v{appVer.Major}.{appVer.Minor}.{appVer.Build}" : "v3.5.1";
+
             _lblVersion = new Label
             {
-                Text = "v3.5.1  •  LANCEUR & SERVEUR LAN",
+                Text = $"{verStr}  •  LANCEUR & SERVEUR LAN",
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(99, 102, 241), // indigo-500
                 AutoSize = true,
@@ -150,7 +155,22 @@ namespace ServerManager
                 Location = new Point(80, 42)
             };
 
-            _pnlHeader.Controls.AddRange(new Control[] { _picLogo, _lblTitle, _lblVersion, _lblSubtitle });
+            _btnCheckUpdate = new Button
+            {
+                Text = "🔄 Mise à jour",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                ForeColor = Color.White,
+                BackColor = Color.FromArgb(79, 70, 229), // indigo-600
+                FlatStyle = FlatStyle.Flat,
+                Size = new Size(125, 32),
+                Location = new Point(795, 20),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Cursor = Cursors.Hand
+            };
+            _btnCheckUpdate.FlatAppearance.BorderSize = 0;
+            _btnCheckUpdate.Click += async (s, e) => await CheckForLauncherUpdateAsync(true);
+
+            _pnlHeader.Controls.AddRange(new Control[] { _picLogo, _lblTitle, _lblVersion, _lblSubtitle, _btnCheckUpdate });
 
             // ==========================================
             // NETWORK BANNER PANEL
@@ -548,6 +568,13 @@ namespace ServerManager
             {
                 SetServerState(ServerState.Stopped, "Prêt à démarrer");
             }
+
+            // Check for launcher updates silently in background
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(3000);
+                await CheckForLauncherUpdateAsync(false);
+            });
         }
 
         private int DetectBackendPort()
@@ -1287,6 +1314,192 @@ namespace ServerManager
                     StopServer();
                     StopWebClient();
                 }
+            }
+        }
+
+        private async Task CheckForLauncherUpdateAsync(bool manual)
+        {
+            const string releaseApiUrl = "https://api.github.com/repos/YahyaElBaw/RentACarApp/releases/latest";
+
+            try
+            {
+                if (manual)
+                {
+                    this.BeginInvoke(new Action(() =>
+                    {
+                        _btnCheckUpdate.Enabled = false;
+                        _btnCheckUpdate.Text = "⏳ Vérif...";
+                    }));
+                }
+
+                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                client.DefaultRequestHeaders.Add("User-Agent", "DjerbaRentACar-ServerManager");
+
+                var resp = await client.GetAsync(releaseApiUrl);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    if (manual)
+                    {
+                        this.BeginInvoke(new Action(() =>
+                            MessageBox.Show(
+                                $"Impossible de vérifier les mises à jour (HTTP {(int)resp.StatusCode}).\nVérifiez que le dépôt GitHub est public et possède au moins une Release.",
+                                "Mise à jour",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Information)));
+                    }
+                    return;
+                }
+
+                string json = await resp.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+
+                if (!root.TryGetProperty("tag_name", out var tagProp)) return;
+                string tagName = tagProp.GetString() ?? "";
+                string cleanRemote = tagName.TrimStart('v', 'V').Split('-')[0];
+
+                if (!Version.TryParse(cleanRemote, out var remoteVer)) return;
+                var currentVer = typeof(Form1).Assembly.GetName().Version ?? new Version(3, 5, 1, 0);
+                var normalizedCurrent = new Version(currentVer.Major, currentVer.Minor, Math.Max(0, currentVer.Build));
+                var normalizedRemote = new Version(remoteVer.Major, remoteVer.Minor, Math.Max(0, remoteVer.Build));
+
+                if (normalizedRemote <= normalizedCurrent)
+                {
+                    if (manual)
+                    {
+                        this.BeginInvoke(new Action(() =>
+                            MessageBox.Show(
+                                $"Vous utilisez déjà la dernière version (v{normalizedCurrent}).",
+                                "À jour",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Information)));
+                    }
+                    return;
+                }
+
+                // Find Serveur Manager .exe asset in GitHub Release
+                string? exeUrl = null;
+                if (root.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var asset in assetsProp.EnumerateArray())
+                    {
+                        string name = asset.TryGetProperty("name", out var n) ? (n.GetString() ?? "") : "";
+                        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+                            (name.Contains("Serveur", StringComparison.OrdinalIgnoreCase) ||
+                             name.Contains("ServerManager", StringComparison.OrdinalIgnoreCase)) &&
+                            !name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
+                        {
+                            exeUrl = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
+                            break;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrEmpty(exeUrl))
+                {
+                    if (manual)
+                    {
+                        this.BeginInvoke(new Action(() =>
+                            MessageBox.Show(
+                                $"Une nouvelle version ({tagName}) existe, mais l'exécutable du Serveur Manager n'y est pas attaché.",
+                                "Mise à jour",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Warning)));
+                    }
+                    return;
+                }
+
+                this.BeginInvoke(new Action(async () =>
+                {
+                    var answer = MessageBox.Show(
+                        $"Une nouvelle version du Serveur Manager ({tagName}) est disponible !\n\nVersion actuelle : v{normalizedCurrent}\nNouvelle version : {tagName}\n\nVoulez-vous télécharger et installer la mise à jour automatiquement ?",
+                        "Mise à jour disponible",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Information);
+
+                    if (answer == DialogResult.Yes)
+                    {
+                        await DownloadAndApplyUpdateAsync(exeUrl, tagName);
+                    }
+                }));
+            }
+            catch (Exception ex)
+            {
+                if (manual)
+                {
+                    this.BeginInvoke(new Action(() =>
+                        MessageBox.Show(
+                            $"Erreur lors de la vérification des mises à jour :\n{ex.Message}",
+                            "Erreur",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning)));
+                }
+            }
+            finally
+            {
+                if (manual && !this.IsDisposed)
+                {
+                    this.BeginInvoke(new Action(() =>
+                    {
+                        _btnCheckUpdate.Enabled = true;
+                        _btnCheckUpdate.Text = "🔄 Mise à jour";
+                    }));
+                }
+            }
+        }
+
+        private async Task DownloadAndApplyUpdateAsync(string downloadUrl, string remoteTag)
+        {
+            try
+            {
+                Log($"[MAJ] Téléchargement de la mise à jour {remoteTag}...");
+                _btnCheckUpdate.Enabled = false;
+                _btnCheckUpdate.Text = "⏳ Téléch...";
+
+                string tempExe = Path.Combine(Path.GetTempPath(), "ServerManager.update.exe");
+                using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) })
+                {
+                    client.DefaultRequestHeaders.Add("User-Agent", "DjerbaRentACar-ServerManager");
+                    byte[] bytes = await client.GetByteArrayAsync(downloadUrl);
+                    await File.WriteAllBytesAsync(tempExe, bytes);
+                }
+
+                string currentExe = Environment.ProcessPath ?? Application.ExecutablePath;
+                string batPath = Path.Combine(Path.GetTempPath(), "update_rentcar_manager.bat");
+                string batContent = $@"@echo off
+timeout /t 2 /nobreak >nul
+:retry
+copy /y ""{tempExe}"" ""{currentExe}"" >nul 2>&1
+if errorlevel 1 (
+    timeout /t 1 /nobreak >nul
+    goto retry
+)
+del ""{tempExe}"" >nul 2>&1
+start """" ""{currentExe}""
+del ""%~f0""
+";
+                await File.WriteAllTextAsync(batPath, batContent, Encoding.ASCII);
+
+                Log("[MAJ] Redémarrage pour appliquer la mise à jour...");
+                StopServer();
+                StopWebClient();
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c \"{batPath}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+
+                Application.Exit();
+            }
+            catch (Exception ex)
+            {
+                Log($"[ERREUR MAJ] {ex.Message}");
+                MessageBox.Show($"Échec du téléchargement de la mise à jour :\n{ex.Message}", "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                _btnCheckUpdate.Enabled = true;
+                _btnCheckUpdate.Text = "🔄 Mise à jour";
             }
         }
     }

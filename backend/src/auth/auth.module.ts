@@ -13,10 +13,16 @@ import { UsersModule } from '../users/users.module';
     PassportModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: async (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET') || 'secretKey',
-        signOptions: { expiresIn: '3h' },
-      }),
+      useFactory: async (configService: ConfigService) => {
+        const secret = configService.get<string>('JWT_SECRET');
+        if (!secret && process.env.NODE_ENV === 'production') {
+          throw new Error('JWT_SECRET environment variable must be set in production');
+        }
+        return {
+          secret: secret || 'dev-only-insecure-jwt-secret',
+          signOptions: { expiresIn: '3h' },
+        };
+      },
       inject: [ConfigService],
     }),
   ],

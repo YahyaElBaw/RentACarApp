@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge/index'
 import TitleBar from '@/components/TitleBar.vue'
+import UpdateBanner from '@/components/UpdateBanner.vue'
 import Toast from 'primevue/toast'
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog'
 import { dashboardApi, vidangeApi, visiteApi, settingApi, userApi, carApi, depenseApi } from '@/api'
@@ -2214,6 +2215,7 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
       </div>
     </div>
 
+    <UpdateBanner />
     <Toast position="top-center" />
   </div>
 </template>

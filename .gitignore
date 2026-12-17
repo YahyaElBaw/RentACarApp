@@ -6,6 +6,7 @@ gps-tracker/**/node_modules/
 .env
 .env.local
 .env.*.local
+!.env.example
 dist/
 build/
 release/
@@ -19,3 +20,19 @@ tools/**/obj/
 tools/**/publish/
 *.exe
 *.zip
+
+# Security: never commit secrets, keys, local DBs, configs, or user uploads
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.db
+*.sqlite
+*.sqlite3
+backend/config/
+backend/public/uploads/*
+!backend/public/uploads/.gitkeep
+gps-tracker/scratch/
+scratch/
+databases.json

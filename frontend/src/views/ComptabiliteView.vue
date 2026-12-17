@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge/index'
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Activity, Calendar, Wallet, FileText, TrendingDown, BarChart2, Car, Filter, Printer, Download, Check, Clock, ChevronLeft, ChevronRight, Lock, ShieldCheck, Eye, EyeOff, Loader2, ArrowLeft } from 'lucide-vue-next'
+import { Activity, Calendar, Wallet, FileText, FileJson, TrendingDown, BarChart2, Car, Filter, Printer, Download, Check, Clock, ChevronLeft, ChevronRight, Lock, ShieldCheck, Eye, EyeOff, Loader2, ArrowLeft } from 'lucide-vue-next'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
@@ -471,6 +471,110 @@ const downloadBilanPDF = () => {
   const { doc, safeFilenameDate } = buildBilanPDF()
   doc.save(`Bilan_Financier_${safeFilenameDate}.pdf`)
 }
+
+const toIsoDate = (val: string | Date | undefined): string => {
+  if (!val) {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  }
+  if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val)) {
+    return val.slice(0, 10)
+  }
+  const d = new Date(val)
+  if (isNaN(d.getTime())) {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const formatCategoryLabel = (cat?: string): string => {
+  if (!cat || !cat.trim()) return 'Général'
+  const cleaned = cat.replace(/[-_]+/g, ' ').trim()
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
+}
+
+const downloadComptabiliteJSON = () => {
+  const now = new Date()
+  const recettes: Array<{ date: string; montant: number; description: string }> = []
+  let fileSuffix = ''
+
+  if (filterPeriod.value === 'this_month' || filterPeriod.value === 'last_month') {
+    const isLast = filterPeriod.value === 'last_month'
+    const targetMonth = isLast ? (now.getMonth() === 0 ? 11 : now.getMonth() - 1) : now.getMonth()
+    const targetYear = isLast && now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear()
+    const monthName = new Date(targetYear, targetMonth, 1).toLocaleDateString('fr-FR', { month: 'long' })
+    const recetteDate =
+      targetYear === now.getFullYear() && targetMonth === now.getMonth()
+        ? toIsoDate(now)
+        : toIsoDate(new Date(targetYear, targetMonth + 1, 0))
+
+    recettes.push({
+      date: recetteDate,
+      montant: Number(totalIncomeFiltered.value.toFixed(3)),
+      description: `recette ${monthName} ${targetYear}`,
+    })
+    fileSuffix = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`
+  } else {
+    const monthlyGroups = new Map<string, { year: number; month: number; total: number }>()
+    for (const c of filteredContrats.value) {
+      const d = new Date(c.startDate)
+      if (isNaN(d.getTime())) continue
+      const y = d.getFullYear()
+      const m = d.getMonth()
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`
+      const entry = monthlyGroups.get(key) || { year: y, month: m, total: 0 }
+      entry.total += Number(c.totalAmount) || 0
+      monthlyGroups.set(key, entry)
+    }
+
+    const sortedKeys = Array.from(monthlyGroups.keys()).sort()
+    for (const key of sortedKeys) {
+      const g = monthlyGroups.get(key)!
+      const monthName = new Date(g.year, g.month, 1).toLocaleDateString('fr-FR', { month: 'long' })
+      const recetteDate =
+        g.year === now.getFullYear() && g.month === now.getMonth()
+          ? toIsoDate(now)
+          : toIsoDate(new Date(g.year, g.month + 1, 0))
+      recettes.push({
+        date: recetteDate,
+        montant: Number(g.total.toFixed(3)),
+        description: `recette ${monthName} ${g.year}`,
+      })
+    }
+    fileSuffix = filterPeriod.value === 'this_year' ? `${now.getFullYear()}` : 'complet'
+  }
+
+  const depensesExport = [...filteredDepenses.value]
+    .sort((a, b) => new Date(a.date || a.createdAt).getTime() - new Date(b.date || b.createdAt).getTime())
+    .map((d) => {
+      const categorieLabel = formatCategoryLabel(d.category)
+      const rawDesc = typeof d.description === 'string' ? d.description.trim() : ''
+      const carInfo = d.car ? [d.car.brand, d.car.model, d.car.matricule].filter(Boolean).join(' ') : ''
+      const description = rawDesc || (carInfo ? `Dépense ${categorieLabel} - ${carInfo}` : `Dépense ${categorieLabel}`)
+      return {
+        date: toIsoDate(d.date || d.createdAt),
+        montant: Number((Number(d.amount) || 0).toFixed(3)),
+        description,
+        categorie: categorieLabel,
+      }
+    })
+
+  const payload = {
+    recettes,
+    depenses: depensesExport,
+  }
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `comptabilite_${fileSuffix}.json`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
 </script>
 
 <template>
@@ -584,6 +688,16 @@ const downloadBilanPDF = () => {
             >
               <Download class="w-4 h-4" />
               <span>Télécharger PDF</span>
+            </Button>
+
+            <Button
+              v-if="activeTab === 'registre'"
+              @click="downloadComptabiliteJSON"
+              variant="outline"
+              class="h-11 px-5 rounded-xl border-slate-200 hover:border-indigo-500 hover:text-indigo-600 bg-white font-black text-xs uppercase tracking-wider text-slate-700 shadow-sm flex items-center gap-2 transition-all hover:scale-105 active:scale-95"
+            >
+              <FileJson class="w-4 h-4" />
+              <span>Télécharger JSON</span>
             </Button>
 
             <Button

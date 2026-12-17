@@ -8,3 +8,9 @@ dist/
 .vercel
 config/
 databases.json
+public/uploads/*
+!public/uploads/.gitkeep
+*.pem
+*.key
+*.pfx
+*.p12
