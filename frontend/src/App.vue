@@ -48,7 +48,8 @@ const isElectron = !!(window as any).electronAPI
 const chromePad = computed(() => (isElectron ? 'pt-[38px]' : ''))
 
 // Sidebar App Auto-Update Controls
-const appVersion = ref('3.5.3')
+declare const __APP_VERSION__: string
+const appVersion = ref(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.5.4')
 const sidebarUpdateState = ref<'idle' | 'checking' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'>('idle')
 const sidebarUpdatePercent = ref(0)
 const sidebarUpdateVersion = ref('')
@@ -1074,7 +1075,7 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
                 Rent<span class="text-indigo-600 font-extrabold">A</span>Car
               </span>
               <span class="text-[9px] font-black uppercase tracking-[0.25em] text-slate-400 block mt-1">
-                v3.5.1
+                v{{ appVersion }}
               </span>
             </div>
           </div>

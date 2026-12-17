@@ -11,7 +11,8 @@ let cleanupUpdate: (() => void) | null = null
 const electron = (window as any).electronAPI
 const isElectron = !!electron
 
-const appVersion = ref('3.5.2')
+declare const __APP_VERSION__: string
+const appVersion = ref(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.5.4')
 const updateState = ref<'idle' | 'checking' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'>('idle')
 const updatePercent = ref(0)
 const updateVersion = ref('')
