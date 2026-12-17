@@ -140,15 +140,17 @@ namespace ServerManager
             _lblVersion = new Label
             {
                 Text = $"{verStr}  •  LANCEUR & SERVEUR LAN",
+                UseMnemonic = false,
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(99, 102, 241), // indigo-500
                 AutoSize = true,
-                Location = new Point(310, 18)
+                Location = new Point(345, 18)
             };
 
             _lblSubtitle = new Label
             {
                 Text = "Gestionnaire tout-en-un : Démarrage du Serveur Backend, Détection IP LAN & Lancement Client",
+                UseMnemonic = false,
                 Font = new Font("Segoe UI", 9f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(148, 163, 184), // slate-400
                 AutoSize = true,
@@ -162,13 +164,16 @@ namespace ServerManager
                 ForeColor = Color.White,
                 BackColor = Color.FromArgb(79, 70, 229), // indigo-600
                 FlatStyle = FlatStyle.Flat,
-                Size = new Size(125, 32),
-                Location = new Point(795, 20),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Size = new Size(130, 32),
+                Location = new Point(790, 20),
                 Cursor = Cursors.Hand
             };
             _btnCheckUpdate.FlatAppearance.BorderSize = 0;
             _btnCheckUpdate.Click += async (s, e) => await CheckForLauncherUpdateAsync(true);
+            _pnlHeader.Resize += (s, e) =>
+            {
+                _btnCheckUpdate.Location = new Point(Math.Max(520, _pnlHeader.ClientSize.Width - _btnCheckUpdate.Width - 20), 20);
+            };
 
             _pnlHeader.Controls.AddRange(new Control[] { _picLogo, _lblTitle, _lblVersion, _lblSubtitle, _btnCheckUpdate });
 
