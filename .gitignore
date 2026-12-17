@@ -36,6 +36,7 @@ tools/**/publish/
 backend/config/
 backend/public/uploads/*
 !backend/public/uploads/.gitkeep
+gps-tracker/
 gps-tracker/scratch/
 scratch/
 databases.json
