@@ -3,25 +3,29 @@ import { type VariantProps, cva } from 'class-variance-authority'
 export { default as Button } from './Button.vue'
 
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[12px] text-[14px] font-medium transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 cursor-pointer select-none',
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        default:
+          'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)] hover:opacity-95',
         destructive:
-          'bg-destructive text-destructive-foreground hover:bg-destructive/90',
+          'bg-[var(--ds-rose)] text-white hover:bg-[#BE123C]',
+        'destructive-outline':
+          'border border-[var(--ds-red-border)] bg-[var(--ds-red-tint)] text-[var(--ds-rose)] hover:bg-[#FFE4E6]',
         outline:
-          'border border-input bg-background hover:bg-accent hover:text-accent-foreground',
+          'border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)] hover:bg-[#F4F5FB]',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        ghost: 'hover:bg-accent hover:text-accent-foreground',
-        link: 'text-primary underline-offset-4 hover:underline',
+          'border border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)] hover:bg-[#F4F5FB]',
+        ghost:
+          'text-[var(--ds-text-secondary)] hover:bg-[#F4F5FB] hover:text-[var(--ds-text)]',
+        link: 'text-[var(--ds-primary)] underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-10 px-4 py-2',
-        sm: 'h-9 rounded-md px-3',
-        lg: 'h-11 rounded-md px-8',
-        icon: 'h-10 w-10',
+        default: 'min-h-[44px] sm:min-h-[40px] px-4 py-2',
+        sm: 'min-h-[44px] sm:min-h-[36px] rounded-[12px] px-3.5 text-[13px]',
+        lg: 'min-h-[44px] px-5 py-2.5',
+        icon: 'min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] sm:h-[38px] sm:w-[38px] p-0',
       },
     },
     defaultVariants: {

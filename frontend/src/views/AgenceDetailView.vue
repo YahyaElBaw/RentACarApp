@@ -527,75 +527,68 @@ const executeDelete = async () => {
 </script>
 
 <template>
-  <div class="agence-detail-container space-y-8 p-6 sm:p-8 max-w-7xl mx-auto" v-if="agence">
-    
+  <div class="space-y-6" v-if="agence">
     <!-- 1. HERO HEADER BANNER -->
-    <div class="p-6 sm:p-8 rounded-[2.5rem] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white shadow-2xl shadow-indigo-950/20 border border-slate-800 relative overflow-hidden">
-      <!-- Decorative Glow -->
-      <div class="absolute -top-24 -right-24 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
-      
-      <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+    <div class="p-5 sm:p-6 rounded-[20px] bg-[#12132B] text-white shadow-[var(--ds-shadow-card)] ds-card-enter" style="--stagger: 0">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <!-- Left: Logo & Agency Identity -->
-        <div class="flex items-start sm:items-center gap-5">
-          <Button 
-            @click="router.push('/agences')" 
-            variant="ghost" 
-            size="icon" 
-            class="h-12 w-12 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-all active:scale-95 shrink-0"
+        <div class="flex items-start sm:items-center gap-4">
+          <Button
+            @click="router.push('/agences')"
+            variant="ghost"
+            size="icon"
+            class="bg-white/10 hover:bg-white/20 text-white shrink-0"
             title="Retour à la liste des agences"
           >
-            <ChevronLeft class="w-6 h-6" />
+            <ChevronLeft class="w-5 h-5" />
           </Button>
 
           <!-- Agency Avatar / Logo -->
-          <div class="relative group shrink-0">
-            <div v-if="agence.templateImage" class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-white/10 backdrop-blur border border-white/20 shadow-xl flex items-center justify-center p-1">
+          <div class="shrink-0">
+            <div v-if="agence.templateImage" class="w-16 h-16 rounded-[14px] overflow-hidden bg-white flex items-center justify-center p-1">
               <img :src="getImageUrl(agence.templateImage)" class="w-full h-full object-contain" alt="Modèle" />
             </div>
-            <div v-else class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-indigo-600 to-indigo-500 border border-white/20 shadow-xl flex items-center justify-center text-white">
-              <Building2 class="w-8 h-8 sm:w-10 sm:h-10" />
+            <div v-else class="w-16 h-16 rounded-[14px] ds-brand-gradient flex items-center justify-center text-white shadow-[var(--ds-shadow-primary)]">
+              <Building2 class="w-7 h-7 stroke-[1.75]" />
             </div>
           </div>
 
           <!-- Titles & Metadata Badges -->
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center gap-3">
-              <h1 class="text-2xl sm:text-3xl font-black uppercase tracking-tight text-white flex items-center gap-2">
+          <div class="space-y-2 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-[26px] font-bold tracking-tight text-white">
                 {{ agence.name }}
               </h1>
-              <button 
+              <button
                 @click="openEditName"
                 type="button"
-                class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-all"
-                title="Renommer l'agence"
+                class="w-8 h-8 rounded-[10px] bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                title="Renommer l’agence"
               >
-                <Pencil class="w-3.5 h-3.5" />
+                <Pencil class="w-4 h-4 stroke-[1.5]" />
               </button>
-              <button 
+              <button
                 @click="showInfoModal = true"
                 type="button"
-                class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-all"
+                class="w-8 h-8 rounded-[10px] bg-white/10 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                 title="Informations détaillées"
               >
-                <Info class="w-3.5 h-3.5" />
+                <Info class="w-4 h-4 stroke-[1.5]" />
               </button>
             </div>
 
             <!-- Badges Row -->
             <div class="flex flex-wrap items-center gap-2">
-              <Badge v-if="agence.templateImage" class="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full">
-                Modèle Configuré ({{ fieldsCount }} champs)
-              </Badge>
-              <Badge v-else class="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full">
-                Aucun Modèle Téléversé
+              <Badge :variant="agence.templateImage ? 'green' : 'amber'">
+                {{ agence.templateImage ? `Modèle configuré (${fieldsCount} champs)` : 'Aucun modèle téléversé' }}
               </Badge>
 
-              <Badge :class="['text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full border', agence.applyTimbreExpense !== false ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/30' : 'bg-slate-700/50 text-slate-400 border-slate-600/30']">
-                Timbre Fiscal : {{ agence.applyTimbreExpense !== false ? `Actif (${appSettings?.contractTaxValue || 0} TND)` : 'Désactivé (0 TND)' }}
+              <Badge :variant="agence.applyTimbreExpense !== false ? 'blue' : 'gray'">
+                Timbre fiscal : {{ agence.applyTimbreExpense !== false ? `Actif (${appSettings?.contractTaxValue || 0} TND)` : 'Désactivé' }}
               </Badge>
 
-              <Badge :class="['text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full border', agence.printBackground ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/30' : 'bg-slate-700/50 text-slate-400 border-slate-600/30']">
-                Fond Contrat : {{ agence.printBackground ? 'Imprimé' : 'Vierge' }}
+              <Badge :variant="agence.printBackground ? 'blue' : 'gray'">
+                Fond contrat : {{ agence.printBackground ? 'Imprimé' : 'Vierge' }}
               </Badge>
             </div>
           </div>
@@ -624,11 +617,11 @@ const executeDelete = async () => {
     </div>
 
     <!-- 2. KPI METRICS CARDS -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
       <!-- Card 1: Véhicules -->
       <div 
         @click="activeTab = 'vehicules'"
-        class="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:border-indigo-300 hover:shadow-md transition-all cursor-pointer group space-y-2"
+        class="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs hover:border-indigo-300 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group space-y-2.5"
       >
         <div class="flex items-center justify-between text-slate-400">
           <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Flotte Véhicules</span>

@@ -48,9 +48,6 @@ export class AiService {
   constructor(private readonly settingService: SettingService) {}
 
   private async getApiKey(): Promise<string> {
-    const envKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-    if (envKey?.trim()) return envKey.trim();
-
     try {
       const settings = await this.settingService.getSettings();
       if (settings?.geminiApiKey?.trim()) {
@@ -59,6 +56,9 @@ export class AiService {
     } catch (err) {
       this.logger.warn(`Failed to read geminiApiKey from settings: ${err}`);
     }
+
+    const envKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+    if (envKey?.trim()) return envKey.trim();
 
     try {
       const fs = require('fs');
@@ -207,6 +207,8 @@ Tu dois renvoyer UNIQUEMENT un objet JSON valide, sans balises Markdown, sans te
       'gemini-3.1-flash-lite',
       'gemini-3.5-flash',
       'gemini-3.1-flash-lite-preview',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
     ].filter(Boolean) as string[];
 
     let lastError: any = null;
@@ -307,7 +309,7 @@ Tu dois renvoyer UNIQUEMENT un objet JSON valide, sans balises Markdown, sans te
           errJson.error?.details?.some((d: any) => d.reason === 'API_KEY_INVALID')
         ) {
           throw new BadRequestException(
-            'Clé API Google Gemini invalide. Une clé Gemini commence par "AIzaSy..." et contient 39 caractères.',
+            'Clé API Google Gemini invalide. Utilisez une clé Google AI Studio ("AIzaSy...") ou Vertex AI Express ("AQ....").',
           );
         }
         throw new Error(errJson.error?.message || `Erreur API Google (${res.status})`);

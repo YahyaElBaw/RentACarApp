@@ -1,106 +1,96 @@
 <template>
-  <div :class="[embedded ? 'depense-list-container space-y-8' : 'depense-list-container space-y-8 p-8 max-w-7xl mx-auto']">
+  <div class="space-y-6">
     <!-- Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
-      <div class="flex items-center gap-4">
-        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 to-rose-700 flex items-center justify-center shadow-lg shadow-rose-500/20 text-white shrink-0">
-          <Wallet class="w-7 h-7" />
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-[14px] bg-[#FFF1F2] text-[#E11D48] flex items-center justify-center shrink-0">
+          <Wallet class="w-5 h-5 stroke-[1.75]" />
         </div>
         <div>
-          <h1 class="text-3xl font-black tracking-tight text-slate-900 uppercase italic">
-            Flux de <span class="text-rose-600">Trésorerie</span>
-          </h1>
-          <p class="text-slate-400 font-bold uppercase text-[11px] tracking-widest mt-0.5">
-            Gestion des Dépenses &amp; Maintenance Véhicules
+          <h1 class="ds-page-title">Dépenses</h1>
+          <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+            Gestion des dépenses et maintenance véhicules
           </p>
         </div>
       </div>
 
-      <div class="flex items-center gap-3">
-        <Button
-          variant="outline"
-          @click="router.push('/settings')"
-          class="h-12 px-5 rounded-2xl border-slate-200 hover:border-slate-300 bg-white font-black text-xs uppercase tracking-wider text-slate-600 hover:text-slate-900 shadow-sm flex items-center gap-2.5"
-        >
-          <SettingsIcon class="w-4 h-4 text-slate-400" />
+      <div class="flex items-center gap-2.5">
+        <Button variant="secondary" @click="router.push('/settings')">
+          <SettingsIcon class="w-4 h-4 stroke-[1.5]" />
           <span>Paramètres</span>
         </Button>
 
-        <Button
-          @click="openForm()"
-          class="h-12 px-6 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs uppercase tracking-wider shadow-xl shadow-rose-600/25 flex items-center gap-2.5 transition-all hover:scale-105 active:scale-95"
-        >
-          <Plus class="w-4 h-4 stroke-[3]" />
-          <span>Nouvelle Dépense</span>
+        <Button @click="openForm()" class="bg-[#E11D48] hover:bg-[#BE123C] text-white" style="background: #E11D48; box-shadow: 0 8px 20px -6px rgba(225, 29, 72, 0.4);">
+          <Plus class="w-[18px] h-[18px] stroke-[1.75]" />
+          <span>Nouvelle dépense</span>
         </Button>
       </div>
     </div>
 
     <!-- Quick Stats Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center justify-between">
-        <div class="space-y-1">
-          <p class="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Dépenses</p>
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-2xl font-black text-slate-900 tabular-nums">{{ totalDepensesAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
-            <span class="text-[10px] font-bold text-slate-400">TND</span>
-          </div>
-          <p class="text-[11px] font-semibold text-slate-500">{{ totalDepensesCount }} transactions au total</p>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 ds-card-enter" style="--stagger: 1">
+      <Card class="p-5 flex items-center justify-between">
+        <div>
+          <p class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Total dépenses</p>
+          <p class="ds-kpi mt-2">
+            {{ totalDepensesAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
+            <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">TND</span>
+          </p>
+          <p class="text-[12px] text-[var(--ds-text-secondary)] mt-1 ds-num">{{ totalDepensesCount }} transactions</p>
         </div>
-        <div class="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-          <ReceiptIcon class="w-6 h-6" />
+        <div class="w-11 h-11 rounded-[14px] bg-[#FFF1F2] text-[#E11D48] flex items-center justify-center shrink-0">
+          <ReceiptIcon class="w-5 h-5 stroke-[1.75]" />
         </div>
-      </div>
+      </Card>
 
-      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center justify-between">
-        <div class="space-y-1">
-          <p class="text-[10px] font-black uppercase tracking-widest text-slate-400">Maintenance Flotte</p>
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-2xl font-black text-slate-900 tabular-nums">{{ carDepensesAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
-            <span class="text-[10px] font-bold text-slate-400">TND</span>
-          </div>
-          <p class="text-[11px] font-semibold text-emerald-600">Dépenses liées aux véhicules</p>
+      <Card class="p-5 flex items-center justify-between">
+        <div>
+          <p class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Maintenance flotte</p>
+          <p class="ds-kpi mt-2">
+            {{ carDepensesAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
+            <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">TND</span>
+          </p>
+          <p class="text-[12px] text-[#059669] mt-1">Liées aux véhicules</p>
         </div>
-        <div class="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-          <CarIcon class="w-6 h-6" />
+        <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+          <CarIcon class="w-5 h-5 stroke-[1.75]" />
         </div>
-      </div>
+      </Card>
 
-      <div class="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm flex items-center justify-between">
-        <div class="space-y-1">
-          <p class="text-[10px] font-black uppercase tracking-widest text-slate-400">Frais Généraux</p>
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-2xl font-black text-slate-900 tabular-nums">{{ generalDepensesAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
-            <span class="text-[10px] font-bold text-slate-400">TND</span>
-          </div>
-          <p class="text-[11px] font-semibold text-slate-500">Charges &amp; exploitation</p>
+      <Card class="p-5 flex items-center justify-between">
+        <div>
+          <p class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Frais généraux</p>
+          <p class="ds-kpi mt-2">
+            {{ generalDepensesAmount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
+            <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">TND</span>
+          </p>
+          <p class="text-[12px] text-[var(--ds-text-secondary)] mt-1">Charges d’exploitation</p>
         </div>
-        <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-          <TrendingDown class="w-6 h-6" />
+        <div class="w-11 h-11 rounded-[14px] bg-[#FFFBEB] text-[#D97706] flex items-center justify-center shrink-0">
+          <TrendingDown class="w-5 h-5 stroke-[1.75]" />
         </div>
-      </div>
+      </Card>
     </div>
 
     <!-- Filters Bar -->
-    <div class="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+    <Card class="p-4 flex flex-col sm:flex-row items-center justify-between gap-4 ds-card-enter" style="--stagger: 2">
       <div class="relative w-full sm:w-96">
-        <Search class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Search class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--ds-text-secondary)]" />
         <Input
           v-model="filters.query"
           placeholder="Rechercher par description, catégorie ou véhicule..."
-          class="h-11 pl-10 pr-4 rounded-xl bg-slate-50 border-slate-200 font-bold text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white"
+          class="pl-10"
         />
       </div>
 
-      <!-- Category Filter Pills -->
-      <div class="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+      <div class="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
         <button
           @click="filters.category = null"
           :class="[
-            'px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all shrink-0',
+            'px-3.5 py-1.5 rounded-[10px] text-[12px] font-medium transition-colors shrink-0 cursor-pointer',
             !filters.category
-              ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              ? 'bg-[#E11D48] text-white'
+              : 'bg-[#F4F5FB] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
           ]"
         >
           Toutes
@@ -110,19 +100,19 @@
           :key="cat.value"
           @click="filters.category = cat.value"
           :class="[
-            'px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all shrink-0',
+            'px-3.5 py-1.5 rounded-[10px] text-[12px] font-medium transition-colors shrink-0 cursor-pointer',
             filters.category === cat.value
-              ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              ? 'bg-[#E11D48] text-white'
+              : 'bg-[#F4F5FB] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
           ]"
         >
           {{ cat.label }}
         </button>
       </div>
-    </div>
+    </Card>
 
-    <!-- Main Table Card (Glass Design) -->
-    <Card class="border border-slate-200/50 shadow-3xl bg-white/70 backdrop-blur-3xl overflow-hidden rounded-[2.5rem]">
+    <!-- Main Table Card -->
+    <Card class="overflow-hidden ds-card-enter" style="--stagger: 3">
       <CardContent class="p-0">
         <div class="overflow-x-auto">
           <Table>

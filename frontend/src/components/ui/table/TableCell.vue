@@ -11,7 +11,7 @@ const props = defineProps<{
   <td
     :class="
       cn(
-        'p-4 align-middle [&:has([role=checkbox])]:pr-0',
+        'px-4 py-3 align-middle text-[14px] text-[var(--ds-text)] [&:has([role=checkbox])]:pr-0',
         props.class,
       )
     "

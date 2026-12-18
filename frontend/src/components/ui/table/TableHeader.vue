@@ -8,7 +8,7 @@ const props = defineProps<{
 </script>
 
 <template>
-  <thead :class="cn('[&_tr]:border-b', props.class)">
+  <thead :class="cn('sticky top-0 z-10 bg-[#F7F8FA] [&_tr]:border-b [&_tr]:border-[var(--ds-border)]', props.class)">
     <slot />
   </thead>
 </template>

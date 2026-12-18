@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { Car, Minus, Square, Copy, X, RefreshCw, Download, Check } from 'lucide-vue-next'
+import { useRoute, useRouter } from 'vue-router'
+import { Car, Minus, Square, Copy, X, RefreshCw, Download, Check, ArrowLeft } from 'lucide-vue-next'
 
 const route = useRoute()
+const router = useRouter()
 const isMaximized = ref(true)
 let cleanup: (() => void) | null = null
 let cleanupUpdate: (() => void) | null = null
@@ -111,8 +112,18 @@ onUnmounted(() => {
     style="-webkit-app-region: drag"
     @dblclick="toggleMaximize"
   >
-    <!-- Left: Logo -->
+    <!-- Left: Logo + Back Arrow -->
     <div class="flex items-center gap-2 pl-3">
+      <button
+        v-if="route.path !== '/'"
+        type="button"
+        @click="router.back()"
+        style="-webkit-app-region: no-drag"
+        class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-indigo-600 text-slate-600 hover:text-white flex items-center justify-center transition-colors cursor-pointer mr-1"
+        title="Retour"
+      >
+        <ArrowLeft class="w-3.5 h-3.5" />
+      </button>
       <div class="w-6 h-6 bg-indigo-600 rounded-lg flex items-center justify-center shadow-sm shadow-indigo-600/30">
         <Car class="text-white w-3.5 h-3.5" />
       </div>

@@ -234,90 +234,66 @@ const executeDelete = async () => {
 </script>
 
 <template>
-  <div class="agence-view p-6 sm:p-8 lg:p-10 max-w-7xl mx-auto space-y-8">
-    
+  <div class="space-y-6">
     <!-- 1. HEADER SECTION -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-5">
-      <div class="space-y-1">
-        <div class="flex items-center gap-3">
-          <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/20">
-            <Building2 class="w-6 h-6 stroke-[2.2]" />
-          </div>
-          <div>
-            <h1 class="text-2xl sm:text-3xl font-black uppercase tracking-tight text-slate-900">
-              Gestion <span class="text-indigo-600">des Agences</span>
-            </h1>
-            <p class="text-[10px] uppercase tracking-widest font-bold text-slate-400">
-              Réseau d'agences, carnets de numérotation & personnalisation des contrats
-            </p>
-          </div>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+          <Building2 class="w-5 h-5 stroke-[1.75]" />
+        </div>
+        <div>
+          <h1 class="ds-page-title">Agences</h1>
+          <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+            Réseau d’agences, carnets de numérotation et personnalisation des contrats
+          </p>
         </div>
       </div>
 
-      <!-- Action Buttons -->
-      <div class="flex items-center gap-3">
-        <Button 
-          @click="openCreateModal" 
-          class="h-12 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase text-[10px] tracking-widest shadow-xl shadow-indigo-600/25 flex items-center gap-2 active:scale-95 transition-all"
-        >
-          <Plus class="w-4 h-4 stroke-[3]" /> Nouvelle Agence
-        </Button>
-      </div>
+      <Button @click="openCreateModal" class="w-full sm:w-auto">
+        <Plus class="w-[18px] h-[18px] stroke-[1.75]" /> Nouvelle agence
+      </Button>
     </div>
 
     <!-- 2. KPI METRICS CARDS -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <!-- Total Agences -->
-      <div class="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs space-y-2">
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Agences Actives</span>
-          <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-            <Building2 class="w-4 h-4" />
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 ds-card-enter" style="--stagger: 1">
+      <Card class="p-5">
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Agences actives</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center">
+            <Building2 class="w-5 h-5 stroke-[1.75]" />
           </div>
         </div>
-        <div class="text-2xl font-black text-slate-900 font-mono">
-          {{ agenciesList.length }} <span class="text-xs font-bold text-slate-400">agences</span>
+        <div class="ds-kpi mt-3">
+          {{ agenciesList.length }} <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">agences</span>
         </div>
-        <div class="text-[10px] font-bold text-slate-500">
-          Réseau d'exploitation principal
-        </div>
-      </div>
+      </Card>
 
-      <!-- Véhicules Réseau -->
-      <div class="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs space-y-2">
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Flotte du Réseau</span>
-          <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <CarFront class="w-4 h-4" />
+      <Card class="p-5">
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Flotte du réseau</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#ECFDF5] text-[#059669] flex items-center justify-center">
+            <CarFront class="w-5 h-5 stroke-[1.75]" />
           </div>
         </div>
-        <div class="text-2xl font-black text-slate-900 font-mono">
-          {{ allCars.length }} <span class="text-xs font-bold text-slate-400">véhicules</span>
+        <div class="ds-kpi mt-3">
+          {{ allCars.length }} <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">véhicules</span>
         </div>
-        <div class="text-[10px] font-bold text-slate-500">
-          Répartis sur toutes les agences
-        </div>
-      </div>
+      </Card>
 
-      <!-- Modèles Configurés -->
-      <div class="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs space-y-2">
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Modèles Personnalisés</span>
-          <div class="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-            <Palette class="w-4 h-4" />
+      <Card class="p-5">
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Modèles personnalisés</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center">
+            <Palette class="w-5 h-5 stroke-[1.75]" />
           </div>
         </div>
-        <div class="text-2xl font-black text-slate-900 font-mono">
-          {{ agenciesWithTemplateCount }} / {{ agenciesList.length }}
+        <div class="ds-kpi mt-3">
+          {{ agenciesWithTemplateCount }} <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">/ {{ agenciesList.length }}</span>
         </div>
-        <div class="text-[10px] font-bold text-slate-500">
-          Avec feuille de contrat téléversée
-        </div>
-      </div>
+      </Card>
 
-      <!-- Timbre Fiscal Actif -->
-      <div class="p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs space-y-2">
-        <div class="flex items-center justify-between text-slate-400">
+      <Card class="p-5">
+        <div class="flex items-center justify-between">
           <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Timbre Fiscal</span>
           <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
             <Receipt class="w-4 h-4" />
@@ -329,7 +305,7 @@ const executeDelete = async () => {
         <div class="text-[10px] font-bold text-slate-500">
           Agences soumises au timbre
         </div>
-      </div>
+      </Card>
     </div>
 
     <!-- 3. SEARCH & CONTROLS TOOLBAR -->

@@ -6,7 +6,7 @@ import { useDataCacheStore } from '@/stores/dataCache'
 import { useSocketStore } from '@/stores/socket'
 import { usePasswordGuard, handlePasswordError } from '@/composables/usePasswordGuard'
 import { useToast } from 'primevue/usetoast'
-import api, { uploadApi, getImageUrl } from '@/api'
+import api, { uploadApi, getImageUrl, contratApi } from '@/api'
 import { 
   UserPlus, Search, Pencil, 
   Phone, Mail, MapPin, User, Users,
@@ -113,11 +113,36 @@ const clientForm = reactive<ClientForm>({
   idCardType: 'cin'
 })
 
+const clientRentCounts = ref<Record<string, number>>({})
+
 const loadClients = async () => {
   loading.value = true
   try {
-    const res = await api.get('/clients', { params: { search: filters.query } })
+    const [res, contrats] = await Promise.all([
+      api.get('/clients', { params: { search: filters.query } }),
+      contratApi.getAll().catch(() => [])
+    ])
     clients.value = res.data
+    const counts: Record<string, number> = {}
+    for (const c of Array.isArray(contrats) ? contrats : []) {
+      const seen = new Set<string>()
+      const list = Array.isArray(c?.clients) ? c.clients : []
+      for (const cl of list) {
+        const id = typeof cl === 'string' ? cl : cl?._id
+        if (id && !seen.has(id)) {
+          seen.add(id)
+          counts[id] = (counts[id] || 0) + 1
+        }
+      }
+      if (c?.client) {
+        const id = typeof c.client === 'string' ? c.client : c.client?._id
+        if (id && !seen.has(id)) {
+          seen.add(id)
+          counts[id] = (counts[id] || 0) + 1
+        }
+      }
+    }
+    clientRentCounts.value = counts
   } catch (err) {
     console.error('Failed to load clients', err)
   } finally {
@@ -883,8 +908,12 @@ const filteredByStatusClients = computed(() => {
   return clients.value.filter(c => c.status === clientStatusFilter.value)
 })
 
+const getClientRentCount = (clientId: string) => clientRentCounts.value[clientId] || 0
+
 const sortedClients = computed(() => {
-  return [...filteredByStatusClients.value];
+  return [...filteredByStatusClients.value].sort((a, b) => {
+    return getClientRentCount(b._id) - getClientRentCount(a._id)
+  });
 });
 
 const totalClientPages = computed(() => Math.ceil(sortedClients.value.length / pageSize))
@@ -946,137 +975,94 @@ const isStepValid = computed(() => {
 </script>
 
 <template>
-  <div class="client-list-container space-y-8 p-6 sm:p-8 lg:p-10 max-w-7xl mx-auto">
+  <div class="space-y-6">
     <!-- 1. Header Section -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-5">
-      <div class="space-y-1">
-        <div class="flex items-center gap-3">
-          <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/20">
-            <Users class="w-6 h-6 stroke-[2.2]" />
-          </div>
-          <div>
-            <h1 class="text-2xl sm:text-3xl font-black uppercase tracking-tight text-slate-900">
-              Portefeuille <span class="text-indigo-600">Clients</span>
-            </h1>
-            <p class="text-[10px] uppercase tracking-widest font-bold text-slate-400">
-              Base de données locataires, pièces d'identité & statut de fiabilité
-            </p>
-          </div>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+          <Users class="w-5 h-5 stroke-[1.75]" />
+        </div>
+        <div>
+          <h1 class="ds-page-title">Clients</h1>
+          <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+            Base de données locataires, pièces d’identité et statut de fiabilité
+          </p>
         </div>
       </div>
 
-      <div class="flex items-center gap-3">
-        <Button 
-          v-if="authStore.isAdmin"
-          @click="openAddModal" 
-          class="h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase text-[10px] tracking-widest shadow-lg shadow-indigo-600/20 flex items-center gap-2 active:scale-95 transition-all"
-        >
-          <UserPlus class="w-4 h-4 stroke-[3]" /> Nouveau Client
-        </Button>
-      </div>
+      <Button v-if="authStore.isAdmin" @click="openAddModal" class="w-full sm:w-auto">
+        <UserPlus class="w-[18px] h-[18px] stroke-[1.75]" /> Nouveau client
+      </Button>
     </div>
 
-    <!-- 2. KPI Summary Bar (Clickable Filter Tabs) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div 
+    <!-- 2. KPI Summary Bar (Clickable Filter Cards) -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 ds-card-enter" style="--stagger: 1">
+      <Card
         @click="clientStatusFilter = 'all'"
-        :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          clientStatusFilter === 'all' ? 'border-indigo-500 ring-2 ring-indigo-500/10' : 'border-slate-200/80 hover:border-slate-300'
-        ]"
+        :class="['p-5 cursor-pointer ds-card-interactive', clientStatusFilter === 'all' ? 'ring-2 ring-[var(--ds-primary)]' : '']"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Tous les Clients</span>
-          <div class="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold">
-            <Users class="w-4 h-4" />
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Tous les clients</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center">
+            <Users class="w-5 h-5 stroke-[1.75]" />
           </div>
         </div>
-        <div class="text-2xl font-black text-slate-900 font-mono">
-          {{ totalClientsCount }}
-        </div>
-        <div class="text-[10px] font-bold text-slate-400">
-          Totalité des dossiers
-        </div>
-      </div>
+        <div class="ds-kpi mt-3">{{ totalClientsCount }}</div>
+      </Card>
 
-      <div 
+      <Card
         @click="clientStatusFilter = 'WHITE_LIST'"
-        :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          clientStatusFilter === 'WHITE_LIST' ? 'border-emerald-500 ring-2 ring-emerald-500/10' : 'border-slate-200/80 hover:border-slate-300'
-        ]"
+        :class="['p-5 cursor-pointer ds-card-interactive', clientStatusFilter === 'WHITE_LIST' ? 'ring-2 ring-[#059669]' : '']"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Fiables (White List)</span>
-          <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Fiables</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#ECFDF5] text-[#059669] flex items-center justify-center">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#059669]"></span>
           </div>
         </div>
-        <div class="text-2xl font-black text-emerald-600 font-mono">
-          {{ whitelistClientsCount }}
-        </div>
-        <div class="text-[10px] font-bold text-emerald-600">
-          Clients validés sans incident
-        </div>
-      </div>
+        <div class="ds-kpi text-[#059669] mt-3">{{ whitelistClientsCount }}</div>
+      </Card>
 
-      <div 
+      <Card
         @click="clientStatusFilter = 'WARNING'"
-        :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          clientStatusFilter === 'WARNING' ? 'border-amber-500 ring-2 ring-amber-500/10' : 'border-slate-200/80 hover:border-slate-300'
-        ]"
+        :class="['p-5 cursor-pointer ds-card-interactive', clientStatusFilter === 'WARNING' ? 'ring-2 ring-[#D97706]' : '']"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Surveillance (Warning)</span>
-          <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Surveillance</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#FFFBEB] text-[#D97706] flex items-center justify-center">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#D97706]"></span>
           </div>
         </div>
-        <div class="text-2xl font-black text-amber-600 font-mono">
-          {{ warningClientsCount }}
-        </div>
-        <div class="text-[10px] font-bold text-amber-600">
-          Vérification recommandée
-        </div>
-      </div>
+        <div class="ds-kpi text-[#D97706] mt-3">{{ warningClientsCount }}</div>
+      </Card>
 
-      <div 
+      <Card
         @click="clientStatusFilter = 'BLACK_LIST'"
-        :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          clientStatusFilter === 'BLACK_LIST' ? 'border-rose-500 ring-2 ring-rose-500/10' : 'border-slate-200/80 hover:border-slate-300'
-        ]"
+        :class="['p-5 cursor-pointer ds-card-interactive', clientStatusFilter === 'BLACK_LIST' ? 'ring-2 ring-[#E11D48]' : '']"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Liste Noire (Interdits)</span>
-          <div class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
-            <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Liste noire</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#FFF1F2] text-[#E11D48] flex items-center justify-center">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#E11D48]"></span>
           </div>
         </div>
-        <div class="text-2xl font-black text-rose-600 font-mono">
-          {{ blacklistClientsCount }}
-        </div>
-        <div class="text-[10px] font-bold text-rose-600">
-          Location bloquée
-        </div>
-      </div>
+        <div class="ds-kpi text-[#E11D48] mt-3">{{ blacklistClientsCount }}</div>
+      </Card>
     </div>
 
     <!-- 3. Dedicated Filters Toolbar -->
-    <div class="p-4 sm:p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <!-- Search Input -->
+    <div class="rounded-[20px] bg-[var(--ds-surface)] shadow-[var(--ds-shadow-card)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 2">
       <div class="relative flex-1 max-w-md">
-        <Search class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
+        <Search class="w-4 h-4 text-[var(--ds-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Input
           v-model="filters.query"
           placeholder="Rechercher par nom, CIN, passeport ou téléphone..."
-          class="w-full h-11 pl-10 pr-9 bg-slate-50 hover:bg-slate-100/60 focus:bg-white rounded-xl text-xs font-bold text-slate-900 outline-none border border-slate-200 focus:border-indigo-600 transition-all placeholder:text-slate-400"
+          class="pl-10 pr-9"
         />
-        <button 
-          v-if="filters.query" 
-          @click="filters.query = ''" 
-          class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+        <button
+          v-if="filters.query"
+          @click="filters.query = ''"
+          class="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] cursor-pointer"
         >
           <X class="w-3.5 h-3.5" />
         </button>
@@ -1294,38 +1280,35 @@ const isStepValid = computed(() => {
     <Dialog v-model:open="showForm">
       <DialogContent
         hideClose
-        :class="editingClient ? 'sm:max-w-4xl md:max-w-4xl w-[96vw] bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-foreground max-h-[92vh] flex flex-col' : 'sm:max-w-5xl md:max-w-6xl w-[96vw] bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-foreground max-h-[92vh] flex flex-col'"
+        :class="editingClient ? 'sm:max-w-4xl md:max-w-4xl w-[96vw] bg-[var(--ds-surface)] border border-[var(--ds-border)] shadow-[var(--ds-shadow-overlay)] rounded-[20px] p-0 overflow-hidden text-[var(--ds-text)] max-h-[92vh] flex flex-col' : 'sm:max-w-5xl md:max-w-6xl w-[96vw] bg-[var(--ds-surface)] border border-[var(--ds-border)] shadow-[var(--ds-shadow-overlay)] rounded-[20px] p-0 overflow-hidden text-[var(--ds-text)] max-h-[92vh] flex flex-col'"
       >
         <DialogDescription class="sr-only">Formulaire de gestion de client</DialogDescription>
         <!-- Header -->
-        <DialogHeader class="px-8 sm:px-10 py-6 bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 text-white relative overflow-hidden shrink-0">
-          <div class="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none"></div>
-          <div class="absolute bottom-0 left-32 w-28 h-28 bg-white/5 rounded-full blur-2xl pointer-events-none"></div>
-          <button type="button" @click="showForm = false" class="absolute top-5 right-5 z-20 w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white flex items-center justify-center transition-all duration-300 hover:rotate-90 active:scale-90">
-            <X class="w-5 h-5" />
+        <DialogHeader class="px-6 py-4 bg-[var(--ds-surface)] border-b border-[var(--ds-border)] relative shrink-0">
+          <button type="button" @click="showForm = false" class="absolute top-4 right-4 z-20 w-9 h-9 rounded-[10px] bg-[#F4F5FB] hover:bg-[#E8EAF2] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] flex items-center justify-center transition-colors cursor-pointer">
+            <X class="w-4 h-4 stroke-[1.75]" />
           </button>
-          <div class="flex items-center justify-between relative z-10 pr-12">
-            <div class="flex items-center gap-4">
-              <div class="w-13 h-13 rounded-2xl bg-white/15 backdrop-blur border border-white/20 flex items-center justify-center shadow-lg shadow-indigo-900/20 shrink-0">
-                <Pencil v-if="editingClient" class="w-6 h-6 text-white" />
-                <UserPlus v-else class="w-6 h-6 text-white" />
+          <div class="flex items-center justify-between pr-12">
+            <div class="flex items-center gap-3.5 min-w-0">
+              <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+                <Pencil v-if="editingClient" class="w-5 h-5 stroke-[1.75]" />
+                <UserPlus v-else class="w-5 h-5 stroke-[1.75]" />
               </div>
               <div class="min-w-0">
-                <p class="text-[9px] font-black uppercase tracking-[0.35em] text-indigo-200">{{ editingClient ? 'Dossier Client' : 'Nouveau Dossier' }}</p>
-                <DialogTitle class="text-xl sm:text-2xl font-black uppercase tracking-tighter leading-tight truncate">
-                  {{ editingClient ? 'Modifier le Client' : 'Ajouter un Nouveau Client' }}
+                <DialogTitle class="text-[20px] font-bold text-[var(--ds-text)] leading-tight truncate">
+                  {{ editingClient ? 'Modifier le client' : 'Nouveau client' }}
                 </DialogTitle>
-                <p class="text-white/80 font-bold uppercase tracking-widest text-[9.5px] mt-1 flex items-center gap-1.5">
+                <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5 flex items-center gap-1.5 flex-wrap">
                   <template v-if="editingClient">
                     <span>{{ editingClient.firstName }} {{ editingClient.lastName }}</span>
-                    <span class="opacity-50">•</span>
-                    <span class="font-mono">#{{ editingClient._id?.slice(-6).toUpperCase() }}</span>
+                    <span>·</span>
+                    <span class="ds-num">#{{ editingClient._id?.slice(-6).toUpperCase() }}</span>
                   </template>
                   <template v-else>
-                    <span>Dossier identité &amp; téléversement drag &amp; drop</span>
-                    <span class="inline-flex items-center gap-1 bg-white/20 text-white px-2 py-0.5 rounded-md text-[8px] font-black">
-                      <Sparkles class="w-2.5 h-2.5 text-amber-300" /> IA Ready
-                    </span>
+                    <span>Dossier identité et téléversement des documents</span>
+                    <Badge variant="default" class="text-[11px]">
+                      <Sparkles class="w-3 h-3" /> IA prête
+                    </Badge>
                   </template>
                 </p>
               </div>
@@ -1333,43 +1316,42 @@ const isStepValid = computed(() => {
 
             <!-- Header Status Badges -->
             <div class="hidden sm:flex items-center gap-2">
-              <Badge v-if="editingClient" :class="['text-[9px] font-black uppercase tracking-wider px-3 py-1 rounded-full border shadow-xs', clientForm.status === 'WHITE_LIST' ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' : (clientForm.status === 'BLACK_LIST' ? 'bg-amber-500/20 text-amber-200 border-amber-400/30' : 'bg-rose-500/20 text-rose-200 border-rose-400/30')]">
-                <div :class="['w-1.5 h-1.5 rounded-full mr-1.5 inline-block', clientForm.status === 'WHITE_LIST' ? 'bg-emerald-400' : (clientForm.status === 'BLACK_LIST' ? 'bg-amber-400' : 'bg-rose-400')]"></div>
-                <span>{{ clientForm.status === 'WHITE_LIST' ? 'Conforme' : (clientForm.status === 'BLACK_LIST' ? 'Surveillance' : 'Restreint') }}</span>
+              <Badge v-if="editingClient" :variant="clientForm.status === 'WHITE_LIST' ? 'green' : (clientForm.status === 'BLACK_LIST' ? 'amber' : 'red')">
+                {{ clientForm.status === 'WHITE_LIST' ? 'Fiable' : (clientForm.status === 'BLACK_LIST' ? 'Surveillance' : 'Restreint') }}
               </Badge>
-              <Badge v-if="!editingClient" :class="['text-[9px] font-black uppercase tracking-wider px-3 py-1 rounded-full border shadow-xs', uploadedDocsCount === totalRequiredDocs ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' : 'bg-white/15 text-white border-white/20']">
-                <CheckCircle2 v-if="uploadedDocsCount === totalRequiredDocs" class="w-3 h-3 mr-1 inline" />
-                <span>{{ uploadedDocsCount }} / {{ totalRequiredDocs }} Docs</span>
+              <Badge v-if="!editingClient" :variant="uploadedDocsCount === totalRequiredDocs ? 'green' : 'gray'" class="ds-num">
+                <CheckCircle2 v-if="uploadedDocsCount === totalRequiredDocs" class="w-3.5 h-3.5" />
+                <span>{{ uploadedDocsCount }} / {{ totalRequiredDocs }} docs</span>
               </Badge>
-              <Badge v-if="authStore.isSuperAdmin" class="bg-amber-500/20 text-amber-200 border-amber-400/30 text-[9px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full">
-                ⚡ Super Admin
+              <Badge v-if="authStore.isSuperAdmin" variant="amber">
+                Super Admin
               </Badge>
             </div>
           </div>
         </DialogHeader>
 
         <!-- Mobile Tab Switcher (Visible only on < lg screens) -->
-        <div v-if="!editingClient" class="lg:hidden px-4 py-2 bg-slate-50 border-b border-slate-100 flex gap-2 shrink-0">
+        <div v-if="!editingClient" class="lg:hidden px-4 py-2.5 bg-[#F4F5FB] border-b border-[var(--ds-border)] flex gap-2 shrink-0">
           <button
             type="button"
             @click="activeSideTab = 'info'"
             :class="[
-              'flex-1 py-2 px-3 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all',
-              activeSideTab === 'info' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200'
+              'flex-1 py-2 px-3 rounded-[10px] font-medium text-[13px] flex items-center justify-center gap-2 transition-colors cursor-pointer',
+              activeSideTab === 'info' ? 'ds-brand-gradient text-white' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] border border-[var(--ds-border)]'
             ]"
           >
-            <User class="w-3.5 h-3.5" />
+            <User class="w-4 h-4 stroke-[1.5]" />
             <span>1. Informations</span>
           </button>
           <button
             type="button"
             @click="activeSideTab = 'docs'"
             :class="[
-              'flex-1 py-2 px-3 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all',
-              activeSideTab === 'docs' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200'
+              'flex-1 py-2 px-3 rounded-[10px] font-medium text-[13px] flex items-center justify-center gap-2 transition-colors cursor-pointer',
+              activeSideTab === 'docs' ? 'ds-brand-gradient text-white' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] border border-[var(--ds-border)]'
             ]"
           >
-            <Files class="w-3.5 h-3.5" />
+            <Files class="w-4 h-4 stroke-[1.5]" />
             <span>2. Documents ({{ uploadedDocsCount }}/{{ totalRequiredDocs }})</span>
           </button>
         </div>
@@ -1919,19 +1901,19 @@ const isStepValid = computed(() => {
         </div>
 
         <!-- Footer -->
-        <DialogFooter class="px-8 sm:px-10 py-4 sm:py-5 bg-slate-50/90 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-          <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+        <DialogFooter class="px-6 py-4 bg-[#F4F5FB] border-t border-[var(--ds-border)] flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+          <div class="text-[12px] text-[var(--ds-text-secondary)]">
             <template v-if="editingClient">
-              <span class="text-indigo-600 flex items-center gap-1.5 font-bold">
-                <CheckCircle2 class="w-3.5 h-3.5 inline" /> Mode modification • Enregistrement immédiat
+              <span class="text-[var(--ds-primary)] flex items-center gap-1.5 font-medium">
+                <CheckCircle2 class="w-4 h-4 inline" /> Mode modification · Enregistrement immédiat
               </span>
             </template>
             <template v-else>
-              <span v-if="uploadedDocsCount < totalRequiredDocs && !authStore.isSuperAdmin" class="text-amber-600">
-                ⚠️ {{ totalRequiredDocs - uploadedDocsCount }} document(s) manquant(s)
+              <span v-if="uploadedDocsCount < totalRequiredDocs && !authStore.isSuperAdmin" class="text-[#D97706] font-medium">
+                {{ totalRequiredDocs - uploadedDocsCount }} document(s) manquant(s)
               </span>
-              <span v-else class="text-emerald-600 flex items-center gap-1">
-                <CheckCircle2 class="w-3.5 h-3.5 inline" /> Dossier complet &amp; vérifié
+              <span v-else class="text-[#059669] flex items-center gap-1 font-medium">
+                <CheckCircle2 class="w-4 h-4 inline" /> Dossier complet et vérifié
               </span>
             </template>
           </div>
@@ -1985,39 +1967,43 @@ const isStepValid = computed(() => {
     <!-- CROPPER DIALOG -->
     <!-- QUICK GEMINI API KEY MODAL -->
     <Dialog v-model:open="showGeminiKeyModal">
-      <DialogContent class="sm:max-w-md bg-white rounded-[2rem] p-6 sm:p-8 shadow-2xl border border-slate-100 text-slate-900">
-        <DialogHeader>
-          <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center mb-3 shadow-lg shadow-indigo-600/20">
-            <Sparkles class="w-6 h-6 text-amber-300 animate-pulse" />
+      <DialogContent class="sm:max-w-[460px] bg-white rounded-[20px] p-6 border-0 shadow-[0_1px_2px_rgba(20,23,60,0.04),0_20px_48px_-12px_rgba(20,23,60,0.18)] text-[#14173C]">
+        <DialogHeader class="space-y-3">
+          <div class="w-11 h-11 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center">
+            <Sparkles class="w-5 h-5" />
           </div>
-          <DialogTitle class="text-xl font-black uppercase tracking-tight text-slate-900">
-            Activer l'IA Gemini ✨
-          </DialogTitle>
-          <DialogDescription class="text-xs text-slate-500 font-medium leading-relaxed mt-1">
-            Entrez votre clé d'API Google Gemini pour activer la détection automatique et l'extraction des données depuis les CIN, Permis et Passeports.
-          </DialogDescription>
+          <div class="space-y-1">
+            <DialogTitle class="font-display text-[20px] font-semibold tracking-tight text-[#14173C]">
+              Activer l'IA Gemini
+            </DialogTitle>
+            <DialogDescription class="text-[13px] text-[#5B6472] leading-relaxed">
+              Entrez votre clé d'API Google Gemini pour activer la détection automatique et l'extraction des données depuis les CIN, permis et passeports.
+            </DialogDescription>
+          </div>
         </DialogHeader>
 
         <div class="space-y-4 my-4">
           <!-- Important Notice -->
-          <div class="p-3.5 bg-amber-50 rounded-2xl border border-amber-200/80 text-amber-900 text-xs space-y-1">
-            <p class="font-black flex items-center gap-1.5">
-              <span>⚠️</span> Ce n'est <u>pas</u> un mot de passe administrateur !
+          <div class="p-3.5 bg-[#FFFBEB] rounded-[12px] border border-amber-200/80 text-[#92400E] space-y-1">
+            <p class="text-[13px] font-semibold flex items-start gap-2 leading-snug">
+              <span class="shrink-0">⚠️</span>
+              <span>Ce n'est <span class="underline decoration-amber-500/60 underline-offset-2">pas</span> un mot de passe administrateur !</span>
             </p>
-            <p class="text-[11px] text-amber-800 leading-relaxed">
-              Il s'agit d'une clé API générée par Google. Elle commence obligatoirement par <strong>AIzaSy...</strong> et contient 39 caractères.
+            <p class="text-[12px] text-[#B45309] leading-relaxed pl-6">
+              Il s'agit d'une clé API générée par Google. Elle commence par <strong class="font-semibold text-[#92400E]">AIzaSy...</strong> (Google AI Studio) ou <strong class="font-semibold text-[#92400E]">AQ....</strong> (Vertex AI).
             </p>
           </div>
 
           <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <Label class="text-[10px] font-black uppercase tracking-widest text-slate-700">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <Label class="text-[12px] font-medium text-[#14173C]">
                 Clé Google Gemini (API Key)
               </Label>
               <a
                 href="https://aistudio.google.com/app/apikey"
                 target="_blank"
-                class="text-[10px] font-black text-indigo-600 hover:text-indigo-800 underline flex items-center gap-1"
+                rel="noopener noreferrer"
+                class="text-[12px] font-medium text-[#4F46E5] hover:text-[#4338CA] hover:underline inline-flex items-center gap-1"
               >
                 Créer une clé gratuite sur Google AI Studio &rarr;
               </a>
@@ -2026,43 +2012,52 @@ const isStepValid = computed(() => {
               <Input
                 :type="showKeyText ? 'text' : 'password'"
                 v-model="quickGeminiApiKey"
-                placeholder="Exemple: AIzaSy... ou AQ...."
+                autocomplete="new-password"
+                name="gemini-api-key"
+                placeholder="Exemple : AIzaSy... ou AQ...."
                 :class="[
-                  'h-12 bg-slate-50 border rounded-xl font-mono text-xs pr-10 transition-colors',
-                  quickGeminiApiKey.trim() && !isKeyFormatValid ? 'border-rose-300 ring-2 ring-rose-400/20' : 'border-slate-200 focus:ring-2 focus:ring-indigo-500/20'
+                  'h-11 bg-[#F4F5FB] border rounded-[12px] font-mono text-[13px] pr-10 text-[#14173C] placeholder:text-[#8E96A4] transition-colors',
+                  quickGeminiApiKey.trim() && !isKeyFormatValid
+                    ? 'border-[#E11D48] focus-visible:ring-[#E11D48]/20'
+                    : 'border-[#E8EAF2] focus-visible:ring-[#4F46E5]/20 focus-visible:border-[#4F46E5]'
                 ]"
                 @keyup.enter="saveQuickGeminiKeyAndRun"
               />
               <button
                 type="button"
                 @click="showKeyText = !showKeyText"
-                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-[#5B6472] hover:text-[#14173C] p-1 rounded-[8px] transition-colors"
+                :aria-label="showKeyText ? 'Masquer la clé' : 'Afficher la clé'"
               >
                 <Eye v-if="!showKeyText" class="w-4 h-4" />
                 <EyeOff v-else class="w-4 h-4" />
               </button>
             </div>
-            
-            <p v-if="quickGeminiApiKey.trim() && !isKeyFormatValid" class="text-rose-600 text-[10px] font-bold">
+
+            <p v-if="quickGeminiApiKey.trim() && !isKeyFormatValid" class="text-[#E11D48] text-[12px] font-medium">
               ⚠️ Format incorrect : entrez une clé Google Gemini valide.
             </p>
-            <p v-else class="text-[10px] text-slate-400 font-medium">
+            <p v-else class="text-[12px] text-[#5B6472]">
               Une fois enregistrée, la clé sera active pour tous les utilisateurs du système.
             </p>
           </div>
         </div>
 
-        <DialogFooter class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
-          <Button variant="outline" @click="showGeminiKeyModal = false" class="rounded-xl h-11 text-xs font-bold uppercase tracking-wider border-slate-200 flex-1 sm:flex-none">
+        <DialogFooter class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-4 border-t border-[#E8EAF2]">
+          <Button
+            variant="outline"
+            @click="showGeminiKeyModal = false"
+            class="rounded-[12px] h-10 px-4 text-[13px] font-medium border-[#E8EAF2] text-[#14173C] hover:bg-[#F4F5FB]"
+          >
             Annuler
           </Button>
           <Button
             @click="saveQuickGeminiKeyAndRun"
             :disabled="!isKeyFormatValid || isSavingKey"
-            class="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-700 hover:to-purple-700 text-white rounded-xl h-11 text-xs font-black uppercase tracking-wider shadow-lg shadow-indigo-600/20 flex-1 sm:flex-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            class="ds-brand-gradient text-white rounded-[12px] h-10 px-5 text-[13px] font-semibold shadow-[0_6px_18px_-4px_rgba(79,70,229,0.45)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <span v-if="isSavingKey" class="mr-1.5 w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-            Valider &amp; Détecter ✨
+            <span v-if="isSavingKey" class="mr-2 w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+            Valider et détecter
           </Button>
         </DialogFooter>
       </DialogContent>

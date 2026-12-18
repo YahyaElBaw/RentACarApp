@@ -89,7 +89,7 @@ export const dashboardApi = {
       if (res?.data && res.data.rates) {
         return res.data;
       }
-    } catch {}
+    } catch { }
 
     // Fallback 1: open.er-api.com
     try {
@@ -99,7 +99,7 @@ export const dashboardApi = {
       clearTimeout(timeoutId);
       const data = await res.json();
       if (data?.rates) return data;
-    } catch {}
+    } catch { }
 
     // Fallback 2: exchangerate-api v4
     try {
@@ -109,7 +109,7 @@ export const dashboardApi = {
       clearTimeout(timeoutId);
       const data = await res.json();
       if (data?.rates) return data;
-    } catch {}
+    } catch { }
 
     return null;
   },
@@ -208,6 +208,18 @@ export const uploadApi = {
   }
 }
 
+export const carLogoApi = {
+  getAll: () => api.get('/car-logos').then(res => res.data as { logos: Record<string, string> }),
+  upload: (brand: string, file: File) => {
+    const formData = new FormData()
+    formData.append('brand', brand)
+    formData.append('file', file)
+    return api.post('/car-logos', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }).then(res => res.data as { brand: string; url: string; publicId: string })
+  }
+}
+
 export const settingApi = {
   get: () => api.get('/settings').then(res => res.data),
   update: (data: any) => api.patch('/settings', data).then(res => res.data),
@@ -247,7 +259,8 @@ export const lotContratApi = {
   getNextNumber: (agenceId?: string) =>
     api.get('/lot-contrats/next-number', { params: { agenceId } }).then(res => res.data),
   recalculateCurrentNumber: (lotId: string) =>
-    api.post(`/lot-contrats/${lotId}/recalculate-current-number`).then(res => res.data),
+    api.post(`/lot-contrats/${lotId}/recalculate-current-number`).then(res => res.data),
+
   deduplicate: (lotId: string) =>
     api.post(`/lot-contrats/${lotId}/deduplicate`).then(res => res.data),
   cleanupOutOfRange: () =>

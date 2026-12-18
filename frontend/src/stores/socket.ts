@@ -46,13 +46,19 @@ export const useSocketStore = defineStore('socket', () => {
 
     socket.value = io(backendUrl, {
       transports: ['websocket', 'polling'],
-      reconnectionAttempts: 10,
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 2000,
+      reconnectionDelayMax: 8000,
     });
 
     socket.value.on('connect', () => {
       console.log('⚡ Socket.IO connected:', socket.value?.id);
       isConnected.value = true;
       identify();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('app:live-sync'));
+      }
     });
 
     socket.value.on('disconnect', () => {

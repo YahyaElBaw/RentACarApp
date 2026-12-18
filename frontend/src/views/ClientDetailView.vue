@@ -1,80 +1,64 @@
 <template>
-  <div v-if="client" class="client-detail-container space-y-12 p-8 max-w-7xl mx-auto">
-    <!-- Header with Breadcrumbs & Modern HUD Style -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white border border-slate-200/80 shadow-xs p-6 sm:p-8 rounded-[2rem]">
-      <div class="flex items-center gap-5">
-        <Button @click="router.back()" variant="secondary" size="icon" class="h-12 w-12 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 shadow-xs transition-all active:scale-95 shrink-0">
-          <ChevronLeft class="w-5 h-5" />
-        </Button>
-        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-600 to-indigo-800 text-white flex items-center justify-center shadow-lg shadow-indigo-600/25 shrink-0">
-          <User class="w-6 h-6 stroke-[2.2]" />
+  <div v-if="client" class="space-y-6">
+    <!-- Header -->
+    <Card class="p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="flex items-center gap-4 min-w-0">
+        <div class="w-12 h-12 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+          <User class="w-6 h-6 stroke-[1.75]" />
         </div>
-        <div class="space-y-1.5">
-          <div class="flex items-center gap-3 flex-wrap group">
+        <div class="min-w-0 space-y-1">
+          <div class="flex items-center gap-2.5 flex-wrap group">
             <template v-if="editingField === 'name'">
               <div class="flex gap-2">
-                <Input v-model="tempValue" class="h-10 text-xl font-black uppercase italic" @keyup.enter="triggerSave('name')" />
-                <Button size="icon" variant="ghost" @click="triggerSave('firstName')" class="h-10 w-10 text-emerald-500"><Check class="w-5 h-5" /></Button>
-                <Button size="icon" variant="ghost" @click="cancelEditing" class="h-10 w-10 text-rose-500"><X class="w-5 h-5" /></Button>
+                <Input v-model="tempValue" class="h-10 text-[18px] font-semibold" @keyup.enter="triggerSave('name')" />
+                <Button size="icon" variant="ghost" @click="triggerSave('firstName')" class="text-[#059669]"><Check class="w-5 h-5" /></Button>
+                <Button size="icon" variant="ghost" @click="cancelEditing" class="text-[#E11D48]"><X class="w-5 h-5" /></Button>
               </div>
             </template>
             <template v-else>
-              <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 uppercase italic">
-                {{ client.firstName }} <span class="text-indigo-600">{{ client.lastName }}</span>
+              <h1 class="ds-page-title truncate">
+                {{ client.firstName }} {{ client.lastName }}
               </h1>
-              <button v-if="authStore.isAdmin" @click="openEditModal" class="opacity-0 group-hover:opacity-100 p-1.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all" title="Modifier le nom">
-                <Pencil class="w-4 h-4 text-slate-600" />
+              <button v-if="authStore.isAdmin" @click="openEditModal" class="opacity-0 group-hover:opacity-100 p-1.5 bg-[#F4F5FB] hover:bg-[#E8EAF2] rounded-[10px] transition-opacity cursor-pointer" title="Modifier le client">
+                <Pencil class="w-4 h-4 text-[var(--ds-text-secondary)]" />
               </button>
             </template>
-            <Badge :class="['text-[9px] font-black tracking-widest px-3 py-1 rounded-full border', getStatusInfo(client.status).class]">
+            <Badge :class="['px-3 py-1 rounded-full border text-[12px] font-medium', getStatusInfo(client.status).class]">
                {{ getStatusInfo(client.status).label }}
             </Badge>
           </div>
-          <div class="flex items-center gap-2">
-            <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest font-mono">
-              CLIENT #{{ client._id.slice(-6).toUpperCase() }}
-            </span>
-            <span class="text-[10px] font-bold text-slate-300 uppercase">&bull;</span>
-            <span :class="['text-[10px] font-bold uppercase tracking-wider', isComplete ? 'text-emerald-600' : 'text-amber-600']">
+          <div class="flex items-center gap-2 text-[12px] text-[var(--ds-text-secondary)]">
+            <span class="ds-num">Client #{{ client._id.slice(-6).toUpperCase() }}</span>
+            <span>·</span>
+            <span :class="['font-medium', isComplete ? 'text-[#059669]' : 'text-[#D97706]']">
               {{ isComplete ? 'Dossier complet' : 'Dossier incomplet' }}
             </span>
           </div>
         </div>
       </div>
 
-      <div v-if="authStore.isAdmin" class="flex flex-wrap items-center gap-2.5">
-        <Button 
-          v-if="!isComplete" 
-          @click="showFinishInfoDialog = true" 
-          class="h-11 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black uppercase text-[10px] tracking-wider shadow-sm transition-all active:scale-95 gap-2"
+      <div v-if="authStore.isAdmin" class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="!isComplete"
+          @click="showFinishInfoDialog = true"
+          class="bg-[#D97706] hover:bg-[#B45309] text-white"
         >
-          <AlertCircle class="w-4 h-4" />
-          <span>Finaliser le Dossier</span>
+          <AlertCircle class="w-4 h-4 stroke-[1.75]" />
+          <span>Finaliser le dossier</span>
         </Button>
-        <Button 
-          variant="outline" 
-          @click="openEditModal" 
-          class="h-11 px-5 rounded-xl border-slate-200 hover:bg-slate-50 text-slate-700 font-black uppercase text-[10px] tracking-wider transition-all shadow-2xs active:scale-95"
-        >
-          <Pencil class="w-3.5 h-3.5 mr-1" />
+        <Button variant="secondary" @click="openEditModal">
+          <Pencil class="w-4 h-4 stroke-[1.5]" />
           <span>Modifier</span>
         </Button>
-        <Button 
-          @click="downloadPdf" 
-          variant="outline" 
-          class="h-11 px-5 rounded-xl border-slate-200 hover:bg-slate-50 text-slate-700 font-black uppercase text-[10px] tracking-wider transition-all flex items-center gap-2 shadow-2xs active:scale-95"
-        >
-          <Download class="w-4 h-4" /> 
+        <Button @click="downloadPdf" variant="secondary">
+          <Download class="w-4 h-4 stroke-[1.5]" />
           <span>PDF</span>
         </Button>
-        <Button 
-          @click="deleteClient" 
-          class="h-11 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-black uppercase tracking-wider text-[10px] shadow-2xs transition-all active:scale-95"
-        >
+        <Button @click="deleteClient" variant="destructive-outline">
           Désactiver
         </Button>
       </div>
-    </div>
+    </Card>
 
     <!-- Pending Changes Save Bar -->
     <div v-if="clientDirty" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-slate-900 text-white px-6 py-4 rounded-3xl shadow-2xl animate-in slide-in-from-bottom-4 duration-500">
@@ -400,76 +384,100 @@
         </Card>
 
         <!-- Rental Activity History -->
-        <Card class="border border-slate-200/50 shadow-2xl shadow-slate-200/20 bg-white/70 backdrop-blur-3xl rounded-[2.5rem] overflow-hidden">
-          <CardHeader class="p-8 pb-0 flex flex-row items-center justify-between">
-            <CardTitle class="text-xl font-black text-slate-900 uppercase tracking-tight">Historique <span class="text-indigo-600 italic">Dossiers Client</span></CardTitle>
-            <Badge variant="outline" class="font-black text-xs h-10 px-6 rounded-2xl bg-indigo-50/50 border-indigo-100 text-indigo-600">{{ unifiedHistory.length }} Activités</Badge>
+        <Card class="overflow-hidden ds-card-enter" style="--stagger: 2">
+          <CardHeader class="p-5 flex flex-row items-center justify-between border-b border-[var(--ds-border)]">
+            <CardTitle class="ds-section-title">Historique dossiers client</CardTitle>
+            <Badge variant="default" class="ds-num">{{ unifiedHistory.length }} activités</Badge>
           </CardHeader>
           <CardContent class="p-0">
-             <div class="overflow-x-auto">
-               <Table>
-                 <TableHeader>
-                   <TableRow class="bg-slate-50/50 border-b border-slate-100">
-                     <TableHead class="pl-10 py-6 text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">TYPE</TableHead>
-                     <TableHead class="py-6 text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">VÉHICULE</TableHead>
-                     <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase text-center">PÉRIODE</TableHead>
-                     <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase text-center">STATUT</TableHead>
-                     <TableHead class="pr-10 text-right text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">GESTION</TableHead>
-                   </TableRow>
-                 </TableHeader>
-                 <TableBody>
-                   <TableRow 
-                     v-for="item in unifiedHistory" 
-                     :key="item._id" 
-                     class="group border-slate-100 transition-all duration-500 cursor-pointer hover:bg-slate-50/50 relative active:scale-[0.998]" 
-                     @click="handleHistoryClick(item)"
-                   >
-                     <TableCell class="pl-10">
-                        <Badge variant="outline" :class="['text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md border', item.__type === 'contract' ? 'bg-indigo-50 text-indigo-600 border-indigo-100' : 'bg-slate-50 text-slate-500 border-slate-100']">
-                           {{ item.__type === 'contract' ? 'Contrat' : 'Réserv.' }}
-                        </Badge>
-                     </TableCell>
-                     <TableCell class="py-7">
-                        <div class="flex items-center gap-4">
-                           <div class="w-11 h-11 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 border border-indigo-100 group-hover:bg-indigo-100 transition-all">
-                              <CarIcon class="w-5 h-5" />
-                           </div>
-                           <div class="space-y-0.5">
-                              <p class="font-black text-slate-900 group-hover:text-indigo-600 transition-colors tracking-tight text-base uppercase italic tabular-nums">{{ item.car?.brand }} {{ item.car?.model }}</p>
-                              <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">{{ item.car?.matricule }}</p>
-                           </div>
+            <div class="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow class="hover:bg-transparent">
+                    <TableHead class="pl-5">Type</TableHead>
+                    <TableHead>Véhicule</TableHead>
+                    <TableHead class="text-center">Période</TableHead>
+                    <TableHead class="text-center">Statut</TableHead>
+                    <TableHead class="pr-5 text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow
+                    v-for="item in paginatedHistory"
+                    :key="item._id"
+                    class="cursor-pointer"
+                    @click="handleHistoryClick(item)"
+                  >
+                    <TableCell class="pl-5">
+                      <Badge :variant="item.__type === 'contract' ? 'default' : 'gray'">
+                        {{ item.__type === 'contract' ? 'Contrat' : 'Réservation' }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-[10px] bg-[#EEF0FF] flex items-center justify-center text-[#4F46E5] shrink-0">
+                          <CarIcon class="w-4 h-4 stroke-[1.75]" />
                         </div>
-                     </TableCell>
-                     <TableCell class="text-center">
-                        <div class="flex flex-col items-center gap-1">
-                           <span class="text-[11px] font-black text-slate-900 tabular-nums bg-white px-3 py-1 rounded-full border border-slate-100 shadow-sm">{{ formatDate(item.startDate) }}</span>
-                           <span class="text-[9px] font-black text-slate-300 uppercase tracking-widest">au {{ formatDate(item.endDate) }}</span>
+                        <div class="min-w-0">
+                          <p class="font-semibold text-[var(--ds-text)] text-[14px] truncate">{{ item.car?.brand }} {{ item.car?.model }}</p>
+                          <p class="text-[12px] text-[var(--ds-text-secondary)] ds-num">{{ item.car?.matricule || 'Non renseigné' }}</p>
                         </div>
-                     </TableCell>
-                     <TableCell class="text-center">
-                        <Badge :class="['text-[8px] font-black tracking-widest uppercase px-3 py-1 rounded-full border', getResStatusBadge(item.status).class]">
-                           {{ getResStatusBadge(item.status).label }}
-                        </Badge>
-                     </TableCell>
-                     <TableCell class="pr-10 text-right">
-                          <div class="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all translate-x-4 group-hover:translate-x-0 duration-500">
-                            <Button variant="secondary" size="icon" class="h-10 w-10 text-indigo-600 bg-indigo-50 border border-indigo-100 rounded-xl shadow-sm">
-                               <ExternalLink class="w-4 h-4 stroke-[2.5]" />
-                            </Button>
-                          </div>
-                     </TableCell>
-                   </TableRow>
-                   <TableRow v-if="unifiedHistory.length === 0">
-                     <TableCell colspan="5" class="h-60 text-center">
-                       <div class="flex flex-col items-center gap-4 opacity-30">
-                         <HistoryIcon class="w-16 h-16 stroke-[1]" />
-                         <p class="font-black uppercase tracking-[0.3em] text-xs">Aucune activité enregistrée</p>
-                       </div>
-                     </TableCell>
-                   </TableRow>
-                 </TableBody>
-               </Table>
-             </div>
+                      </div>
+                    </TableCell>
+                    <TableCell class="text-center">
+                      <div class="text-[13px] text-[var(--ds-text)] ds-num">
+                        {{ formatDate(item.startDate) }} → {{ formatDate(item.endDate) }}
+                      </div>
+                    </TableCell>
+                    <TableCell class="text-center">
+                      <Badge :class="['text-[12px] font-medium px-2.5 py-0.5 rounded-full border', getResStatusBadge(item.status).class]">
+                        {{ getResStatusBadge(item.status).label }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell class="pr-5 text-right">
+                      <Button variant="secondary" size="sm">
+                        Ouvrir
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                  <TableRow v-if="unifiedHistory.length === 0">
+                    <TableCell colspan="5" class="h-48 text-center">
+                      <div class="flex flex-col items-center gap-2 text-[var(--ds-text-secondary)]">
+                        <HistoryIcon class="w-8 h-8 stroke-[1.5]" />
+                        <p class="text-[13px] font-medium">Aucune activité enregistrée</p>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+
+            <!-- Pagination Historique Client -->
+            <div v-if="totalHistoryPages > 1" class="flex items-center justify-between px-5 py-3.5 border-t border-[var(--ds-border)] bg-[#F4F5FB]/60">
+              <span class="text-[12px] text-[var(--ds-text-secondary)] ds-num">
+                Page {{ historyPage }} sur {{ totalHistoryPages }} ({{ unifiedHistory.length }} résultats)
+              </span>
+              <div class="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  :disabled="historyPage <= 1"
+                  @click="historyPage--"
+                >
+                  <ChevronLeft class="w-4 h-4 stroke-[1.5]" />
+                  <span>Précédent</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  :disabled="historyPage >= totalHistoryPages"
+                  @click="historyPage++"
+                >
+                  <span>Suivant</span>
+                  <ChevronRight class="w-4 h-4 stroke-[1.5]" />
+                </Button>
+              </div>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -985,7 +993,7 @@ import { usePasswordGuard, handlePasswordError } from '@/composables/usePassword
 import { formatDate } from '@/lib/utils'
 import { useToast } from 'primevue/usetoast'
 import { 
-ChevronLeft, Phone, Mail, MapPin, Globe,
+ChevronLeft, ChevronRight, Phone, Mail, MapPin, Globe,
 CreditCard, ShieldCheck, Calendar, 
 FileWarning, ExternalLink, Download, Pencil, RotateCw, RotateCcw, Upload, Trash2,
 Car as CarIcon, History as HistoryIcon, X, AlertCircle, Check, Loader2, Eye, EyeOff, Lock, User, ChevronDown, Shield
@@ -1327,6 +1335,14 @@ const unifiedHistory = computed(() => {
     return (isNaN(timeB) ? 0 : timeB) - (isNaN(timeA) ? 0 : timeA)
   })
 });
+
+const historyPage = ref(1)
+const historyPageSize = 5
+const totalHistoryPages = computed(() => Math.max(1, Math.ceil(unifiedHistory.value.length / historyPageSize)))
+const paginatedHistory = computed(() => {
+  const start = (historyPage.value - 1) * historyPageSize
+  return unifiedHistory.value.slice(start, start + historyPageSize)
+})
 
 const deleteClient = () => {
   if (!client.value) return

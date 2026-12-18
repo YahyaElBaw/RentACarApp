@@ -633,81 +633,63 @@ const handleDetachContrat = async (contrat: any) => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-50/60 p-4 md:p-8 space-y-8 max-w-7xl mx-auto print:p-0 print:bg-white print:max-w-none">
-    <!-- Top Action & Navigation Bar (Hidden in Print) -->
+  <div class="space-y-6 print:p-0 print:bg-white print:max-w-none">
     <!-- Header Section -->
-    <div class="space-y-4 print:hidden">
-      <!-- Top Sub-row: Navigation Breadcrumbs & Quick Export/Utility Tools -->
+    <div class="space-y-4 print:hidden ds-card-enter" style="--stagger: 0">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <!-- Breadcrumb & Back Button -->
-        <div class="flex items-center gap-3">
-          <Button 
-            @click="lot?.agence?._id ? router.push(`/agences/${lot.agence._id}`) : router.push('/agences')" 
-            variant="ghost" 
-            size="icon" 
-            class="h-10 w-10 rounded-xl bg-white shadow-xs border border-slate-200 text-slate-700 hover:bg-slate-50 transition-all active:scale-95 shrink-0"
-            title="Retour à l'agence"
+        <div class="flex items-center gap-2.5">
+          <Button
+            @click="lot?.agence?._id ? router.push(`/agences/${lot.agence._id}`) : router.push('/agences')"
+            variant="secondary"
+            size="icon"
+            title="Retour à l’agence"
           >
-            <ChevronLeft class="w-5 h-5 text-slate-700" />
+            <ChevronLeft class="w-4 h-4 stroke-[1.5]" />
           </Button>
-          <div class="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
-            <span class="hover:text-slate-600 cursor-pointer" @click="router.push('/agences')">Agences</span>
+          <div class="flex items-center gap-1.5 text-[13px] text-[var(--ds-text-secondary)]">
+            <span class="hover:text-[var(--ds-text)] cursor-pointer" @click="router.push('/agences')">Agences</span>
             <span>/</span>
-            <span class="text-indigo-600 font-black cursor-pointer hover:underline" @click="lot?.agence?._id && router.push(`/agences/${lot.agence._id}`)">
+            <span class="text-[var(--ds-primary)] font-medium cursor-pointer hover:underline" @click="lot?.agence?._id && router.push(`/agences/${lot.agence._id}`)">
               {{ lot?.agence?.name || 'Agence' }}
             </span>
             <span>/</span>
-            <span class="text-slate-700">Détails Carnet</span>
+            <span class="text-[var(--ds-text)] font-medium">Détails carnet</span>
           </div>
         </div>
 
-        <!-- Utility Buttons: Print, PDF, Edit -->
+        <!-- Utility Buttons -->
         <div class="flex items-center gap-2">
-          <Button
-            @click="printCarnetResume"
-            variant="outline"
-            class="h-9 px-3.5 bg-white hover:bg-slate-50 text-slate-700 border-slate-200 rounded-xl font-black text-[10px] uppercase tracking-wider shadow-2xs flex items-center gap-1.5 active:scale-95"
-          >
-            <Printer class="w-3.5 h-3.5 text-indigo-600" />
+          <Button @click="printCarnetResume" variant="secondary" size="sm">
+            <Printer class="w-4 h-4 stroke-[1.5]" />
             <span class="hidden sm:inline">Imprimer</span>
           </Button>
 
-          <Button
-            @click="downloadCarnetResume"
-            variant="outline"
-            class="h-9 px-3.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200/60 rounded-xl font-black text-[10px] uppercase tracking-wider shadow-2xs flex items-center gap-1.5 active:scale-95"
-          >
-            <Download class="w-3.5 h-3.5 text-indigo-600" />
+          <Button @click="downloadCarnetResume" variant="secondary" size="sm">
+            <Download class="w-4 h-4 stroke-[1.5]" />
             <span class="hidden sm:inline">Télécharger PDF</span>
           </Button>
 
-          <Button
-            @click="showEditLotModal = true"
-            variant="ghost"
-            size="icon"
-            class="h-9 w-9 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 active:scale-95"
-            title="Modifier les paramètres du carnet"
-          >
-            <Edit class="w-3.5 h-3.5" />
+          <Button @click="showEditLotModal = true" variant="secondary" size="icon" title="Modifier les paramètres du carnet">
+            <Edit class="w-4 h-4 stroke-[1.5]" />
           </Button>
         </div>
       </div>
 
       <!-- Main Title & Operational Actions Card -->
-      <div class="p-5 sm:p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <!-- Title & Status Badge -->
+      <div class="rounded-[20px] bg-[var(--ds-surface)] shadow-[var(--ds-shadow-card)] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex items-center gap-4">
-          <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-100">
-            <BookOpen class="w-6 h-6 stroke-[2]" />
+          <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+            <BookOpen class="w-5 h-5 stroke-[1.75]" />
           </div>
           <div>
-            <div class="flex items-center gap-3 flex-wrap">
-              <h1 class="text-xl sm:text-2xl font-black uppercase text-slate-900 tracking-tight">
-                {{ lot?.name || 'Carnet de Contrats' }}
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h1 class="text-[22px] font-bold text-[var(--ds-text)]">
+                {{ lot?.name || 'Carnet de contrats' }}
               </h1>
-              <span 
+              <span
                 :class="[
-                  'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0 whitespace-nowrap border',
+                  'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-medium shrink-0 whitespace-nowrap border',
                   lot?.status === 'ouvert' 
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
                     : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -1310,9 +1292,9 @@ const handleDetachContrat = async (contrat: any) => {
       </div>
 
       <!-- 4. PRINTABLE RESUME SHEET (Visible in Print or PDF Export) -->
-      <div id="printable-carnet-sheet" class="hidden print:block p-8 print:p-0 bg-white text-slate-900 space-y-6 print:space-y-3">
+      <div id="printable-carnet-sheet" class="hidden print:block p-10 print:p-8 bg-white text-slate-900 space-y-6 print:space-y-6">
         <!-- Print Header -->
-        <div class="flex justify-between items-start border-b-2 border-slate-900 pb-4">
+        <div class="flex justify-between items-start border-b-2 border-slate-900 pb-5 mb-2">
           <div>
             <div class="text-[10px] font-black uppercase tracking-widest text-indigo-700 mb-0.5">
               {{ lot?.agence?.name || 'Agence de Location' }}
@@ -1860,7 +1842,7 @@ const handleDetachContrat = async (contrat: any) => {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 4mm 6mm !important;
+    margin: 18mm 18mm !important;
   }
 
   html, body {
@@ -1891,7 +1873,7 @@ const handleDetachContrat = async (contrat: any) => {
     width: 100% !important;
     box-sizing: border-box !important;
     margin: 0 !important;
-    padding: 2mm 3mm !important;
+    padding: 10mm 12mm !important;
     background: white !important;
     color: black !important;
   }

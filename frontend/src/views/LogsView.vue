@@ -270,92 +270,64 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="p-8 lg:p-12 max-w-7xl mx-auto space-y-10">
+  <div class="space-y-6">
     <!-- HEADER -->
-    <div class="flex flex-col md:flex-row md:items-end justify-between gap-6">
-      <div class="space-y-2">
-        <h1 class="text-4xl font-black uppercase tracking-tighter flex items-center gap-4">
-          <span class="w-12 h-12 bg-amber-500/10 rounded-2xl flex items-center justify-center">
-            <ScrollText class="w-6 h-6 text-amber-500" />
-          </span>
-          Journal des <span class="text-amber-500 italic">Logs</span>
-        </h1>
-        <p class="text-[10px] uppercase tracking-widest font-black opacity-60 pl-1">Traçabilité des actions utilisateurs & administrateurs</p>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-[14px] bg-[#FFFBEB] text-[#D97706] flex items-center justify-center shrink-0">
+          <ScrollText class="w-5 h-5 stroke-[1.75]" />
+        </div>
+        <div>
+          <h1 class="ds-page-title">Journaux d’audit</h1>
+          <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+            Traçabilité des actions utilisateurs et administrateurs
+          </p>
+        </div>
       </div>
-      <div class="flex items-center gap-2">
-        <Badge class="bg-amber-500/10 text-amber-600 border-none font-black tracking-widest uppercase text-[10px]">{{ logs.length }} Événements</Badge>
-        <Button
-          @click="printLogsPdf"
-          @mouseenter="printHover = true"
-          @mouseleave="printHover = false"
-          :class="'group relative h-12 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-black tracking-widest uppercase text-[10px] overflow-hidden flex items-center justify-start shadow-xl shadow-amber-500/20 transition-all duration-300 active:scale-95 hover:scale-105 hover:-translate-y-0.5 ' + (printHover ? 'w-44' : 'w-12')"
-        >
-          <div class="absolute inset-y-0 left-0 flex items-center pl-3.5">
-            <Printer class="w-4 h-4 transition-transform duration-300 group-hover:rotate-[-15deg] group-hover:scale-110" />
-          </div>
-          <span :class="[printHover ? 'opacity-100' : 'opacity-0', 'whitespace-nowrap transition-all duration-300 pl-10 pr-4']">Imprimer</span>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <Badge variant="amber" class="ds-num">{{ logs.length }} événements</Badge>
+        <Button @click="printLogsPdf" variant="secondary" size="sm">
+          <Printer class="w-4 h-4 stroke-[1.5]" />
+          <span>Imprimer</span>
         </Button>
-        <Button
-          @click="exportLogsPdf"
-          @mouseenter="downloadHover = true"
-          @mouseleave="downloadHover = false"
-          variant="outline"
-          :class="'group relative h-12 rounded-2xl font-black tracking-widest uppercase text-[10px] overflow-hidden flex items-center justify-start border-2 border-slate-200 hover:border-amber-400 transition-all duration-300 active:scale-95 hover:shadow-xl hover:shadow-amber-100 ' + (downloadHover ? 'w-56' : 'w-12')"
-        >
-          <div class="absolute inset-y-0 left-0 flex items-center pl-3.5">
-            <Download class="w-4 h-4 transition-transform duration-300 group-hover:translate-y-0.5 group-hover:scale-110" />
-          </div>
-          <span :class="[downloadHover ? 'opacity-100' : 'opacity-0', 'whitespace-nowrap transition-all duration-300 pl-10 pr-4 text-slate-600 group-hover:text-amber-600']">Télécharger PDF</span>
+        <Button @click="exportLogsPdf" variant="secondary" size="sm">
+          <Download class="w-4 h-4 stroke-[1.5]" />
+          <span>Télécharger PDF</span>
         </Button>
       </div>
     </div>
 
     <!-- FILTER BAR -->
-    <Card class="border border-slate-200/60 shadow-xl bg-white/80 backdrop-blur-xl rounded-[2rem] overflow-hidden">
-      <CardContent class="p-6 space-y-5">
-        <div class="flex flex-col lg:flex-row gap-4">
-          <div class="group relative h-12 transition-all duration-300 overflow-hidden rounded-2xl bg-slate-50 border-2 border-slate-100 hover:border-amber-400 flex items-center cursor-text active:scale-95 hover:shadow-xl hover:shadow-amber-100"
-            :class="searchOpen ? 'w-full border-amber-500' : 'w-12'"
-            @mouseenter="searchOpen = true"
-            @mouseleave="searchOpen = false"
-            @focusin="searchOpen = true"
-            @focusout="searchOpen = false">
-            <div class="absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none">
-              <Search class="w-4 h-4 text-slate-400 group-hover:text-amber-500 transition-colors duration-300" />
-            </div>
-            <input v-model="filters.search" placeholder="Rechercher une action, un détail, un nom..." :class="[searchOpen ? 'opacity-100' : 'opacity-0', 'h-full w-full pl-10 pr-3 bg-transparent border-0 outline-none text-xs font-bold text-slate-900 placeholder:text-slate-400 transition-opacity duration-300']" />
-          </div>
-          <div class="group relative h-12 transition-all duration-300 overflow-hidden rounded-2xl bg-slate-50 border-2 border-slate-100 hover:border-amber-400 flex items-center cursor-pointer active:scale-95 hover:shadow-xl hover:shadow-amber-100"
-            :class="userSelectOpen ? 'w-full lg:w-64 border-amber-500' : 'w-12'"
-            @mouseenter="userSelectOpen = true"
-            @mouseleave="userSelectOpen = false"
-            @focusin="userSelectOpen = true"
-            @focusout="userSelectOpen = false">
-            <div class="absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none">
-              <User class="w-4 h-4 text-slate-400 group-hover:text-amber-500 transition-colors duration-300" />
-            </div>
-            <select v-model="filters.actorId" :class="[userSelectOpen ? 'opacity-100' : 'opacity-0 pointer-events-none', 'h-full w-full pl-11 pr-10 bg-transparent border-0 outline-none font-black text-xs text-slate-900 appearance-none cursor-pointer transition-opacity duration-300']">
-              <option value="" class="text-slate-400">Tous les utilisateurs</option>
-              <option v-for="u in users" :key="u._id" :value="u._id" class="text-slate-900">
-                {{ u.lastName }} {{ u.firstName }} ({{ u.cin }})
-              </option>
-            </select>
-            <ChevronDown :class="[userSelectOpen ? 'opacity-100' : 'opacity-0', 'absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none transition-opacity duration-300']" />
-          </div>
-          <Button @click="showFilters = !showFilters" @mouseenter="filterHover = true" @mouseleave="filterHover = false" variant="outline" :class="'group relative h-12 rounded-2xl font-black tracking-widest uppercase text-[10px] overflow-hidden flex items-center justify-start border-2 border-slate-200 hover:border-amber-400 transition-all duration-300 active:scale-95 hover:shadow-xl hover:shadow-amber-100 ' + (filterHover ? 'w-44' : 'w-12')">
-            <div class="absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <Filter class="w-4 h-4 transition-transform duration-300 group-hover:rotate-[-20deg] group-hover:scale-110" />
-              <span v-if="activeFilterCount" class="absolute -top-1 -right-1 w-4 h-4 bg-amber-500 text-white rounded-full text-[8px] flex items-center justify-center">{{ activeFilterCount }}</span>
-            </div>
-            <span :class="[filterHover ? 'opacity-100' : 'opacity-0', 'whitespace-nowrap transition-all duration-300 pl-10 pr-4 text-slate-600 group-hover:text-amber-600']">Filtres</span>
-          </Button>
-          <Button @click="clearFilters" @mouseenter="resetHover = true" @mouseleave="resetHover = false" variant="ghost" :class="'group relative h-12 rounded-2xl font-black text-[10px] uppercase tracking-widest text-slate-400 overflow-hidden flex items-center justify-start transition-all duration-300 active:scale-95 ' + (resetHover ? 'w-44' : 'w-12')" :disabled="activeFilterCount === 0">
-            <div class="absolute inset-y-0 left-0 flex items-center pl-3.5">
-              <X class="w-4 h-4" />
-            </div>
-            <span :class="[resetHover ? 'opacity-100' : 'opacity-0', 'whitespace-nowrap transition-all duration-300 pl-10 pr-4']">Réinitialiser</span>
-          </Button>
+    <Card class="p-4 space-y-4 ds-card-enter" style="--stagger: 1">
+      <div class="flex flex-col lg:flex-row gap-3">
+        <div class="relative flex-1">
+          <Search class="w-4 h-4 text-[var(--ds-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Input v-model="filters.search" placeholder="Rechercher une action, un détail, un nom..." class="pl-10" />
         </div>
+
+        <div class="relative w-full lg:w-64">
+          <User class="w-4 h-4 text-[var(--ds-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <select v-model="filters.actorId" class="h-10 w-full pl-10 pr-9 rounded-[12px] bg-[var(--ds-surface)] border border-[var(--ds-border)] text-[13px] font-medium text-[var(--ds-text)] appearance-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)]">
+            <option value="">Tous les utilisateurs</option>
+            <option v-for="u in users" :key="u._id" :value="u._id">
+              {{ u.lastName }} {{ u.firstName }} ({{ u.cin }})
+            </option>
+          </select>
+          <ChevronDown class="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--ds-text-secondary)] pointer-events-none" />
+        </div>
+
+        <Button @click="showFilters = !showFilters" variant="secondary">
+          <Filter class="w-4 h-4 stroke-[1.5]" />
+          <span>Filtres</span>
+          <Badge v-if="activeFilterCount" variant="amber" class="ds-num">{{ activeFilterCount }}</Badge>
+        </Button>
+
+        <Button @click="clearFilters" variant="ghost" :disabled="activeFilterCount === 0">
+          <X class="w-4 h-4 stroke-[1.5]" />
+          <span>Réinitialiser</span>
+        </Button>
+      </div>
 
         <div v-if="showFilters" class="grid grid-cols-1 md:grid-cols-3 gap-4 animate-in fade-in slide-in-from-top-2 duration-300">
           <div class="space-y-2">
@@ -387,7 +359,6 @@ onMounted(() => {
             </div>
           </div>
         </div>
-      </CardContent>
     </Card>
 
     <!-- LOGS TABLE -->

@@ -580,50 +580,43 @@ const downloadComptabiliteJSON = () => {
 <template>
   <div class="comptabilite-view">
     <!-- ECRAN 1 : VERROUILLE (Saisie du mot de passe) -->
-    <div v-if="!isUnlocked" class="min-h-[80vh] flex items-center justify-center p-6">
-      <div class="w-full max-w-md bg-white/90 backdrop-blur-3xl border border-slate-200/80 rounded-[2.5rem] p-8 md:p-10 shadow-2xl shadow-indigo-500/10 space-y-8 animate-in fade-in zoom-in-95 duration-500">
-        
-        <!-- Icon & Header -->
-        <div class="flex flex-col items-center text-center space-y-4">
-          <div class="w-20 h-20 rounded-3xl bg-indigo-50 border border-indigo-100 flex items-center justify-center shadow-inner relative group">
-            <div class="absolute inset-0 rounded-3xl bg-indigo-500/10 blur-xl"></div>
-            <Lock class="w-9 h-9 text-indigo-600 relative z-10 transition-transform duration-300 group-hover:scale-110" />
+    <div v-if="!isUnlocked" class="min-h-[75vh] flex items-center justify-center p-4">
+      <Card class="w-full max-w-md p-6 sm:p-8 space-y-6 ds-card-enter" style="--stagger: 0">
+        <div class="flex flex-col items-center text-center space-y-3">
+          <div class="w-14 h-14 rounded-[16px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center">
+            <Lock class="w-6 h-6 stroke-[1.75]" />
           </div>
-          
-          <div class="space-y-1.5">
-            <h2 class="text-2xl font-black uppercase tracking-tight text-slate-900">
-              Accès <span class="text-indigo-600 italic">Comptabilité</span>
-            </h2>
-            <p class="text-[11px] font-bold text-slate-400 uppercase tracking-widest max-w-xs">
-              Veuillez saisir votre mot de passe pour accéder à la comptabilité et aux dépenses
+          <div>
+            <h2 class="text-[22px] font-bold text-[var(--ds-text)]">Accès comptabilité</h2>
+            <p class="text-[13px] text-[var(--ds-text-secondary)] mt-1">
+              Saisissez votre mot de passe pour accéder à la comptabilité et aux dépenses.
             </p>
           </div>
         </div>
 
-        <!-- Password Form -->
         <form @submit.prevent="unlockComptabilite" class="space-y-4">
-          <div class="space-y-2">
+          <div class="space-y-1.5">
             <div class="relative">
               <Input
                 ref="passwordInputRef"
                 :type="showPassword ? 'text' : 'password'"
                 v-model="accessPassword"
                 placeholder="Mot de passe..."
-                class="h-14 bg-slate-50 border-slate-200 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 rounded-2xl pl-5 pr-12 font-bold text-sm text-slate-800 transition-all"
+                class="pr-11"
                 :disabled="verifyingPassword"
                 @keydown.enter="unlockComptabilite"
               />
               <button
                 type="button"
                 @click="showPassword = !showPassword"
-                class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 transition-colors p-1"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ds-text-secondary)] hover:text-[var(--ds-primary)] transition-colors p-1 cursor-pointer"
               >
-                <EyeOff v-if="showPassword" class="w-5 h-5" />
-                <Eye v-else class="w-5 h-5" />
+                <EyeOff v-if="showPassword" class="w-4 h-4" />
+                <Eye v-else class="w-4 h-4" />
               </button>
             </div>
 
-            <p v-if="passwordError" class="text-xs font-bold text-rose-500 pl-2 animate-in fade-in slide-in-from-top-1">
+            <p v-if="passwordError" class="text-[12px] font-medium text-[var(--ds-rose)] pl-1">
               {{ passwordError }}
             </p>
           </div>
@@ -631,93 +624,75 @@ const downloadComptabiliteJSON = () => {
           <Button
             type="submit"
             :disabled="verifyingPassword || !accessPassword"
-            class="w-full h-14 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-black uppercase text-xs tracking-widest shadow-xl shadow-indigo-600/25 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center gap-2"
+            class="w-full"
           >
-            <Loader2 v-if="verifyingPassword" class="w-5 h-5 animate-spin" />
-            <ShieldCheck v-else class="w-5 h-5" />
-            <span>{{ verifyingPassword ? 'Vérification...' : 'Déverrouiller l\'Accès' }}</span>
+            <Loader2 v-if="verifyingPassword" class="w-4 h-4 animate-spin" />
+            <ShieldCheck v-else class="w-4 h-4 stroke-[1.75]" />
+            <span>{{ verifyingPassword ? 'Vérification...' : 'Déverrouiller l’accès' }}</span>
           </Button>
 
           <button
             type="button"
             @click="router.push('/')"
-            class="w-full py-2 text-center text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-600 transition-colors flex items-center justify-center gap-1.5"
+            class="w-full py-2 text-center text-[13px] font-medium text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <ArrowLeft class="w-3.5 h-3.5" />
+            <ArrowLeft class="w-4 h-4 stroke-[1.5]" />
             Retour au tableau de bord
           </button>
         </form>
-      </div>
+      </Card>
     </div>
 
-    <!-- ECRAN 2 : DEVERROUILLE (Header + Onglets Comptabilité et Dépenses) -->
-    <div v-else class="p-8 lg:p-12 max-w-7xl mx-auto space-y-12 animate-in fade-in duration-500">
-      
-      <!-- HEADER & MASTER DASHBOARD -->
-      <div class="flex flex-col gap-8">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div class="flex items-center gap-4">
-            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-indigo-500/20 text-white shrink-0">
-              <BarChart2 class="w-7 h-7" />
+    <!-- ECRAN 2 : DEVERROUILLE -->
+    <div v-else class="space-y-6">
+      <div class="flex flex-col gap-5 ds-card-enter" style="--stagger: 0">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5">
+            <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+              <BarChart2 class="w-5 h-5 stroke-[1.75]" />
             </div>
             <div>
-              <h1 class="text-3xl font-black uppercase tracking-tight text-slate-900">
-                Compta<span class="text-indigo-600">bilité</span>
-              </h1>
-              <p class="text-[11px] uppercase tracking-widest font-bold text-slate-400 mt-0.5">
-                Registre des Contrats &amp; Dépenses
+              <h1 class="ds-page-title">Comptabilité</h1>
+              <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+                Registre des contrats et dépenses
               </p>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-3">
-            <Button
-              v-if="activeTab === 'registre'"
-              @click="printBilanPDF"
-              class="h-11 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase tracking-wider shadow-sm flex items-center gap-2 transition-all hover:scale-105 active:scale-95"
-            >
-              <Printer class="w-4 h-4" />
-              <span>Imprimer Bilan</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button v-if="activeTab === 'registre'" @click="printBilanPDF" variant="secondary">
+              <Printer class="w-4 h-4 stroke-[1.5]" />
+              <span>Imprimer bilan</span>
             </Button>
 
-            <Button
-              v-if="activeTab === 'registre'"
-              @click="downloadBilanPDF"
-              variant="outline"
-              class="h-11 px-5 rounded-xl border-slate-200 hover:border-emerald-500 hover:text-emerald-600 bg-white font-black text-xs uppercase tracking-wider text-slate-700 shadow-sm flex items-center gap-2 transition-all hover:scale-105 active:scale-95"
-            >
-              <Download class="w-4 h-4" />
+            <Button v-if="activeTab === 'registre'" @click="downloadBilanPDF" variant="secondary">
+              <Download class="w-4 h-4 stroke-[1.5]" />
               <span>Télécharger PDF</span>
             </Button>
 
-            <Button
-              v-if="activeTab === 'registre'"
-              @click="downloadComptabiliteJSON"
-              variant="outline"
-              class="h-11 px-5 rounded-xl border-slate-200 hover:border-indigo-500 hover:text-indigo-600 bg-white font-black text-xs uppercase tracking-wider text-slate-700 shadow-sm flex items-center gap-2 transition-all hover:scale-105 active:scale-95"
-            >
-              <FileJson class="w-4 h-4" />
+            <Button v-if="activeTab === 'registre'" @click="downloadComptabiliteJSON" variant="secondary">
+              <FileJson class="w-4 h-4 stroke-[1.5]" />
               <span>Télécharger JSON</span>
             </Button>
 
             <Button
               @click="lock(); accessPassword = ''"
-              variant="outline"
-              class="h-11 w-11 rounded-xl border-slate-200 hover:border-rose-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center shadow-sm text-slate-500 transition-all"
+              variant="destructive-outline"
+              size="icon"
               title="Verrouiller la comptabilité"
             >
-              <Lock class="w-4 h-4" />
+              <Lock class="w-4 h-4 stroke-[1.5]" />
             </Button>
           </div>
         </div>
 
-        <!-- TABS SWITCHER: Bilan & Registre vs Gestion des Dépenses -->
-        <div class="flex items-center gap-2 p-1.5 bg-slate-100/90 rounded-2xl w-fit border border-slate-200/80 shadow-inner">
+        <!-- TABS SWITCHER -->
+        <div class="inline-flex items-center gap-1 p-1 bg-[#E8EAF2]/70 rounded-[12px] w-fit">
           <button
             type="button"
             @click="selectTab('registre')"
             :class="[
-              'flex items-center gap-2.5 px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all duration-300',
+              'flex items-center gap-2 px-4 py-2 rounded-[10px] font-medium text-[13px] transition-colors cursor-pointer',
               activeTab === 'registre'
                 ? 'bg-white text-indigo-600 shadow-md shadow-slate-200/50 scale-[1.02]'
                 : 'text-slate-500 hover:text-slate-900 hover:bg-white/50'

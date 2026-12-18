@@ -1,628 +1,711 @@
 <template>
-  <div class="dashboard-container space-y-12 p-8 max-w-7xl mx-auto relative">
-    <!-- Ambient Background Orbs -->
-    <div class="pointer-events-none fixed inset-0 overflow-hidden z-0 gpu-layer" aria-hidden="true">
-      <div class="absolute -top-40 -right-40 w-[600px] h-[600px] rounded-full bg-indigo-400/5 blur-3xl"></div>
-      <div class="absolute top-1/3 -left-40 w-[500px] h-[500px] rounded-full bg-violet-400/5 blur-3xl"></div>
-      <div class="absolute bottom-0 right-1/4 w-[400px] h-[400px] rounded-full bg-emerald-400/4 blur-3xl"></div>
-    </div>
+  <div class="space-y-6">
     <!-- Header Section -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
-      <div class="space-y-2">
-        <h1 class="text-4xl font-black tracking-tight text-slate-900 uppercase gradient-title">Panel de <span style="background: linear-gradient(135deg, #4f46e5, #7c3aed); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;">Pilotage</span></h1>
-        <p class="text-slate-400 font-bold uppercase text-[10px] tracking-[0.3em] pl-1">Tableau de Bord Stratégique & KPI</p>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="min-w-0">
+        <h1 class="ds-page-title truncate">
+          Bonjour, {{ userFirstName }}
+        </h1>
+        <p class="text-[14px] text-[var(--ds-text-secondary)] mt-1">
+          {{ headerSummaryText }}
+          <span v-if="lastUpdated" class="text-[12px] text-[var(--ds-text-secondary)]/80 ml-2 ds-num">· Mis à jour à {{ lastUpdated }}</span>
+        </p>
       </div>
 
-      <div class="flex items-center gap-3">
-         <div v-if="lastUpdated" class="flex flex-col items-end">
-            <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Dernière Mise à Jour</span>
-            <span class="text-xs font-bold text-slate-600 tabular-nums">{{ lastUpdated }}</span>
-         </div>
-      </div>
-    </div>
-
-    <!-- KPI Cards Grid -->
-    <!-- All sections sit above the ambient orbs -->
-    <div :class="['grid grid-cols-1 md:grid-cols-2 gap-8', authStore.isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-2']">
-      <Card 
-        v-for="(kpi, index) in kpis" 
-        :key="kpi.label"
-        @mouseenter="() => {
-          hoveredKpi = index;
-          if (kpi.type === 'count') {
-            if (kpi.label.includes('total')) startCountUp('totalCars', stats.totalCars);
-            else startCountUp('availableCars', stats.availableCars);
-          }
-        }"
-        @mouseleave="hoveredKpi = null"
-        :class="['group relative border border-slate-200/70 shadow-[0_12px_36px_-12px_rgba(15,23,42,0.08)] bg-white/92 backdrop-blur-xl rounded-[2.5rem] transition-all duration-500 cursor-default hover-lift', revenueMenuOwner === kpi.label ? 'overflow-visible z-30' : 'overflow-hidden', hoveredKpi === index ? 'shadow-2xl shadow-indigo-500/10 -translate-y-2 border-indigo-200/60' : '']"
-      >
-        <CardContent class="p-8 relative z-10">
-          <div class="flex justify-between items-start mb-6">
-            <div :class="['p-4 rounded-2xl transition-all duration-500 group-hover:scale-110 group-hover:rotate-6 shadow-md border border-white/80', kpi.bg]">
-              <component :is="kpi.icon" :class="['w-6 h-6', kpi.color]" />
-            </div>
-            <div class="flex items-center gap-2">
-              <div v-if="isPeriodKpi(kpi.label) && authStore.isAdmin" class="revenue-period-menu relative">
-                <button
-                  @click.stop="revenueMenuOwner = revenueMenuOwner === kpi.label ? null : kpi.label"
-                  class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-widest shadow-sm border border-slate-100 hover:text-indigo-600 hover:bg-indigo-50 hover:border-indigo-100 transition-all outline-none"
-                  :title="revenuePeriodLabel"
-                >
-                  <CalendarRange class="w-3.5 h-3.5" />
-                </button>
-              <div v-if="revenueMenuOwner === kpi.label" class="absolute right-0 top-10 w-60 glass-modal border border-slate-200/70 shadow-2xl rounded-2xl p-2 space-y-1 z-50 animate-in fade-in zoom-in-95 duration-150">
-                <button
-                  @click="selectRevenuePeriod('month')"
-                  :class="['w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all', revenuePeriod === 'month' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50']"
-                >
-                  Ce mois
-                  <Check v-if="revenuePeriod === 'month'" class="w-3.5 h-3.5" />
-                </button>
-                <button
-                  @click="selectRevenuePeriod('prevMonth')"
-                  :class="['w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all', revenuePeriod === 'prevMonth' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50']"
-                >
-                  Mois dernier
-                  <Check v-if="revenuePeriod === 'prevMonth'" class="w-3.5 h-3.5" />
-                </button>
-                <button
-                  @click="revenuePeriod = 'custom'"
-                  :class="['w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all', revenuePeriod === 'custom' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50']"
-                >
-                  Période personnalisée
-                  <Check v-if="revenuePeriod === 'custom'" class="w-3.5 h-3.5" />
-                </button>
-                <div v-if="revenuePeriod === 'custom'" class="p-2 pt-3 space-y-2 border-t border-slate-100 mt-1">
-                  <div class="space-y-1.5">
-                    <label class="text-[8px] font-black uppercase tracking-widest text-slate-400 pl-1">Du</label>
-                    <input type="date" v-model="customFrom" class="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 outline-none text-xs font-bold text-slate-700 focus:border-indigo-400" />
-                  </div>
-                  <div class="space-y-1.5">
-                    <label class="text-[8px] font-black uppercase tracking-widest text-slate-400 pl-1">Au</label>
-                    <input type="date" v-model="customTo" class="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 outline-none text-xs font-bold text-slate-700 focus:border-indigo-400" />
-                  </div>
-                  <Button
-                    @click.stop="applyCustomPeriod"
-                    :loading="loadingRevenue"
-                    class="w-full h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase text-[10px] tracking-widest shadow-lg shadow-indigo-600/20"
-                  >
-                    Appliquer
-                  </Button>
-                </div>
-              </div>
-              </div>
-              <div v-else-if="kpi.trend" class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-600 text-[10px] font-black uppercase tracking-widest shadow-sm border border-emerald-100">
-                <TrendingUp class="w-3.5 h-3.5" />
-                {{ kpi.trend }}
-              </div>
-              <button
-                v-if="kpi.sensitive"
-                @click.stop="requestProfitReveal"
-                class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-widest shadow-sm border border-slate-100 hover:text-indigo-600 hover:bg-indigo-50 hover:border-indigo-100 transition-all outline-none"
-                :title="profitVisible ? 'Masquer' : 'Afficher'"
-              >
-                <EyeOff v-if="!profitVisible" class="w-3.5 h-3.5" />
-                <Eye v-else class="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-          
-          <div class="space-y-1">
-            <p class="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-1 pl-0.5">{{ t(kpi.label) }}</p>
-            <div class="flex items-baseline gap-2">
-              <div v-if="loading" class="h-9 w-28 bg-slate-200/70 rounded-xl animate-pulse"></div>
-              <h3 v-else class="text-4xl font-black tracking-tighter tabular-nums italic" :class="kpi.sensitive && !profitVisible ? 'text-slate-300' : 'text-slate-900'">
-                <template v-if="kpi.type === 'currency'">
-                   <template v-if="kpi.sensitive && !profitVisible">••••••••</template>
-                   <template v-else>{{ formatBaseCurrency(kpi.value) }}<span class="text-xs font-black text-indigo-400 ml-1">TND</span></template>
-                </template>
-                <template v-else>
-                  {{ (kpi.label.includes('total') ? displayStats.totalCars : displayStats.availableCars) || kpi.value }}
-                </template>
-              </h3>
-            </div>
-            <p v-if="isPeriodKpi(kpi.label) && authStore.isAdmin" class="text-[9px] font-black text-indigo-400 uppercase tracking-widest pl-0.5">{{ loadingRevenue ? 'Chargement...' : revenuePeriodLabel }}</p>
-          </div>
-
-          <div 
-            v-if="kpi.type === 'currency'" 
-            class="absolute bottom-0 left-0 right-0 h-20 opacity-30 group-hover:opacity-100 transition-all duration-1000 pointer-events-none"
-          >
-            <svg class="w-full h-full" preserveAspectRatio="none" viewBox="0 0 100 100">
-              <defs>
-                <linearGradient :id="'gradient-' + index" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" :style="{ stopColor: '#6366f1', stopOpacity: 0.1 }" />
-                  <stop offset="100%" :style="{ stopColor: '#6366f1', stopOpacity: 0 }" />
-                </linearGradient>
-              </defs>
-              <path :d="kpi.path + ' L100,100 L0,100 Z'" :fill="`url(#gradient-${index})`" />
-              <path :d="kpi.path" fill="none" stroke="#6366f1" stroke-width="3" stroke-linecap="round" class="animate-draw" />
-            </svg>
-          </div>
-        </CardContent>
-        <div class="absolute inset-0 bg-gradient-to-br from-indigo-500/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none"></div>
-        <div :class="['absolute inset-0 rounded-[2.5rem] opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none', kpi.color.includes('emerald') ? 'bg-gradient-to-br from-emerald-500/4 to-transparent' : kpi.color.includes('rose') ? 'bg-gradient-to-br from-rose-500/4 to-transparent' : 'bg-gradient-to-br from-indigo-500/4 to-transparent']"></div>
-      </Card>
-    </div>
-
-    <!-- Quick Launch Grid -->
-    <div :class="['grid grid-cols-2 gap-6', quickActions.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-5']">
-       <Button 
-        v-for="action in quickActions" 
-        :key="action.label"
-        variant="secondary"
-        @click="router.push(action.route)"
-        class="h-28 flex-col gap-4 rounded-[1.8rem] bg-white/90 border border-slate-200/70 shadow-[0_8px_24px_-8px_rgba(15,23,42,0.06)] hover:border-indigo-200/80 hover:bg-gradient-to-b hover:from-white hover:to-indigo-50/30 transition-all duration-400 group active:scale-95 hover-lift hover:shadow-xl hover:shadow-indigo-500/8"
-      >
-        <div :class="['p-3 rounded-2xl text-white shadow-md shadow-black/20 transition-all duration-500 group-hover:scale-110 group-hover:rotate-6 group-hover:shadow-lg', action.color]">
-          <component :is="action.icon" class="w-6 h-6 stroke-[2.5]" />
-        </div>
-        <span class="text-[9px] font-black text-slate-800 uppercase tracking-widest group-hover:text-indigo-600 transition-colors">{{ action.label }}</span>
+      <Button variant="default" @click="router.push('/contrats/new')" class="w-full sm:w-auto shrink-0">
+        <Plus class="w-[18px] h-[18px] stroke-[1.75]" />
+        <span>Nouvelle location</span>
       </Button>
     </div>
 
-    <!-- Daily Actions / Monthly Calendar Section -->
-    <div class="space-y-6">
-      <Card class="border border-slate-200/70 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.07)] bg-white/95 backdrop-blur-2xl rounded-[2.5rem] overflow-hidden">
-        <CardHeader class="px-8 py-8 pb-4 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100/80 bg-white/40">
-          <div class="space-y-1">
-            <h2 class="text-2xl font-black text-slate-900 uppercase tracking-tight flex items-center gap-3">
-              <template v-if="dashboardViewMode === 'today'">
-                Actions du <span class="text-indigo-600 italic">Jour</span>
-                <span class="relative flex h-3 w-3">
-                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border border-white"></span>
-                </span>
-              </template>
-              <template v-else>
-                Calendrier <span class="text-indigo-600 italic">Mensuel</span>
-                <Calendar class="w-6 h-6 text-indigo-600" />
-              </template>
-            </h2>
-            <CardDescription class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-0.5">
-              {{ dashboardViewMode === 'today' ? "Planning opérationnel de départ et retour (Aujourd'hui)" : "Planning mensuel des réservations et contrats par véhicule" }}
-            </CardDescription>
-          </div>
+    <!-- Error state -->
+    <EmptyState
+      v-if="dashboardError && !loading"
+      :icon="AlertCircle"
+      title="Impossible de charger le tableau de bord"
+      description="Une erreur est survenue lors de la récupération des données."
+    >
+      <template #action>
+        <Button variant="secondary" size="sm" @click="loadDashboardData(true)">Réessayer</Button>
+      </template>
+    </EmptyState>
 
-          <div class="flex flex-wrap items-center gap-3">
-             <!-- Action Filter Tabs for Today (Toutes, Départs, Retours) -->
-             <div v-if="dashboardViewMode === 'today'" class="flex items-center gap-1.5 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/60 shadow-inner">
-                <!-- Toutes: always first, blue if any actions exist -->
-                <button
-                   @click="todayActionFilter = 'all'"
-                   :class="[
-                     'px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all duration-300 flex items-center gap-2',
-                     todayActionFilter === 'all'
-                       ? 'bg-white shadow-sm text-slate-900'
-                       : todayActions.length > 0
-                         ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100'
-                         : 'text-slate-500 hover:text-slate-900'
-                   ]"
-                >
-                   Toutes
-                   <span :class="[
-                     'inline-flex items-center justify-center min-w-[1.2rem] h-5 rounded-full text-[8px] font-black px-1.5 transition-all',
-                     todayActionFilter === 'all'
-                       ? 'bg-slate-900 text-white'
-                       : todayActions.length > 0
-                         ? 'bg-indigo-600 text-white'
-                         : 'bg-slate-200 text-slate-500'
-                   ]">{{ todayActions.length }}</span>
-                </button>
-
-                <!-- Sorted tabs: most notifs first -->
-                <button
-                   v-for="tab in sortedActionTabs"
-                   :key="tab.value"
-                   @click="todayActionFilter = tab.value as 'départ' | 'retour'"
-                   :class="[
-                     'px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all duration-300 flex items-center gap-2',
-                     todayActionFilter === tab.value
-                       ? tab.value === 'départ' ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20' : 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
-                       : tab.count > 0
-                         ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100'
-                         : 'text-slate-500 hover:text-slate-900'
-                   ]"
-                >
-                   <span :class="['w-2 h-2 rounded-full shrink-0', todayActionFilter === tab.value ? 'bg-white/70' : tab.dot]"></span>
-                   {{ tab.label }}
-                   <span :class="[
-                     'inline-flex items-center justify-center min-w-[1.2rem] h-5 rounded-full text-[8px] font-black px-1.5 transition-all',
-                     todayActionFilter === tab.value
-                       ? 'bg-white/20 text-white'
-                       : tab.count > 0
-                         ? 'bg-indigo-600 text-white'
-                         : 'bg-slate-200 text-slate-400'
-                   ]">{{ tab.count }}</span>
-                </button>
-             </div>
-
-             <!-- Calendar Toggle Button (Replaces "Tous les Contrats") -->
-             <Button
-                variant="outline"
-                @click="dashboardViewMode = dashboardViewMode === 'today' ? 'calendar' : 'today'"
-                class="h-10 px-5 rounded-2xl font-black uppercase text-[10px] tracking-widest flex items-center gap-2 transition-all shadow-sm border-indigo-200/80 bg-indigo-50/70 text-indigo-600 hover:bg-indigo-600 hover:text-white hover-lift active:scale-95"
-             >
-                <component :is="dashboardViewMode === 'today' ? Calendar : List" class="w-4 h-4" />
-                <span>{{ dashboardViewMode === 'today' ? 'Vue Calendrier' : 'Actions du Jour' }}</span>
-             </Button>
-          </div>
-        </CardHeader>
-
-        <CardContent class="p-0">
-          <!-- Skeletons when loading today actions -->
-          <div v-if="loading && dashboardViewMode === 'today'" class="p-6 space-y-4">
-            <div v-for="i in 4" :key="'today-skel-' + i" class="p-4 rounded-2xl border border-slate-100 bg-white/70 animate-pulse flex items-center justify-between gap-4">
-              <div class="flex items-center gap-4">
-                <div class="w-24 h-10 rounded-xl bg-slate-200/70"></div>
-                <div class="space-y-2">
-                  <div class="h-4 w-32 bg-slate-200/70 rounded-md"></div>
-                  <div class="h-3 w-20 bg-slate-100 rounded-md"></div>
-                </div>
-              </div>
-              <div class="space-y-2">
-                <div class="h-4 w-28 bg-slate-200/70 rounded-md"></div>
-                <div class="h-3 w-16 bg-slate-100 rounded-md"></div>
-              </div>
-              <div class="w-20 h-8 bg-slate-200/70 rounded-xl"></div>
+    <!-- KPI Cards Grid (4 columns) -->
+    <div :class="['grid grid-cols-1 sm:grid-cols-2 gap-4', authStore.isAdmin ? 'xl:grid-cols-4' : 'xl:grid-cols-2']">
+      <Card
+        v-for="(kpi, index) in kpis"
+        :key="kpi.label"
+        :style="{ '--stagger': index + 1 }"
+        :class="[
+          'relative flex flex-col justify-between p-5 ds-card-enter',
+          kpi.featured ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]' : '',
+          revenueMenuOwner === kpi.label ? 'z-30 overflow-visible' : 'overflow-hidden'
+        ]"
+      >
+        <!-- Top row: 44px Tinted Icon Tile + Controls -->
+        <div class="flex items-start justify-between gap-2 relative z-10">
+          <div class="flex items-center gap-3 min-w-0">
+            <div
+              :class="[
+                'w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0',
+                kpi.featured ? 'bg-white/15 text-white' : kpi.tileClass
+              ]"
+            >
+              <component :is="kpi.icon" class="w-5 h-5 stroke-[1.75]" />
             </div>
-          </div>
-
-          <!-- Spinner when loading calendar view -->
-          <div v-else-if="dashboardViewMode === 'calendar' && loadingCalendar" class="p-20 flex flex-col items-center justify-center space-y-4">
-             <Loader2 class="w-10 h-10 text-indigo-200 animate-spin" />
-             <p class="text-[10px] font-black text-slate-300 uppercase tracking-[0.3em]">Synchronisation de l'agenda...</p>
-          </div>
-
-          <!-- BIG MONTHLY CALENDAR VIEW -->
-          <div v-else-if="dashboardViewMode === 'calendar'" class="p-6 space-y-6">
-            <!-- Calendar Controls & Filters Header -->
-            <div class="flex items-center gap-3 bg-slate-50/80 px-4 py-3 rounded-2xl border border-slate-100">
-              <!-- Month Navigation -->
-              <div class="flex items-center gap-2">
-                <div class="flex items-center bg-white rounded-xl shadow-sm border border-slate-200 p-1">
-                  <Button variant="ghost" size="icon" class="w-8 h-8 rounded-lg text-slate-600 hover:bg-slate-100" @click="prevCalendarMonth">
-                    <ChevronLeft class="w-4 h-4" />
-                  </Button>
-                  <span class="px-3 text-xs font-black text-slate-900 uppercase tracking-wider min-w-[130px] text-center italic">
-                    {{ calendarMonthYearLabel }}
-                  </span>
-                  <Button variant="ghost" size="icon" class="w-8 h-8 rounded-lg text-slate-600 hover:bg-slate-100" @click="nextCalendarMonth">
-                    <ChevronRight class="w-4 h-4" />
-                  </Button>
-                </div>
-                <Button variant="outline" size="sm" @click="resetCalendarToToday" class="h-9 px-3 rounded-xl text-[9px] font-black uppercase tracking-widest bg-white border-slate-200 text-slate-600 hover:bg-slate-100">
-                  Aujourd'hui
-                </Button>
-              </div>
-
-              <!-- Filters: Car Filter & Action Filter -->
-              <div class="flex items-center gap-2.5 ml-auto">
-                <!-- Vehicle Filter -->
-                <div class="flex items-center gap-1.5">
-                  <label class="text-[9px] font-black uppercase tracking-widest text-slate-400">Véhicule:</label>
-                  <select
-                    v-model="calendarCarFilter"
-                    class="h-9 px-2.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 shadow-sm transition-all cursor-pointer"
-                  >
-                    <option value="all">Tous les véhicules ({{ allCars.length }})</option>
-                    <option v-for="car in allCars" :key="car._id" :value="car._id">
-                      {{ car.matricule || 'Sans plaque' }}
-                    </option>
-                  </select>
-                </div>
-
-                <!-- Action Type Filter (Reservation = Yellow, Contrat = Green) -->
-                <div class="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
-                  <button
-                    @click="calendarActionFilter = 'all'"
-                    :class="['px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all', calendarActionFilter === 'all' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900']"
-                  >
-                    Toutes
-                  </button>
-
-                  <!-- Reservation Button (Yellow Color) -->
-                  <button
-                    @click="calendarActionFilter = 'reservation'"
-                    :class="[
-                      'px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5',
-                      calendarActionFilter === 'reservation' ? 'bg-amber-400 text-amber-950 shadow-md font-black' : 'text-slate-600 hover:text-amber-600 hover:bg-amber-50'
-                    ]"
-                  >
-                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500 border border-amber-600/30"></span>
-                    <span>Réservation</span>
-                  </button>
-
-                  <!-- Contrat Button (Green Color) -->
-                  <button
-                    @click="calendarActionFilter = 'contrat'"
-                    :class="[
-                      'px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5',
-                      calendarActionFilter === 'contrat' ? 'bg-emerald-600 text-white shadow-md font-black' : 'text-slate-600 hover:text-emerald-600 hover:bg-emerald-50'
-                    ]"
-                  >
-                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 border border-white"></span>
-                    <span>Contrat</span>
-                  </button>
-                </div>
-
-                <!-- Current Contracts Only Toggle -->
-                <button
-                  @click="calendarCurrentOnly = !calendarCurrentOnly"
-                  :class="[
-                    'h-9 px-3 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center gap-2 border shadow-sm whitespace-nowrap',
-                    calendarCurrentOnly ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-200' : 'bg-white text-indigo-600 hover:bg-indigo-50 border-slate-200'
-                  ]"
-                  title="Afficher uniquement les départs/retours des contrats en cours"
-                >
-                  <span :class="['w-2.5 h-2.5 rounded-full', calendarCurrentOnly ? 'bg-white' : 'bg-indigo-500']"></span>
-                  Contrats en cours
-                </button>
-
-              </div>
-            </div>
-
-            <!-- Big Calendar Grid -->
-            <div class="border border-slate-200 rounded-3xl overflow-hidden shadow-sm bg-slate-200">
-              <!-- Weekday Headers -->
-              <div class="grid grid-cols-7 bg-slate-900 text-white text-center font-black text-[10px] tracking-[0.2em] py-3 uppercase">
-                <div>Lun</div>
-                <div>Mar</div>
-                <div>Mer</div>
-                <div>Jeu</div>
-                <div>Ven</div>
-                <div>Sam</div>
-                <div>Dim</div>
-              </div>
-
-              <!-- Days Grid -->
-              <div class="grid grid-cols-7 gap-px bg-slate-200">
-                <div
-                  v-for="day in calendarGrid"
-                  :key="day.dateStr"
-                  @click="openDayModal(day)"
-                  :class="[
-                    'min-h-[130px] p-2 flex flex-col justify-start gap-1 transition-all duration-200 relative group cursor-pointer',
-                    day.isCurrentMonth ? 'bg-white hover:bg-indigo-50/30' : 'bg-slate-50/70 text-slate-300',
-                    day.isToday ? 'ring-2 ring-indigo-600 ring-inset bg-indigo-50/40' : ''
-                  ]"
-                >
-                  <!-- Day Header -->
-                  <div class="flex items-center justify-between w-full mb-1">
-                    <span
-                      :class="[
-                        'text-xs font-black tracking-tight',
-                        day.isToday
-                          ? 'w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-200'
-                          : (day.isCurrentMonth ? 'text-slate-700' : 'text-slate-300')
-                      ]"
-                    >
-                      {{ day.dayNumber }}
-                    </span>
-                    <span v-if="getDayEvents(day.dateStr).length > 0" class="text-[8px] font-black text-slate-400 uppercase tracking-tighter">
-                      {{ getDayEvents(day.dateStr).length }} act.
-                    </span>
-                  </div>
-
-                  <!-- Events in Day Cell -->
-                  <div class="flex-1 flex flex-col gap-1 overflow-hidden">
-                    <div
-                      v-for="evt in getDayEvents(day.dateStr).slice(0, 3)"
-                      :key="evt.id + evt.dayType"
-                      @click.stop="navigateToEvent(evt)"
-                      @mouseenter="hoveredEventId = String(evt.id)"
-                      @mouseleave="hoveredEventId = null"
-                      :class="[
-                        'px-2 py-1 rounded-lg border text-[9px] font-black uppercase tracking-tight flex items-center gap-1.5 transition-all duration-300 truncate cursor-pointer',
-                        eventHighlightClass(evt),
-                        evt.dayType === 'depart' ? 'bg-rose-500/20 border-rose-300 text-rose-950'
-                          : evt.dayType === 'retour' ? 'bg-emerald-500/20 border-emerald-300 text-emerald-950'
-                          : 'bg-amber-400/20 border-amber-300 text-amber-950'
-                      ]"
-                      :title="`${evt.dayType === 'depart' ? 'Départ' : evt.dayType === 'retour' ? 'Retour' : 'Réservation'}: ${evt.carBrandModel} (${evt.carMatricule}) - ${evt.clientName}`"
-                    >
-                      <!-- Color Indicator Dot -->
-                      <span
-                        :class="[
-                          'w-2 h-2 rounded-full shrink-0 shadow-2xs',
-                          evt.dayType === 'depart' ? 'bg-rose-500' : evt.dayType === 'retour' ? 'bg-emerald-600' : 'bg-amber-500'
-                        ]"
-                      ></span>
-
-                      <span class="truncate font-mono font-black">
-                        {{ evt.carMatricule }}
-                      </span>
-
-                      <!-- Day Type Badge -->
-                      <span v-if="evt.dayType === 'depart'" class="ml-auto text-[7px] font-black opacity-75 shrink-0 px-1 rounded bg-rose-200 text-rose-700">
-                        DEP
-                      </span>
-                      <span v-else-if="evt.dayType === 'retour'" class="ml-auto text-[7px] font-black opacity-75 shrink-0 px-1 rounded bg-emerald-200 text-emerald-700">
-                        RET
-                      </span>
-                    </div>
-
-                    <!-- More indicator -->
-                    <div
-                      v-if="getDayEvents(day.dateStr).length > 3"
-                      class="text-[8px] font-black text-indigo-600 uppercase tracking-widest pt-0.5 text-center hover:underline"
-                    >
-                      + {{ getDayEvents(day.dateStr).length - 3 }} autre(s)
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- TODAY ACTIONS TABLE (DEFAULT MODE) -->
-          <template v-else-if="filteredTodayActions && filteredTodayActions.length">
-            <Table>
-              <TableHeader>
-                 <TableRow class="bg-slate-50/50 border-b border-slate-100">
-                  <TableHead class="pl-8 py-5 text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">ACTION &amp; HEURE</TableHead>
-                  <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">CLIENTS &amp; DOSSIER</TableHead>
-                  <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">VÉHICULE &amp; N° SÉRIE</TableHead>
-                  <TableHead class="pr-8 text-right text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">STATUT</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow v-for="action in filteredTodayActions" :key="action.id + action.type" class="group hover:bg-slate-50/50 transition-all duration-500 cursor-pointer border-slate-100" @click="router.push(action.category === 'contrat' ? `/contrats/${action.id}` : `/reservations?id=${action.id}`)">
-                  <TableCell class="pl-8 py-6">
-                    <div class="flex items-center gap-4">
-                       <Badge :class="['h-10 px-4 rounded-xl font-black uppercase text-[10px] tracking-widest border-2 flex items-center gap-2 shadow-2xs', action.type === 'départ' ? 'bg-indigo-600 text-white border-indigo-200' : 'bg-emerald-600 text-white border-emerald-200']">
-                          <span :class="['w-2 h-2 rounded-full', action.type === 'départ' ? 'bg-indigo-300' : 'bg-emerald-300']"></span>
-                          {{ action.type }}
-                       </Badge>
-                       <div class="flex flex-col">
-                          <span class="text-sm font-black text-slate-900 tabular-nums italic">{{ new Date(action.date).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}) }}</span>
-                          <span class="text-[8px] font-black text-slate-400 uppercase tracking-widest">{{ action.category }}</span>
-                       </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div class="flex flex-col">
-                      <span class="font-black text-slate-900 group-hover:text-indigo-600 transition-colors uppercase text-sm italic">
-                        {{ action.clientName }}
-                      </span>
-                      <div class="flex items-center gap-2 mt-0.5">
-                         <Badge variant="outline" class="h-4 px-1.5 rounded-sm border-slate-200 text-[8px] font-black text-slate-400 uppercase tracking-tighter">{{ action.reference || 'REF' }}</Badge>
-                         <span class="text-[9px] font-bold text-slate-400 tabular-nums">{{ action.clientPhone }}</span>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div class="flex items-center gap-4">
-                       <div class="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center group-hover:bg-white transition-all overflow-hidden">
-                          <img v-if="action.car?.images?.[0]" :src="getImageUrl(action.car.images[0])" class="w-full h-full object-cover" />
-                          <CarIcon v-else class="w-5 h-5 text-slate-300" />
-                       </div>
-                       <div class="flex flex-col">
-                          <span class="font-black text-slate-900 uppercase text-xs italic tracking-tight">{{ action.car?.brand }} {{ action.car?.model }}</span>
-                          <span class="font-mono text-[9px] font-black text-indigo-600 uppercase bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 w-fit mt-0.5">N° Série: {{ action.car?.matricule || 'Sans Plaque' }}</span>
-                       </div>
-                    </div>
-                  </TableCell>
-                  <TableCell class="pr-8 text-right">
-                    <Badge :class="['text-[8px] font-black uppercase tracking-widest px-3 py-1 rounded-full border shadow-sm', getStatusBadgeClasses(action.status)]">
-                      {{ getStatusLabel(action.status) }}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-          </template>
-          <div v-else class="p-32 flex flex-col items-center justify-center text-center space-y-6">
-             <div class="w-20 h-20 rounded-3xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-200 relative">
-                <Calendar class="w-10 h-10" />
-                <div class="absolute -top-2 -right-2 w-6 h-6 bg-emerald-500 rounded-full border-4 border-white"></div>
-             </div>
-             <div class="space-y-1">
-                <p class="text-[10px] font-black text-slate-900 uppercase tracking-[0.3em]">Agenda Calme</p>
-                <p class="text-[9px] font-bold text-slate-400 uppercase italic">Aucune action planifiée pour aujourd'hui</p>
-             </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-
-    <!-- Day Action Details Modal Dialog -->
-    <Dialog v-model:open="showDayModal">
-      <DialogContent close-variant="dark" v-if="selectedDayData" class="sm:max-w-xl glass-modal border border-white/60 shadow-3xl rounded-[2.5rem] p-8 overflow-y-auto max-h-[85vh] no-scrollbar">
-        <div class="space-y-6">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-4">
-            <div>
-              <DialogTitle class="text-2xl font-black text-slate-900 uppercase tracking-tight">
-                Actions du <span class="text-indigo-600 italic">{{ selectedDayData.dateFormatted }}</span>
-              </DialogTitle>
-              <p class="text-[9px] font-black uppercase tracking-widest text-slate-400 mt-0.5">
-                {{ selectedDayData.events.length }} action(s) répertoriée(s) pour cette date
+            <div class="min-w-0">
+              <p :class="['text-[13px] font-medium truncate', kpi.featured ? 'text-white/85' : 'text-[var(--ds-text-secondary)]']">
+                {{ t(kpi.label) }}
+              </p>
+              <p v-if="isPeriodKpi(kpi.label) && authStore.isAdmin" :class="['text-[12px] ds-num', kpi.featured ? 'text-white/75' : 'text-[var(--ds-text-secondary)]']">
+                {{ loadingRevenue ? 'Actualisation...' : revenuePeriodLabel }}
               </p>
             </div>
           </div>
 
+          <div class="flex items-center gap-1.5 shrink-0">
+            <!-- Period selector -->
+            <div v-if="isPeriodKpi(kpi.label) && authStore.isAdmin" class="revenue-period-menu relative">
+              <button
+                type="button"
+                @click.stop="revenueMenuOwner = revenueMenuOwner === kpi.label ? null : kpi.label"
+                :class="[
+                  'h-8 px-2.5 rounded-[10px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap',
+                  kpi.featured
+                    ? 'bg-white/15 hover:bg-white/25 text-white'
+                    : 'border border-[var(--ds-border)] bg-[#F4F5FB] hover:bg-[#E8EAF2] text-[var(--ds-text)]'
+                ]"
+                :title="revenuePeriodLabel"
+              >
+                <CalendarRange class="w-3.5 h-3.5 stroke-[1.75] shrink-0" />
+                <span>{{ revenuePeriodLabel }}</span>
+              </button>
+
+              <div
+                v-if="revenueMenuOwner === kpi.label"
+                class="absolute right-0 top-10 w-60 rounded-[16px] bg-[var(--ds-surface)] text-[var(--ds-text)] shadow-[var(--ds-shadow-overlay)] border border-[var(--ds-border)] p-1.5 space-y-1 z-50"
+              >
+                <button
+                  type="button"
+                  @click="selectRevenuePeriod('month')"
+                  :class="['w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] font-medium transition-colors duration-150 cursor-pointer', revenuePeriod === 'month' ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)]' : 'text-[var(--ds-text)] hover:bg-[#F4F5FB]']"
+                >
+                  <span>Ce mois ({{ shortMonthLabel(0) }})</span>
+                  <Check v-if="revenuePeriod === 'month'" class="w-4 h-4 stroke-[1.75]" />
+                </button>
+                <button
+                  type="button"
+                  @click="selectRevenuePeriod('prevMonth')"
+                  :class="['w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] font-medium transition-colors duration-150 cursor-pointer', revenuePeriod === 'prevMonth' ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)]' : 'text-[var(--ds-text)] hover:bg-[#F4F5FB]']"
+                >
+                  <span>Mois dernier ({{ shortMonthLabel(-1) }})</span>
+                  <Check v-if="revenuePeriod === 'prevMonth'" class="w-4 h-4 stroke-[1.75]" />
+                </button>
+                <button
+                  type="button"
+                  @click="revenuePeriod = 'custom'"
+                  :class="['w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] font-medium transition-colors duration-150 cursor-pointer', revenuePeriod === 'custom' ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)]' : 'text-[var(--ds-text)] hover:bg-[#F4F5FB]']"
+                >
+                  <span>Période personnalisée</span>
+                  <Check v-if="revenuePeriod === 'custom'" class="w-4 h-4 stroke-[1.75]" />
+                </button>
+                <div v-if="revenuePeriod === 'custom'" class="p-2 pt-2.5 space-y-2 border-t border-[var(--ds-border)] mt-1">
+                  <div class="space-y-1">
+                    <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Du</label>
+                    <input type="date" v-model="customFrom" class="w-full h-9 px-2.5 rounded-[10px] bg-[var(--ds-surface)] border border-[var(--ds-border)] text-[13px] text-[var(--ds-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)]" />
+                  </div>
+                  <div class="space-y-1">
+                    <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Au</label>
+                    <input type="date" v-model="customTo" class="w-full h-9 px-2.5 rounded-[10px] bg-[var(--ds-surface)] border border-[var(--ds-border)] text-[13px] text-[var(--ds-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)]" />
+                  </div>
+                  <Button
+                    size="sm"
+                    @click.stop="applyCustomPeriod"
+                    :disabled="loadingRevenue"
+                    class="w-full"
+                  >
+                    {{ loadingRevenue ? 'Chargement...' : 'Appliquer' }}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Hide/Show amount button -->
+            <button
+              v-if="kpi.sensitive"
+              type="button"
+              @click.stop="requestProfitReveal"
+              :class="[
+                'h-8 w-8 rounded-[10px] flex items-center justify-center transition-colors duration-150 cursor-pointer',
+                kpi.featured
+                  ? 'bg-white/15 hover:bg-white/25 text-white'
+                  : 'border border-[var(--ds-border)] bg-[#F4F5FB] hover:bg-[#E8EAF2] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
+              ]"
+              :title="profitVisible ? 'Masquer le montant' : 'Afficher le montant'"
+            >
+              <EyeOff v-if="!profitVisible" class="w-4 h-4 stroke-[1.5]" />
+              <Eye v-else class="w-4 h-4 stroke-[1.5]" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Middle: KPI Number (36px Plus Jakarta Sans) -->
+        <div class="mt-4 relative z-10">
+          <div v-if="loading" :class="['h-10 w-28 rounded-[10px] animate-pulse', kpi.featured ? 'bg-white/20' : 'bg-[#F4F5FB]']"></div>
+          <p
+            v-else
+            :class="[
+              'ds-kpi truncate',
+              kpi.featured ? 'text-white' : (kpi.sensitive && !profitVisible ? 'text-[var(--ds-text-secondary)]' : 'text-[var(--ds-text)]')
+            ]"
+          >
+            <template v-if="kpi.type === 'currency'">
+              <template v-if="kpi.sensitive && !profitVisible">••••••</template>
+              <template v-else>
+                {{ formatBaseCurrency(kpi.value) }}
+                <span :class="['text-[14px] font-medium ml-1', kpi.featured ? 'text-white/80' : 'text-[var(--ds-text-secondary)]']">TND</span>
+              </template>
+            </template>
+            <template v-else>
+              {{ (kpi.label.includes('total') ? displayStats.totalCars : displayStats.availableCars) || kpi.value }}
+            </template>
+          </p>
+        </div>
+
+        <!-- Bottom: Progress Bar (for fleet cards) OR Full-Width Area Chart (for revenue & profit) -->
+        <div v-if="kpi.type === 'count'" class="mt-4 space-y-1.5 relative z-10">
+          <div class="flex items-center justify-between text-[12px] text-[var(--ds-text-secondary)]">
+            <span>{{ kpi.progressLabel }}</span>
+            <span class="font-medium text-[var(--ds-text)] ds-num">{{ availableSharePercent }}%</span>
+          </div>
+          <div class="h-1.5 w-full rounded-full bg-[#F4F5FB] overflow-hidden">
+            <div
+              class="h-full rounded-full transition-all duration-700 ease-out"
+              :style="{ width: availableSharePercent + '%', backgroundColor: kpi.progressColor }"
+            ></div>
+          </div>
+        </div>
+
+        <div
+          v-else
+          class="mt-3 -mx-5 -mb-5 h-12 overflow-hidden rounded-b-[20px]"
+          aria-hidden="true"
+        >
+          <svg class="w-full h-full block" preserveAspectRatio="none" viewBox="0 0 100 100">
+            <defs>
+              <linearGradient :id="'kpi-area-' + index" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" :stop-color="kpi.featured ? '#FFFFFF' : '#E11D48'" :stop-opacity="kpi.featured ? 0.28 : 0.18" />
+                <stop offset="100%" :stop-color="kpi.featured ? '#FFFFFF' : '#E11D48'" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <path :d="kpi.path + ' L100,100 L0,100 Z'" :fill="`url(#kpi-area-${index})`" />
+            <path
+              :d="kpi.path"
+              fill="none"
+              :stroke="kpi.featured ? '#FFFFFF' : '#E11D48'"
+              stroke-width="2"
+              vector-effect="non-scaling-stroke"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="ds-chart-draw"
+            />
+          </svg>
+        </div>
+      </Card>
+    </div>
+
+    <!-- Quick Actions: 4 Equal Tiles Across Full Width -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 ds-card-enter" style="--stagger: 5">
+      <button
+        v-for="action in quickActionTiles"
+        :key="action.label"
+        type="button"
+        @click="router.push(action.route)"
+        class="text-left rounded-[20px] bg-[var(--ds-surface)] p-4 shadow-[var(--ds-shadow-card)] ds-card-interactive flex items-center gap-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)]"
+      >
+        <div :class="['w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0', action.tileClass]">
+          <component :is="action.icon" class="w-5 h-5 stroke-[1.75]" />
+        </div>
+        <div class="min-w-0">
+          <p class="text-[14px] font-semibold text-[var(--ds-text)] truncate">{{ action.label }}</p>
+          <p class="text-[12px] text-[var(--ds-text-secondary)] truncate mt-0.5">{{ action.description }}</p>
+        </div>
+      </button>
+    </div>
+
+    <!-- Main Area: Two Columns (2/3 Left + 1/3 Right) -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <!-- LEFT (2/3): Actions du jour / Calendrier mensuel + Prochains départs et retours -->
+      <div class="xl:col-span-8 space-y-6 ds-card-enter" style="--stagger: 6">
+        <Card class="overflow-hidden">
+          <CardHeader class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--ds-border)]">
+            <div>
+              <CardTitle>
+                {{ dashboardViewMode === 'today' ? 'Actions du jour' : 'Calendrier mensuel' }}
+              </CardTitle>
+              <CardDescription class="mt-0.5">
+                {{ dashboardViewMode === 'today' ? 'Départs et retours prévus aujourd’hui' : 'Planning mensuel des réservations et contrats par véhicule' }}
+              </CardDescription>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <!-- Filters: Toutes / Départs / Retours -->
+              <div v-if="dashboardViewMode === 'today'" class="inline-flex items-center gap-1 bg-[#F4F5FB] p-1 rounded-[12px]">
+                <button
+                  type="button"
+                  @click="todayActionFilter = 'all'"
+                  :class="[
+                    'px-3 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer',
+                    todayActionFilter === 'all'
+                      ? 'bg-[var(--ds-surface)] text-[var(--ds-text)] shadow-xs'
+                      : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
+                  ]"
+                >
+                  <span>Toutes</span>
+                  <span class="ds-num text-[11px] px-1.5 py-0.5 rounded-full bg-[#E8EAF2] text-[var(--ds-text)]">{{ todayActions.length }}</span>
+                </button>
+
+                <button
+                  v-for="tab in sortedActionTabs"
+                  :key="tab.value"
+                  type="button"
+                  @click="todayActionFilter = tab.value as 'départ' | 'retour'"
+                  :class="[
+                    'px-3 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer',
+                    todayActionFilter === tab.value
+                      ? 'bg-[var(--ds-surface)] text-[var(--ds-text)] shadow-xs'
+                      : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
+                  ]"
+                >
+                  <span>{{ tab.label }}</span>
+                  <span class="ds-num text-[11px] px-1.5 py-0.5 rounded-full bg-[#E8EAF2] text-[var(--ds-text)]">{{ tab.count }}</span>
+                </button>
+              </div>
+
+              <!-- Single Calendar Toggle Button -->
+              <Button
+                variant="secondary"
+                size="sm"
+                @click="dashboardViewMode = dashboardViewMode === 'today' ? 'calendar' : 'today'"
+              >
+                <component :is="dashboardViewMode === 'today' ? Calendar : List" class="w-[18px] h-[18px] stroke-[1.5]" />
+                <span>{{ dashboardViewMode === 'today' ? 'Voir le calendrier' : 'Actions du jour' }}</span>
+              </Button>
+            </div>
+          </CardHeader>
+
+          <CardContent class="p-0">
+            <!-- Loading Skeletons -->
+            <div v-if="loading && dashboardViewMode === 'today'" class="p-5 space-y-3">
+              <div v-for="i in 4" :key="'today-skel-' + i" class="h-12 rounded-[12px] bg-[#F4F5FB] animate-pulse"></div>
+            </div>
+
+            <!-- Calendar Loading -->
+            <div v-else-if="dashboardViewMode === 'calendar' && loadingCalendar" class="p-12 flex flex-col items-center justify-center gap-3">
+              <Loader2 class="w-6 h-6 text-[var(--ds-primary)] animate-spin" />
+              <p class="ds-caption">Chargement du calendrier...</p>
+            </div>
+
+            <!-- MONTHLY CALENDAR VIEW -->
+            <div v-else-if="dashboardViewMode === 'calendar'" class="p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-3 bg-[#F4F5FB] p-3 rounded-[14px]">
+                <div class="flex items-center gap-2">
+                  <div class="flex items-center bg-[var(--ds-surface)] rounded-[10px] border border-[var(--ds-border)] p-0.5">
+                    <button type="button" class="w-8 h-8 rounded-[8px] flex items-center justify-center text-[var(--ds-text-secondary)] hover:bg-[#F4F5FB] cursor-pointer" @click="prevCalendarMonth">
+                      <ChevronLeft class="w-4 h-4 stroke-[1.5]" />
+                    </button>
+                    <span class="px-3 text-[13px] font-semibold text-[var(--ds-text)] min-w-[130px] text-center capitalize">
+                      {{ calendarMonthYearLabel }}
+                    </span>
+                    <button type="button" class="w-8 h-8 rounded-[8px] flex items-center justify-center text-[var(--ds-text-secondary)] hover:bg-[#F4F5FB] cursor-pointer" @click="nextCalendarMonth">
+                      <ChevronRight class="w-4 h-4 stroke-[1.5]" />
+                    </button>
+                  </div>
+                  <Button variant="secondary" size="sm" @click="resetCalendarToToday">
+                    Aujourd’hui
+                  </Button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <select
+                    v-model="calendarCarFilter"
+                    class="h-9 px-3 rounded-[10px] bg-[var(--ds-surface)] border border-[var(--ds-border)] text-[13px] font-medium text-[var(--ds-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)] cursor-pointer"
+                  >
+                    <option value="all">Tous les véhicules ({{ allCars.length }})</option>
+                    <option v-for="car in allCars" :key="car._id" :value="car._id">
+                      {{ car.matricule || 'Non renseigné' }}
+                    </option>
+                  </select>
+
+                  <div class="inline-flex items-center gap-1 bg-[var(--ds-surface)] p-1 rounded-[10px] border border-[var(--ds-border)]">
+                    <button
+                      type="button"
+                      @click="calendarActionFilter = 'all'"
+                      :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'all' ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
+                    >
+                      Toutes
+                    </button>
+                    <button
+                      type="button"
+                      @click="calendarActionFilter = 'reservation'"
+                      :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'reservation' ? 'bg-[var(--ds-amber-tint)] text-[var(--ds-amber)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
+                    >
+                      Réservations
+                    </button>
+                    <button
+                      type="button"
+                      @click="calendarActionFilter = 'contrat'"
+                      :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'contrat' ? 'bg-[var(--ds-green-tint)] text-[var(--ds-green)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
+                    >
+                      Contrats
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    @click="calendarCurrentOnly = !calendarCurrentOnly"
+                    :class="[
+                      'h-9 px-3 rounded-[10px] text-[12px] font-medium transition-colors duration-150 border cursor-pointer',
+                      calendarCurrentOnly ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)] border-[#C7D2FE]' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] border-[var(--ds-border)] hover:text-[var(--ds-text)]'
+                    ]"
+                  >
+                    Contrats en cours
+                  </button>
+                </div>
+              </div>
+
+              <div class="border border-[var(--ds-border)] rounded-[16px] overflow-hidden bg-[var(--ds-border)]">
+                <div class="grid grid-cols-7 bg-[#F4F5FB] text-[var(--ds-text-secondary)] text-center font-medium text-[12px] py-2.5 border-b border-[var(--ds-border)]">
+                  <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
+                </div>
+                <div class="grid grid-cols-7 gap-px bg-[var(--ds-border)]">
+                  <div
+                    v-for="day in calendarGrid"
+                    :key="day.dateStr"
+                    @click="openDayModal(day)"
+                    :class="[
+                      'min-h-[104px] p-2 flex flex-col gap-1 transition-colors duration-150 cursor-pointer',
+                      day.isCurrentMonth ? 'bg-[var(--ds-surface)] hover:bg-[#F4F5FB]' : 'bg-[#F4F5FB] text-[var(--ds-text-secondary)]',
+                      day.isToday ? 'ring-2 ring-[var(--ds-primary)] ring-inset' : ''
+                    ]"
+                  >
+                    <div class="flex items-center justify-between">
+                      <span
+                        :class="[
+                          'text-[12px] font-semibold ds-num',
+                          day.isToday ? 'w-6 h-6 rounded-full bg-[var(--ds-primary)] text-white flex items-center justify-center' : (day.isCurrentMonth ? 'text-[var(--ds-text)]' : 'text-[var(--ds-text-secondary)] opacity-60')
+                        ]"
+                      >
+                        {{ day.dayNumber }}
+                      </span>
+                      <span v-if="getDayEvents(day.dateStr).length > 0" class="text-[11px] text-[var(--ds-text-secondary)] ds-num">
+                        {{ getDayEvents(day.dateStr).length }}
+                      </span>
+                    </div>
+
+                    <div class="flex-1 flex flex-col gap-1 overflow-hidden">
+                      <div
+                        v-for="evt in getDayEvents(day.dateStr).slice(0, 3)"
+                        :key="evt.id + evt.dayType"
+                        @click.stop="navigateToEvent(evt)"
+                        @mouseenter="hoveredEventId = String(evt.id)"
+                        @mouseleave="hoveredEventId = null"
+                        :class="[
+                          'px-1.5 py-0.5 rounded-[6px] border text-[11px] font-medium flex items-center gap-1 truncate cursor-pointer transition-opacity duration-150',
+                          eventHighlightClass(evt),
+                          evt.dayType === 'depart' ? 'bg-[var(--ds-blue-tint)] border-[var(--ds-blue-border)] text-[var(--ds-blue)]'
+                            : evt.dayType === 'retour' ? 'bg-[var(--ds-amber-tint)] border-[var(--ds-amber-border)] text-[var(--ds-amber)]'
+                            : 'bg-[var(--ds-green-tint)] border-[var(--ds-green-border)] text-[var(--ds-green)]'
+                        ]"
+                      >
+                        <span class="truncate ds-num">{{ evt.carMatricule }}</span>
+                        <span class="ml-auto text-[10px] opacity-80 shrink-0">
+                          {{ evt.dayType === 'depart' ? 'Dép' : evt.dayType === 'retour' ? 'Ret' : 'Rés' }}
+                        </span>
+                      </div>
+
+                      <div v-if="getDayEvents(day.dateStr).length > 3" class="text-[11px] font-medium text-[var(--ds-primary)] text-center">
+                        +{{ getDayEvents(day.dateStr).length - 3 }} autre(s)
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TODAY ACTIONS LIST -->
+            <template v-else-if="filteredTodayActions && filteredTodayActions.length">
+              <div class="hidden md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow class="hover:bg-transparent">
+                      <TableHead class="pl-5">Heure</TableHead>
+                      <TableHead>Client</TableHead>
+                      <TableHead>Véhicule</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead>Statut</TableHead>
+                      <TableHead class="pr-5 text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow
+                      v-for="action in filteredTodayActions"
+                      :key="action.id + action.type"
+                      class="cursor-pointer"
+                      @click="router.push(action.category === 'contrat' ? `/contrats/${action.id}` : `/reservations?id=${action.id}`)"
+                    >
+                      <TableCell class="pl-5 font-medium ds-num">
+                        {{ formatActionTime(action.date) }}
+                      </TableCell>
+                      <TableCell>
+                        <div class="min-w-0">
+                          <p class="font-medium text-[var(--ds-text)] truncate">{{ action.clientName }}</p>
+                          <p class="text-[12px] text-[var(--ds-text-secondary)] ds-num truncate">
+                            {{ action.reference || 'Sans référence' }}
+                          </p>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div class="min-w-0">
+                          <p class="font-medium text-[var(--ds-text)] truncate">{{ action.car?.brand }} {{ action.car?.model }}</p>
+                          <p class="text-[12px] text-[var(--ds-text-secondary)] ds-num">{{ action.car?.matricule || 'Non renseigné' }}</p>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge :variant="action.type === 'départ' ? 'blue' : 'amber'">
+                          {{ action.type === 'départ' ? 'Départ' : 'Retour' }}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge :variant="getStatusBadgeVariant(action.status)">
+                          {{ getStatusLabel(action.status) }}
+                        </Badge>
+                      </TableCell>
+                      <TableCell class="pr-5 text-right">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          @click.stop="router.push(action.category === 'contrat' ? `/contrats/${action.id}` : `/reservations?id=${action.id}`)"
+                        >
+                          Ouvrir
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </div>
+
+              <!-- Mobile Stacked Cards -->
+              <div class="md:hidden divide-y divide-[var(--ds-border)]">
+                <div
+                  v-for="action in filteredTodayActions"
+                  :key="'m-' + action.id + action.type"
+                  @click="router.push(action.category === 'contrat' ? `/contrats/${action.id}` : `/reservations?id=${action.id}`)"
+                  class="p-4 space-y-2.5 hover:bg-[#F4F5FB] transition-colors duration-150 cursor-pointer"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <Badge :variant="action.type === 'départ' ? 'blue' : 'amber'">
+                        {{ action.type === 'départ' ? 'Départ' : 'Retour' }}
+                      </Badge>
+                      <span class="text-[13px] font-medium text-[var(--ds-text)] ds-num">{{ formatActionTime(action.date) }}</span>
+                    </div>
+                    <Badge :variant="getStatusBadgeVariant(action.status)">
+                      {{ getStatusLabel(action.status) }}
+                    </Badge>
+                  </div>
+                  <div>
+                    <p class="text-[14px] font-medium text-[var(--ds-text)]">{{ action.clientName }}</p>
+                    <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">
+                      {{ action.car?.brand }} {{ action.car?.model }} · <span class="ds-num">{{ action.car?.matricule || 'Non renseigné' }}</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <!-- Compact Empty State (max 160px) + Prochains départs et retours -->
+            <div v-else class="divide-y divide-[var(--ds-border)]">
+              <div class="px-5 py-6 max-h-[160px] flex items-center gap-4">
+                <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+                  <Calendar class="w-5 h-5 stroke-[1.75]" />
+                </div>
+                <div class="min-w-0">
+                  <p class="text-[14px] font-semibold text-[var(--ds-text)]">Aucune action prévue aujourd’hui</p>
+                  <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">
+                    Consultez ci-dessous les 5 prochains mouvements planifiés ou ouvrez le calendrier.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Prochains départs et retours (Next 5 from existing data) -->
+              <div class="p-5 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="ds-section-title">Prochains départs et retours</h3>
+                  <span class="text-[12px] text-[var(--ds-text-secondary)] ds-num">{{ upcomingMovements.length }} à venir</span>
+                </div>
+
+                <div v-if="loadingCalendar && upcomingMovements.length === 0" class="space-y-2.5">
+                  <div v-for="i in 3" :key="'up-skel-' + i" class="h-12 rounded-[12px] bg-[#F4F5FB] animate-pulse"></div>
+                </div>
+
+                <div v-else-if="upcomingMovements.length === 0" class="py-4 text-[13px] text-[var(--ds-text-secondary)]">
+                  Aucun départ ou retour à venir n’est enregistré.
+                </div>
+
+                <div v-else class="divide-y divide-[var(--ds-border)]">
+                  <div
+                    v-for="item in upcomingMovements"
+                    :key="item.uid"
+                    @click="router.push(item.route)"
+                    class="py-3 flex items-center justify-between gap-3 hover:bg-[#F4F5FB] -mx-2 px-2 rounded-[12px] transition-colors duration-150 cursor-pointer"
+                  >
+                    <div class="flex items-center gap-3 min-w-0">
+                      <Badge :variant="item.type === 'départ' ? 'blue' : 'amber'">
+                        {{ item.type === 'départ' ? 'Départ' : 'Retour' }}
+                      </Badge>
+                      <div class="min-w-0">
+                        <p class="text-[14px] font-medium text-[var(--ds-text)] truncate">{{ item.clientName }}</p>
+                        <p class="text-[12px] text-[var(--ds-text-secondary)] truncate">
+                          {{ item.carLabel }} · <span class="ds-num">{{ item.matricule }}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <p class="text-[13px] font-medium text-[var(--ds-text)] ds-num">{{ item.dateLabel }}</p>
+                      <p class="text-[12px] text-[var(--ds-text-secondary)] ds-num">{{ item.timeLabel }}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <!-- RIGHT (1/3): État de la flotte + 3 prochaines échéances -->
+      <div class="xl:col-span-4 space-y-6 ds-card-enter" style="--stagger: 7">
+        <Card class="p-5 space-y-5">
+          <div>
+            <h2 class="ds-section-title">État de la flotte</h2>
+            <p class="ds-caption mt-0.5">Répartition en temps réel des véhicules</p>
+          </div>
+
+          <!-- Donut Chart + Legend -->
+          <div class="flex items-center gap-5">
+            <div class="relative w-28 h-28 shrink-0">
+              <svg class="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="38" fill="none" stroke="#F4F5FB" stroke-width="12" />
+                <circle
+                  v-for="seg in fleetDonutSegments"
+                  :key="seg.label"
+                  cx="50"
+                  cy="50"
+                  r="38"
+                  fill="none"
+                  :stroke="seg.color"
+                  stroke-width="12"
+                  stroke-linecap="round"
+                  :stroke-dasharray="seg.dashArray"
+                  :stroke-dashoffset="seg.dashOffset"
+                  class="transition-all duration-700 ease-out"
+                />
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span class="text-[20px] font-bold text-[var(--ds-text)] ds-num font-['Plus_Jakarta_Sans',sans-serif] leading-none">
+                  {{ fleetCounts.total }}
+                </span>
+                <span class="text-[11px] text-[var(--ds-text-secondary)] mt-0.5">véhicules</span>
+              </div>
+            </div>
+
+            <div class="flex-1 space-y-2.5 min-w-0">
+              <div v-for="seg in fleetLegend" :key="seg.label" class="flex items-center justify-between gap-2 text-[13px]">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ backgroundColor: seg.color }"></span>
+                  <span class="text-[var(--ds-text-secondary)] truncate">{{ seg.label }}</span>
+                </div>
+                <span class="font-semibold text-[var(--ds-text)] ds-num">{{ seg.count }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="h-px bg-[var(--ds-border)]"></div>
+
+          <!-- Prochaines échéances (top 3: visite, vidange, assurance) -->
           <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[14px] font-semibold text-[var(--ds-text)]">Prochaines échéances</h3>
+              <span class="text-[12px] text-[var(--ds-text-secondary)]">Top 3</span>
+            </div>
+
+            <div v-if="loadingCalendar && nextDeadlines.length === 0" class="space-y-2.5">
+              <div v-for="i in 3" :key="'dl-skel-' + i" class="h-12 rounded-[12px] bg-[#F4F5FB] animate-pulse"></div>
+            </div>
+
+            <div v-else-if="nextDeadlines.length === 0" class="text-[13px] text-[var(--ds-text-secondary)] py-2">
+              Aucune échéance renseignée sur les véhicules.
+            </div>
+
+            <div v-else class="space-y-2.5">
+              <div
+                v-for="dl in nextDeadlines"
+                :key="dl.id"
+                @click="router.push(`/cars/${dl.carId}`)"
+                class="p-3 rounded-[14px] bg-[#F4F5FB] hover:bg-[#ECEEF8] transition-colors duration-150 cursor-pointer flex items-center justify-between gap-3"
+              >
+                <div class="min-w-0">
+                  <p class="text-[13px] font-semibold text-[var(--ds-text)] truncate">{{ dl.carName }}</p>
+                  <p class="text-[12px] text-[var(--ds-text-secondary)] truncate">
+                    {{ dl.kindLabel }} · <span class="ds-num">{{ dl.matricule }}</span>
+                  </p>
+                </div>
+                <Badge :variant="dl.variant" class="shrink-0">
+                  {{ dl.statusText }}
+                </Badge>
+              </div>
+            </div>
+          </div>
+        </Card>
+      </div>
+    </div>
+
+    <!-- Day Action Details Modal Dialog -->
+    <Dialog v-model:open="showDayModal">
+      <DialogContent close-variant="dark" v-if="selectedDayData" class="sm:max-w-xl p-6 overflow-y-auto max-h-[85vh]">
+        <div class="space-y-4">
+          <div class="border-b border-[var(--ds-border)] pb-3">
+            <DialogTitle class="text-[18px] font-semibold text-[var(--ds-text)]">
+              Actions du {{ selectedDayData.dateFormatted }}
+            </DialogTitle>
+            <p class="ds-caption mt-0.5">
+              {{ selectedDayData.events.length }} action(s) pour cette date
+            </p>
+          </div>
+
+          <div class="space-y-2.5">
             <div
               v-for="evt in selectedDayData.events"
               :key="evt.id + evt.dayType"
               @click="navigateToEvent(evt)"
-              :class="[
-                'p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between gap-4 group hover:shadow-lg',
-                evt.dayType === 'depart' ? 'border-rose-200 bg-rose-50/40 hover:border-rose-400'
-                  : evt.dayType === 'retour' ? 'border-emerald-200 bg-emerald-50/40 hover:border-emerald-400'
-                  : 'border-amber-200 bg-amber-50/40 hover:border-amber-400'
-              ]"
+              class="p-3.5 rounded-[14px] border border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] transition-colors duration-150 cursor-pointer flex items-center justify-between gap-3"
             >
-              <div class="flex items-center gap-4">
-                <div
-                  :class="[
-                    'w-12 h-12 rounded-xl flex items-center justify-center font-black text-xs shadow-md shrink-0 uppercase',
-                    evt.dayType === 'depart' ? 'bg-rose-600 text-white'
-                      : evt.dayType === 'retour' ? 'bg-emerald-600 text-white'
-                      : 'bg-amber-400 text-amber-950'
-                  ]"
-                >
-                  {{ evt.dayType === 'depart' ? 'DEP' : evt.dayType === 'retour' ? 'RET' : 'RES' }}
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <Badge :variant="evt.dayType === 'depart' ? 'blue' : evt.dayType === 'retour' ? 'amber' : 'green'">
+                    {{ evt.dayType === 'depart' ? 'Départ' : evt.dayType === 'retour' ? 'Retour' : 'Réservation' }}
+                  </Badge>
+                  <span class="text-[14px] font-medium text-[var(--ds-text)] truncate">{{ evt.carBrandModel }}</span>
+                  <span class="text-[12px] text-[var(--ds-text-secondary)] ds-num">{{ evt.carMatricule }}</span>
                 </div>
-
-                <div class="flex flex-col">
-                  <div class="flex items-center gap-2">
-                    <span class="font-black text-slate-900 uppercase text-sm italic group-hover:text-indigo-600 transition-colors">
-                      {{ evt.carBrandModel }}
-                    </span>
-                    <Badge variant="outline" class="text-[8px] font-black uppercase border-slate-200">
-                      {{ evt.carMatricule }}
-                    </Badge>
-                  </div>
-
-                  <span class="text-xs font-bold text-slate-600 uppercase mt-0.5">
-                    Client: <span class="font-black text-slate-900">{{ evt.clientName }}</span>
-                  </span>
-
-                  <div class="flex items-center gap-3 text-[9px] font-bold text-slate-400 mt-1">
-                    <span>Du {{ evt.startDateStr }}</span>
-                    <span>•</span>
-                    <span>Au {{ evt.endDateStr }}</span>
-                  </div>
-                </div>
+                <p class="text-[13px] text-[var(--ds-text-secondary)]">
+                  Client : <span class="font-medium text-[var(--ds-text)]">{{ evt.clientName }}</span>
+                </p>
+                <p class="text-[12px] text-[var(--ds-text-secondary)] ds-num">
+                  Du {{ evt.startDateStr }} au {{ evt.endDateStr }}
+                </p>
               </div>
-
-              <div class="flex items-center gap-2">
-                <!-- Action Type: Départ / Retour -->
-                <Badge
-                  v-if="evt.dayType === 'depart'"
-                  class="text-[8px] font-black uppercase px-3 py-1 rounded-full bg-rose-600 text-white border border-rose-500 shadow-xs"
-                >
-                  DÉPART
-                </Badge>
-                <Badge
-                  v-else-if="evt.dayType === 'retour'"
-                  class="text-[8px] font-black uppercase px-3 py-1 rounded-full bg-emerald-600 text-white border border-emerald-500 shadow-xs"
-                >
-                  RETOUR
-                </Badge>
-                <Badge
-                  v-else
-                  class="text-[8px] font-black uppercase px-3 py-1 rounded-full bg-amber-400 text-amber-950 border border-amber-500 shadow-xs"
-                >
-                  RÉSERVATION
-                </Badge>
-
-                <!-- Category: Contrat / Réservation -->
-                <Badge
-                  :class="[
-                    'text-[8px] font-black uppercase px-3 py-1 rounded-full border',
-                    evt.category === 'reservation'
-                      ? 'bg-amber-100 text-amber-800 border-amber-300'
-                      : 'bg-slate-100 text-slate-600 border-slate-300'
-                  ]"
-                >
-                  {{ evt.category === 'reservation' ? 'RÉSERVATION' : 'CONTRAT' }}
-                </Badge>
-
-                <ArrowRight class="w-5 h-5 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-1 transition-all" />
-              </div>
+              <ArrowRight class="w-4 h-4 text-[var(--ds-text-secondary)] shrink-0" />
             </div>
           </div>
         </div>
@@ -660,15 +743,16 @@ import {
   DollarSign, Calculator, CalendarRange, Check,
   Search, Loader2, ShieldAlert, Bell,
   ChevronLeft, ChevronRight, List, ArrowRight,
-  Eye, EyeOff
+  Eye, EyeOff, Plus, AlertCircle
 } from 'lucide-vue-next'
-import { 
-  Table, TableHeader, TableBody, TableHead, TableRow, TableCell 
+import {
+  Table, TableHeader, TableBody, TableHead, TableRow, TableCell
 } from '@/components/ui/table'
-import { Card, CardHeader, CardDescription, CardContent } from '@/components/ui/card'
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { PasswordConfirmDialog } from '@/components/ui/password-dialog'
 
@@ -679,7 +763,13 @@ const stats = ref<any>({})
 const alerts = ref<any[]>([])
 const todayActions = ref<any[]>([])
 const loading = ref(true)
+const dashboardError = ref(false)
 const lastUpdated = ref<string>('')
+
+const formatActionTime = (dateVal: any) => {
+  if (!dateVal) return '—'
+  return new Date(dateVal).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+}
 const hoveredKpi = ref<number | null>(null)
 const history = ref<any[]>([])
 const calculatorStore = useCalculatorStore()
@@ -985,17 +1075,22 @@ const getPeriodRange = (): { from?: string; to?: string } => {
   }
 }
 
-const revenuePeriodLabel = computed(() => {
+const shortMonthLabel = (offsetMonths: number) => {
   const now = new Date()
-  const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
-  if (revenuePeriod.value === 'month') {
-    return `${months[now.getMonth()]} ${now.getFullYear()}`
+  const d = new Date(now.getFullYear(), now.getMonth() + offsetMonths, 1)
+  const shortMonths = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.']
+  return `${shortMonths[d.getMonth()]} ${d.getFullYear()}`
+}
+
+const revenuePeriodLabel = computed(() => {
+  if (revenuePeriod.value === 'month') return shortMonthLabel(0)
+  if (revenuePeriod.value === 'prevMonth') return shortMonthLabel(-1)
+  if (customFrom.value && customTo.value) {
+    const f = customFrom.value.split('-')
+    const t = customTo.value.split('-')
+    if (f.length === 3 && t.length === 3) return `${f[2]}/${f[1]} – ${t[2]}/${t[1]}`
   }
-  if (revenuePeriod.value === 'prevMonth') {
-    const d = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    return `${months[d.getMonth()]} ${d.getFullYear()}`
-  }
-  return customFrom.value && customTo.value ? `Du ${customFrom.value} au ${customTo.value}` : 'Période personnalisée'
+  return 'Personnalisée'
 })
 
 const selectRevenuePeriod = (p: RevenuePeriod) => {
@@ -1041,7 +1136,12 @@ const displayStats = reactive({
 })
 
 const startCountUp = (key: 'totalCars' | 'availableCars', target: number) => {
-  const duration = 900
+  const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (reduced) {
+    displayStats[key] = target
+    return
+  }
+  const duration = 600
   const startTime = performance.now()
   const startValue = displayStats[key]
   const diff = target - startValue
@@ -1049,7 +1149,6 @@ const startCountUp = (key: 'totalCars' | 'availableCars', target: number) => {
   const step = (now: number) => {
     const elapsed = now - startTime
     const progress = Math.min(elapsed / duration, 1)
-    // Ease out cubic
     const eased = 1 - Math.pow(1 - progress, 3)
     displayStats[key] = Math.round(startValue + diff * eased)
     if (progress < 1) requestAnimationFrame(step)
@@ -1098,7 +1197,7 @@ const fetchLiveRates = async () => {
         currencies.value = parsed.currencies
         const currentActiveLabel = activeCurrency.value.label
         activeCurrency.value = currencies.value.find(c => c.label === currentActiveLabel) || currencies.value[0]
-        lastUpdated.value = parsed.lastUpdated || new Date().toLocaleTimeString('fr-TN')
+        lastUpdated.value = new Date(parsed.timestamp || Date.now()).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
         return
       }
     }
@@ -1115,7 +1214,7 @@ const fetchLiveRates = async () => {
       currencies.value = newCurrencies
       const currentActiveLabel = activeCurrency.value.label
       activeCurrency.value = currencies.value.find(c => c.label === currentActiveLabel) || currencies.value[0]
-      const timeStr = new Date().toLocaleTimeString('fr-TN')
+      const timeStr = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
       lastUpdated.value = timeStr
       try {
         localStorage.setItem('exchange_rates_tnd', JSON.stringify({
@@ -1154,18 +1253,272 @@ const generateSparklinePath = (data: number[]) => {
   return path
 }
 
+const userFirstName = computed(() => {
+  const u = authStore.user
+  return u?.firstName || u?.lastName || 'Équipe'
+})
+
+const headerSummaryText = computed(() => {
+  const total = stats.value.totalCars ?? 0
+  const avail = stats.value.availableCars ?? 0
+  const departs = (todayActions.value || []).filter(a => a.type?.toLowerCase() === 'départ').length
+  const departText = departs === 0
+    ? 'aucun départ aujourd’hui'
+    : `${departs} départ${departs > 1 ? 's' : ''} aujourd’hui`
+  return `${avail} voiture${avail > 1 ? 's' : ''} disponible${avail > 1 ? 's' : ''} sur ${total}, ${departText}`
+})
+
+const availableSharePercent = computed(() => {
+  const total = Number(stats.value.totalCars || 0)
+  const avail = Number(stats.value.availableCars || 0)
+  if (total <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round((avail / total) * 100)))
+})
+
 const kpis = computed(() => {
   const base: any[] = [
-    { label: 'dashboard.totalCars', value: stats.value.totalCars || 0, icon: CarIcon, color: 'text-indigo-600', bg: 'bg-indigo-50  border-indigo-100 ', type: 'count' },
-    { label: 'dashboard.available', value: stats.value.availableCars || 0, icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50  border-emerald-100 ', type: 'count' }
+    {
+      label: 'dashboard.totalCars',
+      value: stats.value.totalCars || 0,
+      icon: CarIcon,
+      tileClass: 'bg-[#EEF0FF] text-[#4F46E5]',
+      progressLabel: 'Taux de disponibilité',
+      progressColor: '#4F46E5',
+      type: 'count',
+    },
+    {
+      label: 'dashboard.available',
+      value: stats.value.availableCars || 0,
+      icon: CheckCircle2,
+      tileClass: 'bg-[#ECFDF5] text-[#059669]',
+      progressLabel: 'Part du parc libre',
+      progressColor: '#059669',
+      type: 'count',
+    }
   ]
   if (authStore.isAdmin) {
     base.push(
-      { label: 'dashboard.revenue', value: stats.value.totalRevenue || 0, icon: DollarSign, color: 'text-indigo-600', bg: 'bg-indigo-50  border-indigo-100 ', type: 'currency', sensitive: true, path: generateSparklinePath(history.value.map(h => h.revenue)) },
-      { label: 'dashboard.profit', value: stats.value.netProfit || 0, icon: Wallet, color: 'text-rose-600', bg: 'bg-rose-50  border-rose-100 ', type: 'currency', sensitive: true, path: generateSparklinePath(history.value.map(h => h.profit)) }
+      {
+        label: 'dashboard.revenue',
+        value: stats.value.totalRevenue || 0,
+        icon: DollarSign,
+        featured: true,
+        type: 'currency',
+        sensitive: true,
+        path: generateSparklinePath(history.value.map(h => h.revenue)),
+      },
+      {
+        label: 'dashboard.profit',
+        value: stats.value.netProfit || 0,
+        icon: Wallet,
+        tileClass: 'bg-[#FFF1F2] text-[#E11D48]',
+        type: 'currency',
+        sensitive: true,
+        path: generateSparklinePath(history.value.map(h => h.profit)),
+      }
     )
   }
   return base
+})
+
+const quickActionTiles = computed(() => {
+  const tiles = [
+    {
+      label: 'Disponibilité',
+      description: 'Vérifier les véhicules libres',
+      icon: Search,
+      tileClass: 'bg-[#ECFDF5] text-[#059669]',
+      route: '/availability',
+    },
+    {
+      label: 'Réservation',
+      description: 'Planifier une future location',
+      icon: Calendar,
+      tileClass: 'bg-[#FFFBEB] text-[#D97706]',
+      route: '/reservations?add=true',
+    },
+    {
+      label: 'Nouveau client',
+      description: 'Créer une fiche conducteur',
+      icon: Users,
+      tileClass: 'bg-[#EEF0FF] text-[#4F46E5]',
+      route: '/clients',
+    },
+  ]
+
+  if (authStore.isAdmin) {
+    tiles.push({
+      label: 'Ajout véhicule',
+      description: 'Ajouter une voiture au parc',
+      icon: CarIcon,
+      tileClass: 'bg-[#FFF1F2] text-[#E11D48]',
+      route: '/cars?add=true',
+    })
+  } else {
+    tiles.push({
+      label: 'Tous les contrats',
+      description: 'Consulter les dossiers actifs',
+      icon: FileText,
+      tileClass: 'bg-[#EEF0FF] text-[#4F46E5]',
+      route: '/contrats',
+    })
+  }
+
+  return tiles
+})
+
+// Prochains départs et retours (next 5 upcoming movements from existing contrats & reservations)
+const upcomingMovements = computed(() => {
+  const nowMs = Date.now()
+  const items: any[] = []
+
+  const pushMovement = (dateVal: any, type: 'départ' | 'retour', raw: any, category: 'contrat' | 'réservation') => {
+    if (!dateVal) return
+    const d = new Date(dateVal)
+    const ms = d.getTime()
+    if (isNaN(ms) || ms < nowMs) return
+    const carObj = raw.car || {}
+    const clientsList = Array.isArray(raw.clients) ? raw.clients : []
+    const firstClient = clientsList[0] || null
+    const clientName = raw.clientName || (firstClient ? `${firstClient.lastName || ''} ${firstClient.firstName || ''}`.trim() : 'Client')
+    items.push({
+      uid: `${category}-${raw._id || raw.id}-${type}`,
+      ms,
+      type,
+      clientName,
+      carLabel: carObj.brand ? `${carObj.brand} ${carObj.model || ''}`.trim() : 'Véhicule',
+      matricule: carObj.matricule || 'Non renseigné',
+      dateLabel: d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }),
+      timeLabel: d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+      route: category === 'contrat' ? `/contrats/${raw._id || raw.id}` : `/reservations?id=${raw._id || raw.id}`,
+    })
+  }
+
+  for (const c of allContrats.value) {
+    const s = String(c.status || '').toLowerCase()
+    if (s === 'cancelled' || s === 'annulé' || s === 'closed' || s === 'terminé' || s === 'clôturé') continue
+    pushMovement(c.startDate, 'départ', c, 'contrat')
+    pushMovement(c.endDate, 'retour', c, 'contrat')
+  }
+
+  for (const r of allReservations.value) {
+    const s = String(r.status || '').toLowerCase()
+    if (s === 'cancelled' || s === 'annulé' || s === 'converted') continue
+    pushMovement(r.startDate, 'départ', r, 'réservation')
+    pushMovement(r.endDate, 'retour', r, 'réservation')
+  }
+
+  return items.sort((a, b) => a.ms - b.ms).slice(0, 5)
+})
+
+// État de la flotte (disponibles, louées, en maintenance)
+const fleetCounts = computed(() => {
+  const activeCars = (allCars.value || []).filter((c: any) => !c.disabled)
+  if (activeCars.length > 0) {
+    let available = 0
+    let maintenance = 0
+    let rented = 0
+    for (const c of activeCars) {
+      const st = String(c.status || '').toLowerCase()
+      if (st.includes('maint')) maintenance++
+      else if (c.isAvailable === true || st === 'disponible' || st === 'available') available++
+      else rented++
+    }
+    return { total: activeCars.length, available, rented, maintenance }
+  }
+  const total = Number(stats.value.totalCars || 0)
+  const available = Number(stats.value.availableCars || 0)
+  const rented = Math.max(0, total - available)
+  return { total, available, rented, maintenance: 0 }
+})
+
+const fleetLegend = computed(() => [
+  { label: 'Disponibles', count: fleetCounts.value.available, color: '#059669' },
+  { label: 'Louées', count: fleetCounts.value.rented, color: '#4F46E5' },
+  { label: 'En maintenance', count: fleetCounts.value.maintenance, color: '#D97706' },
+])
+
+const fleetDonutSegments = computed(() => {
+  const total = fleetCounts.value.total
+  if (total <= 0) return []
+  const circumference = 2 * Math.PI * 38
+  let cumulative = 0
+  return fleetLegend.value
+    .filter(seg => seg.count > 0)
+    .map(seg => {
+      const len = (seg.count / total) * circumference
+      const gap = Math.min(4, len * 0.15)
+      const dashArray = `${Math.max(0, len - gap)} ${circumference}`
+      const dashOffset = -cumulative
+      cumulative += len
+      return {
+        label: seg.label,
+        color: seg.color,
+        dashArray,
+        dashOffset,
+      }
+    })
+})
+
+// Prochaines échéances (top 3: visite, vidange, assurance from real car fields)
+const nextDeadlines = computed(() => {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const list: any[] = []
+
+  for (const c of allCars.value || []) {
+    if (c.disabled) continue
+    const carId = c._id || c.id
+    const carName = `${c.brand || ''} ${c.model || ''}`.trim() || 'Véhicule'
+    const matricule = c.matricule || 'Non renseigné'
+
+    if (c.nextTechnicalVisitDate) {
+      const d = new Date(c.nextTechnicalVisitDate)
+      const daysLeft = Math.ceil((d.getTime() - today.getTime()) / (1000 * 3600 * 24))
+      list.push({
+        id: `visite-${carId}`,
+        carId,
+        carName,
+        matricule,
+        kindLabel: 'Visite technique',
+        urgencyScore: daysLeft,
+        variant: daysLeft < 0 ? 'red' : daysLeft <= 30 ? 'amber' : 'gray',
+        statusText: daysLeft < 0 ? `Retard ${Math.abs(daysLeft)}j` : daysLeft === 0 ? 'Aujourd’hui' : `Dans ${daysLeft}j`,
+      })
+    }
+
+    if (c.insuranceDate) {
+      const d = new Date(c.insuranceDate)
+      const daysLeft = Math.ceil((d.getTime() - today.getTime()) / (1000 * 3600 * 24))
+      list.push({
+        id: `assurance-${carId}`,
+        carId,
+        carName,
+        matricule,
+        kindLabel: 'Assurance',
+        urgencyScore: daysLeft,
+        variant: daysLeft < 0 ? 'red' : daysLeft <= 30 ? 'amber' : 'gray',
+        statusText: daysLeft < 0 ? `Retard ${Math.abs(daysLeft)}j` : daysLeft === 0 ? 'Aujourd’hui' : `Dans ${daysLeft}j`,
+      })
+    }
+
+    if (c.nextOilChangeMileage && typeof c.mileage === 'number') {
+      const remKm = c.nextOilChangeMileage - c.mileage
+      const pseudoDays = remKm / 100
+      list.push({
+        id: `vidange-${carId}`,
+        carId,
+        carName,
+        matricule,
+        kindLabel: 'Vidange',
+        urgencyScore: pseudoDays,
+        variant: remKm <= 0 ? 'red' : remKm <= 3000 ? 'amber' : 'gray',
+        statusText: remKm <= 0 ? `+${Math.abs(remKm)} km` : `${remKm} km`,
+      })
+    }
+  }
+
+  return list.sort((a, b) => a.urgencyScore - b.urgencyScore).slice(0, 3)
 })
 
 const profitVisible = ref(false)
@@ -1201,50 +1554,39 @@ const confirmProfitReveal = async () => {
   }
 }
 
-const quickActions = computed(() => {
-  const actions = [
-    { label: 'Location Directe', icon: FileText, color: 'bg-indigo-600', route: '/contrats/new' },
-    { label: 'Disponibilité', icon: Search, color: 'bg-emerald-600', route: '/availability' },
-    { label: 'Réservation', icon: Calendar, color: 'bg-indigo-600', route: '/reservations?add=true' },
-    { label: 'Nouveau Client', icon: Users, color: 'bg-slate-500', route: '/clients' },
-  ]
-  
-  if (authStore.isAdmin) {
-    actions.push({ label: 'Ajout Véhicule', icon: CarIcon, color: 'bg-indigo-400', route: '/cars?add=true' })
-  }
-  
-  return actions
-})
+const secondaryQuickActions = computed(() => [])
 
 const getStatusLabel = (status: string) => {
-  if (!status) return '---';
+  if (!status) return 'Non renseigné';
   const s = status.toLowerCase();
   switch (s) {
     case 'active':
-    case 'confirmed': return 'ACTIF';
-    case 'soon': return 'À VENIR';
-    case 'pending': return 'EN ATTENTE';
+    case 'confirmed': return 'En cours';
+    case 'soon': return 'À venir';
+    case 'pending': return 'En attente';
     case 'closed':
-    case 'terminé': return 'TERMINÉ';
-    case 'clôturé': return 'CLÔTURÉ';
-    case 'cancelled': return 'ANNULÉ';
-    default: return s.toUpperCase();
+    case 'terminé': return 'Terminé';
+    case 'clôturé': return 'Clôturé';
+    case 'cancelled':
+    case 'annulé': return 'Annulé';
+    default: return status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
   }
 };
 
-const getStatusBadgeClasses = (status: string) => {
-  if (!status) return 'bg-slate-50 border-slate-100';
+const getStatusBadgeVariant = (status: string): 'blue' | 'amber' | 'gray' | 'red' | 'green' => {
+  if (!status) return 'gray';
   const s = status.toLowerCase();
   switch (s) {
     case 'active':
-    case 'confirmed': return 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20';
-    case 'soon': return 'bg-blue-500/10 text-blue-600 border-blue-500/20';
-    case 'pending': return 'bg-amber-500/10 text-amber-600 border-amber-500/20';
+    case 'confirmed':
+    case 'soon': return 'blue';
+    case 'pending': return 'amber';
     case 'closed':
-    case 'terminé': return 'bg-slate-500/10 text-slate-500 border-slate-500/20';
-    case 'clôturé': return 'bg-rose-500/10 text-rose-600 border-rose-500/20';
-    case 'cancelled': return 'bg-rose-500/10 text-rose-600 border-rose-500/20';
-    default: return 'bg-slate-50 border-slate-100';
+    case 'terminé':
+    case 'clôturé': return 'gray';
+    case 'cancelled':
+    case 'annulé': return 'red';
+    default: return 'gray';
   }
 };
 
@@ -1268,25 +1610,34 @@ const loadCalendarData = async () => {
 
 const cacheStore = useDataCacheStore()
 
+const hasCountedUp = ref(false)
 const applyDashboardData = (dashData: any) => {
   if (!dashData) return
   stats.value = dashData.kpis || {}
   alerts.value = dashData.alerts || []
   todayActions.value = dashData.todayActions || []
   history.value = dashData.history || []
-  setTimeout(() => {
-    startCountUp('totalCars', stats.value.totalCars || 0)
-    startCountUp('availableCars', stats.value.availableCars || 0)
-  }, 100)
+  if (!hasCountedUp.value) {
+    hasCountedUp.value = true
+    setTimeout(() => {
+      startCountUp('totalCars', stats.value.totalCars || 0)
+      startCountUp('availableCars', stats.value.availableCars || 0)
+    }, 80)
+  } else {
+    displayStats.totalCars = stats.value.totalCars || 0
+    displayStats.availableCars = stats.value.availableCars || 0
+  }
 }
 
 const loadDashboardData = async (force = false) => {
+  dashboardError.value = false
   try {
     fetchLiveRates()
     const dashData = await cacheStore.getDashboardData(getPeriodRange(), force)
     applyDashboardData(dashData)
   } catch (err) {
     console.error('Failed to load dashboard data', err)
+    dashboardError.value = true
   }
 }
 
@@ -1321,6 +1672,9 @@ onMounted(async () => {
     loading.value = true
     await loadDashboardData()
     loading.value = false
+  }
+  if (allCars.value.length === 0) {
+    loadCalendarData()
   }
 })
 

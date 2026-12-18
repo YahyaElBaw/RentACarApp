@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, onActivated, reactive, watch, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { carApi, agenceApi, uploadApi, getImageUrl } from '@/api'
+import { carApi, agenceApi, uploadApi, carLogoApi, getImageUrl } from '@/api'
 import { formatDate } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth'
 import { useDataCacheStore } from '@/stores/dataCache'
@@ -9,9 +9,12 @@ import { useSocketStore } from '@/stores/socket'
 import { usePasswordGuard, handlePasswordError } from '@/composables/usePasswordGuard'
 import { useToast } from 'primevue/usetoast'
 import { 
-  Plus, Search, Trash, 
+  Plus, Search, Trash, LayoutGrid, List, Palette, ImagePlus,
   Car as CarIcon, Eye, EyeOff, ChevronLeft, ChevronRight, Lock, X, ChevronDown, Wallet, CalendarClock, Upload, FileText, Trash2, ArrowLeft, ArrowRight, RotateCw, RotateCcw, Check, Loader2, Pencil
 } from 'lucide-vue-next'
+import CarBrandLogo from '@/components/CarBrandLogo.vue'
+import CarLogoPickerModal from '@/components/CarLogoPickerModal.vue'
+import { DEFAULT_CLOUDINARY_LOGOS } from '@/lib/carColors'
 import { 
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell 
 } from '@/components/ui/table'
@@ -43,6 +46,99 @@ const showSecurityModal = ref(false)
 const carToDelete = ref<any>(null)
 const submitting = ref(false)
 let unsubscribeSocket: Function | null = null
+
+const viewMode = ref<'grid' | 'lines'>(
+  (typeof window !== 'undefined' && (localStorage.getItem('cars_view_mode') as 'grid' | 'lines')) || 'lines'
+)
+const setViewMode = (mode: 'grid' | 'lines') => {
+  viewMode.value = mode
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('cars_view_mode', mode)
+  }
+}
+
+const CAR_COLOR_PRESETS = [
+  { label: 'Blanc', hex: '#f8fafc' },
+  { label: 'Noir', hex: '#0f172a' },
+  { label: 'Gris', hex: '#64748b' },
+  { label: 'Argent', hex: '#cbd5e1' },
+  { label: 'Bleu', hex: '#2563eb' },
+  { label: 'Bleu Nuit', hex: '#1e3a8a' },
+  { label: 'Rouge', hex: '#dc2626' },
+  { label: 'Bordeaux', hex: '#7f1d1d' },
+  { label: 'Vert', hex: '#16a34a' },
+  { label: 'Beige', hex: '#e7dcc8' },
+  { label: 'Marron', hex: '#78350f' },
+  { label: 'Orange', hex: '#ea580c' },
+  { label: 'Jaune', hex: '#eab308' },
+]
+
+const resolveCarColorHex = (raw?: string): string => {
+  const c = (raw || '').trim()
+  if (!c) return '#e2e8f0'
+  if (/^#[0-9a-f]{3,6}$/i.test(c)) return c
+  const lower = c.toLowerCase()
+  if (lower.includes('blanc') || lower.includes('white')) return '#f8fafc'
+  if (lower.includes('noir') || lower.includes('black')) return '#0f172a'
+  if (lower.includes('argent') || lower.includes('silver')) return '#cbd5e1'
+  if (lower.includes('gris fonc') || lower.includes('dark gr')) return '#334155'
+  if (lower.includes('gris') || lower.includes('gray') || lower.includes('grey')) return '#64748b'
+  if (lower.includes('bleu nuit') || lower.includes('navy')) return '#1e3a8a'
+  if (lower.includes('bleu') || lower.includes('blue')) return '#2563eb'
+  if (lower.includes('bordeaux')) return '#7f1d1d'
+  if (lower.includes('rouge') || lower.includes('red')) return '#dc2626'
+  if (lower.includes('vert') || lower.includes('green')) return '#16a34a'
+  if (lower.includes('beige') || lower.includes('champagne') || lower.includes('sable')) return '#e7dcc8'
+  if (lower.includes('marron') || lower.includes('brown')) return '#78350f'
+  if (lower.includes('orange')) return '#ea580c'
+  if (lower.includes('jaune') || lower.includes('yellow')) return '#eab308'
+  if (lower.includes('violet') || lower.includes('purple')) return '#7c3aed'
+  return '#6366f1'
+}
+
+const isLightHex = (hex: string): boolean => {
+  let clean = hex.replace('#', '')
+  if (clean.length === 3) clean = clean.split('').map(ch => ch + ch).join('')
+  if (clean.length !== 6) return false
+  const r = parseInt(clean.slice(0, 2), 16)
+  const g = parseInt(clean.slice(2, 4), 16)
+  const b = parseInt(clean.slice(4, 6), 16)
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  return luminance > 0.62
+}
+
+const activeColorPickerCarId = ref<string | null>(null)
+const updatingColorId = ref<string | null>(null)
+
+const toggleCarColorPicker = (carId: string) => {
+  activeColorPickerCarId.value = activeColorPickerCarId.value === carId ? null : carId
+}
+
+const updateCarColor = async (car: any, newColor: string) => {
+  if (!authStore.isSuperAdmin || !car?._id || updatingColorId.value) return
+  updatingColorId.value = car._id
+  try {
+    await carApi.update(car._id, { color: newColor })
+    car.color = newColor
+    useDataCacheStore().invalidateCars()
+    activeColorPickerCarId.value = null
+    toast.add({
+      severity: 'success',
+      summary: 'Couleur mise à jour',
+      detail: `${car.brand} ${car.model} → ${newColor}`,
+      life: 2000,
+    })
+  } catch (err: any) {
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur',
+      detail: err?.response?.data?.message || 'Impossible de modifier la couleur',
+      life: 3000,
+    })
+  } finally {
+    updatingColorId.value = null
+  }
+}
 
 const currentPage = ref(1)
 const pageSize = 10
@@ -143,7 +239,55 @@ const handleDataUpdate = () => {
   loadCars(true)
 }
 
+const brandLogos = ref<Record<string, string>>({ ...DEFAULT_CLOUDINARY_LOGOS })
+const showLogoModal = ref(false)
+const logoTargetCar = ref<any>(null)
+
+const normalizeBrandKey = (brand?: string): string => {
+  return (brand || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+const getBrandLogoUrl = (brand?: string): string => {
+  const key = normalizeBrandKey(brand)
+  return key ? brandLogos.value[key] || '' : ''
+}
+
+const loadBrandLogos = async () => {
+  try {
+    const res = await carLogoApi.getAll()
+    if (res?.logos) {
+      brandLogos.value = res.logos
+    }
+  } catch {}
+}
+
+const openLogoModal = (car: any) => {
+  logoTargetCar.value = car
+  showLogoModal.value = true
+}
+
+const onLogoUpdated = (payload: { carId: string; logoMode: string; logoUrl: string; uploadedBrand?: string; uploadedUrl?: string }) => {
+  const target = allCars.value.find((c) => c._id === payload.carId)
+  if (target) {
+    target.logoMode = payload.logoMode
+    target.logoUrl = payload.logoUrl
+  }
+  if (payload.uploadedBrand && payload.uploadedUrl) {
+    brandLogos.value = {
+      ...brandLogos.value,
+      [payload.uploadedBrand]: payload.uploadedUrl,
+    }
+  }
+}
+
 onMounted(() => {
+  void loadBrandLogos()
   // If cache is ready, display instantly (0ms)
   if (cacheStore.cars.length > 0) {
     allCars.value = cacheStore.cars
@@ -404,242 +548,384 @@ const executeDelete = async () => {
 }
 
 const getStatusBadge = (car: any) => {
-  return car.isAvailable 
-    ? { label: 'DISPONIBLE', class: 'bg-emerald-50 text-emerald-600 border-emerald-200 shadow-2xs font-black' }
-    : { label: 'LOUÉ', class: 'bg-rose-50 text-rose-600 border-rose-200 shadow-2xs font-black' }
+  return car.isAvailable
+    ? { label: 'Disponible', variant: 'green' as const }
+    : { label: 'Loué', variant: 'red' as const }
 }
 </script>
 
 <template>
-  <div class="car-list-container space-y-8 p-6 sm:p-8 lg:p-10 max-w-7xl mx-auto">
+  <div class="space-y-6">
     <!-- 1. Header Section -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-5">
-      <div class="space-y-1">
-        <div class="flex items-center gap-3">
-          <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/20">
-            <CarIcon class="w-6 h-6 stroke-[2.2]" />
-          </div>
-          <div>
-            <h1 class="text-2xl sm:text-3xl font-black uppercase tracking-tight text-slate-900">
-              Parc <span class="text-indigo-600">Véhicules</span>
-            </h1>
-            <p class="text-[10px] uppercase tracking-widest font-bold text-slate-400">
-              Inventaire technique, disponibilité temps réel & tarification
-            </p>
-          </div>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+          <CarIcon class="w-5 h-5 stroke-[1.75]" />
+        </div>
+        <div>
+          <h1 class="ds-page-title">Parc véhicules</h1>
+          <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+            Inventaire technique, disponibilité et tarification
+          </p>
         </div>
       </div>
 
-      <div class="flex items-center gap-3">
-        <Button 
-          v-if="authStore.isAdmin" 
-          @click="openAddModal" 
-          class="h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase text-[10px] tracking-widest shadow-lg shadow-indigo-600/20 flex items-center gap-2 active:scale-95 transition-all"
-        >
-          <Plus class="w-4 h-4 stroke-[3]" /> Nouveau Véhicule
-        </Button>
-      </div>
+      <Button v-if="authStore.isAdmin" @click="openAddModal" class="w-full sm:w-auto">
+        <Plus class="w-[18px] h-[18px] stroke-[1.75]" /> Nouveau véhicule
+      </Button>
     </div>
 
-    <!-- 2. KPI Summary Bar (Clickable Filter Tabs) -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div 
+    <!-- 2. KPI Summary Bar (Clickable Filter Cards) -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 ds-card-enter" style="--stagger: 1">
+      <Card
         @click="filters.availableOnly = null"
         :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          filters.availableOnly === null ? 'border-indigo-500 ring-2 ring-indigo-500/10' : 'border-slate-200/80 hover:border-slate-300'
+          'p-5 cursor-pointer ds-card-interactive',
+          filters.availableOnly === null ? 'ring-2 ring-[var(--ds-primary)]' : ''
         ]"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Total Flotte</span>
-          <div class="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold">
-            <CarIcon class="w-4 h-4" />
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Total flotte</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center">
+            <CarIcon class="w-5 h-5 stroke-[1.75]" />
           </div>
         </div>
-        <div class="text-2xl font-black text-slate-900 font-mono">
-          {{ totalCarsCount }} <span class="text-xs font-bold text-slate-400">véhicules</span>
+        <div class="ds-kpi mt-3">
+          {{ totalCarsCount }} <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">véhicules</span>
         </div>
-        <div class="text-[10px] font-bold text-slate-400">
-          Ensemble du parc automobile
-        </div>
-      </div>
+      </Card>
 
-      <div 
+      <Card
         @click="filters.availableOnly = true"
         :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          filters.availableOnly === true ? 'border-emerald-500 ring-2 ring-emerald-500/10' : 'border-slate-200/80 hover:border-slate-300'
+          'p-5 cursor-pointer ds-card-interactive',
+          filters.availableOnly === true ? 'ring-2 ring-[#059669]' : ''
         ]"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Disponibles</span>
-          <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Disponibles</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#ECFDF5] text-[#059669] flex items-center justify-center">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#059669]"></span>
           </div>
         </div>
-        <div class="text-2xl font-black text-emerald-600 font-mono">
-          {{ availableCarsCount }} <span class="text-xs font-bold text-slate-400">véhicules</span>
+        <div class="ds-kpi text-[#059669] mt-3">
+          {{ availableCarsCount }} <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">véhicules</span>
         </div>
-        <div class="text-[10px] font-bold text-emerald-600">
-          Prêts pour location immédiate
-        </div>
-      </div>
+      </Card>
 
-      <div 
+      <Card
         @click="filters.availableOnly = false"
         :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          filters.availableOnly === false ? 'border-rose-500 ring-2 ring-rose-500/10' : 'border-slate-200/80 hover:border-slate-300'
+          'p-5 cursor-pointer ds-card-interactive',
+          filters.availableOnly === false ? 'ring-2 ring-[#E11D48]' : ''
         ]"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Loués / En Contrat</span>
-          <div class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
-            <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Loués</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#FFF1F2] text-[#E11D48] flex items-center justify-center">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#E11D48]"></span>
           </div>
         </div>
-        <div class="text-2xl font-black text-rose-600 font-mono">
-          {{ rentedCarsCount }} <span class="text-xs font-bold text-slate-400">véhicules</span>
+        <div class="ds-kpi text-[#E11D48] mt-3">
+          {{ rentedCarsCount }} <span class="text-[14px] font-medium text-[var(--ds-text-secondary)]">véhicules</span>
         </div>
-        <div class="text-[10px] font-bold text-rose-600">
-          Actuellement sur la route
-        </div>
-      </div>
+      </Card>
     </div>
 
-    <!-- 3. Dedicated Filters Toolbar -->
-    <div class="p-4 sm:p-5 rounded-3xl bg-white border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <!-- Search Input -->
+    <!-- 3. Filters Toolbar -->
+    <Card class="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ds-card-enter" style="--stagger: 2">
       <div class="relative flex-1 max-w-md">
-        <Search class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
+        <Search class="w-4 h-4 text-[var(--ds-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Input
           v-model="filters.brand"
           placeholder="Rechercher par marque, modèle ou matricule..."
-          class="w-full h-11 pl-10 pr-9 bg-slate-50 hover:bg-slate-100/60 focus:bg-white rounded-xl text-xs font-bold text-slate-900 outline-none border border-slate-200 focus:border-indigo-600 transition-all placeholder:text-slate-400"
+          class="pl-10 pr-9"
         />
-        <button 
-          v-if="filters.brand" 
-          @click="filters.brand = ''" 
-          class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+        <button
+          v-if="filters.brand"
+          @click="filters.brand = ''"
+          class="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] cursor-pointer"
         >
-          <X class="w-3.5 h-3.5" />
+          <X class="w-4 h-4" />
         </button>
       </div>
 
-      <!-- Availability Filter Tabs -->
-      <div class="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/60">
-        <button
-          @click="filters.availableOnly = null"
-          :class="[
-            'px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer',
-            filters.availableOnly === null
-              ? 'bg-white text-slate-900 shadow-sm'
-              : 'text-slate-500 hover:text-slate-900'
-          ]"
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="inline-flex items-center gap-1 p-1 bg-[#F4F5FB] rounded-[12px]">
+          <button
+            @click="filters.availableOnly = null"
+            :class="[
+              'px-3 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer',
+              filters.availableOnly === null ? 'bg-[var(--ds-surface)] text-[var(--ds-text)] shadow-xs' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
+            ]"
+          >
+            <span>Tous</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[11px] ds-num bg-[#E8EAF2] text-[var(--ds-text)]">{{ totalCarsCount }}</span>
+          </button>
+          <button
+            @click="filters.availableOnly = true"
+            :class="[
+              'px-3 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer',
+              filters.availableOnly === true ? 'bg-[var(--ds-surface)] text-[#059669] shadow-xs' : 'text-[var(--ds-text-secondary)] hover:text-[#059669]'
+            ]"
+          >
+            <span>Disponibles</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[11px] ds-num bg-[#ECFDF5] text-[#059669]">{{ availableCarsCount }}</span>
+          </button>
+          <button
+            @click="filters.availableOnly = false"
+            :class="[
+              'px-3 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer',
+              filters.availableOnly === false ? 'bg-[var(--ds-surface)] text-[#E11D48] shadow-xs' : 'text-[var(--ds-text-secondary)] hover:text-[#E11D48]'
+            ]"
+          >
+            <span>Loués</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[11px] ds-num bg-[#FFF1F2] text-[#E11D48]">{{ rentedCarsCount }}</span>
+          </button>
+        </div>
+
+        <div class="inline-flex items-center gap-1 p-1 bg-[#F4F5FB] rounded-[12px] shrink-0">
+          <button
+            type="button"
+            @click="setViewMode('grid')"
+            :class="[
+              'px-3 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer',
+              viewMode === 'grid' ? 'bg-[var(--ds-surface)] text-[var(--ds-primary)] shadow-xs' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
+            ]"
+            title="Affichage en grille"
+          >
+            <LayoutGrid class="w-4 h-4 stroke-[1.5]" />
+            <span class="hidden sm:inline">Grille</span>
+          </button>
+          <button
+            type="button"
+            @click="setViewMode('lines')"
+            :class="[
+              'px-3 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer',
+              viewMode === 'lines' ? 'bg-[var(--ds-surface)] text-[var(--ds-primary)] shadow-xs' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
+            ]"
+            title="Affichage en lignes"
+          >
+            <List class="w-4 h-4 stroke-[1.5]" />
+            <span class="hidden sm:inline">Lignes</span>
+          </button>
+        </div>
+      </div>
+    </Card>
+
+    <!-- Main Grid View -->
+    <div v-if="viewMode === 'grid'" class="space-y-4">
+      <div v-if="loading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div v-for="i in 8" :key="'car-grid-skel-' + i" class="h-64 rounded-[20px] bg-[var(--ds-surface)] shadow-[var(--ds-shadow-card)] p-5 animate-pulse space-y-4">
+          <div class="h-28 bg-[#F4F5FB] rounded-[14px]"></div>
+          <div class="h-4 bg-[#E8EAF2] rounded w-2/3"></div>
+          <div class="h-3 bg-[#F4F5FB] rounded w-1/2"></div>
+        </div>
+      </div>
+
+      <Card v-else-if="cars.length === 0" class="p-12 text-center">
+        <div class="flex flex-col items-center gap-3 text-[var(--ds-text-secondary)]">
+          <CarIcon class="w-10 h-10 stroke-[1.5]" />
+          <p class="text-[14px] font-medium text-[var(--ds-text)]">Aucun véhicule trouvé</p>
+        </div>
+      </Card>
+
+      <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div
+          v-for="car in paginatedCars"
+          :key="'grid-' + car._id"
+          @click="router.push(`/cars/${car._id}`)"
+          class="group rounded-[20px] bg-[var(--ds-surface)] shadow-[var(--ds-shadow-card)] ds-card-interactive overflow-hidden cursor-pointer flex flex-col"
         >
-          <span>Tous</span>
-          <span class="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold bg-slate-200 text-slate-700">{{ totalCarsCount }}</span>
-        </button>
-        <button
-          @click="filters.availableOnly = true"
-          :class="[
-            'px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer',
-            filters.availableOnly === true
-              ? 'bg-white text-emerald-700 shadow-sm'
-              : 'text-slate-500 hover:text-emerald-700'
-          ]"
-        >
-          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-          <span>Disponibles</span>
-          <span class="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-100 text-emerald-800">{{ availableCarsCount }}</span>
-        </button>
-        <button
-          @click="filters.availableOnly = false"
-          :class="[
-            'px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer',
-            filters.availableOnly === false
-              ? 'bg-white text-rose-700 shadow-sm'
-              : 'text-slate-500 hover:text-rose-700'
-          ]"
-        >
-          <span class="w-2 h-2 rounded-full bg-rose-500"></span>
-          <span>Loués</span>
-          <span class="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold bg-rose-100 text-rose-800">{{ rentedCarsCount }}</span>
-        </button>
+          <!-- Brand Logo & Car Color Background -->
+          <div
+            class="relative h-36 overflow-visible flex items-center justify-center border-b border-[var(--ds-border)]"
+            :style="{
+              backgroundColor: resolveCarColorHex(car.color),
+              backgroundImage: 'radial-gradient(circle at 30% 25%, rgba(255,255,255,0.22), transparent 65%)'
+            }"
+          >
+            <CarBrandLogo
+              :brand="car.brand"
+              :logoUrl="car.logoMode === 'name' ? '' : (car.logoUrl || getBrandLogoUrl(car.brand))"
+              :nameOnly="car.logoMode === 'name'"
+              :colorClass="isLightHex(resolveCarColorHex(car.color)) ? 'text-slate-900' : 'text-white'"
+              class="drop-shadow-sm"
+            />
+
+            <div class="absolute top-3 left-3">
+              <Badge :variant="getStatusBadge(car).variant">
+                {{ getStatusBadge(car).label }}
+              </Badge>
+            </div>
+
+            <div class="absolute top-3 right-3 flex items-center gap-1.5">
+              <button
+                v-if="authStore.isSuperAdmin"
+                type="button"
+                @click.stop="openLogoModal(car)"
+                class="w-8 h-8 rounded-[10px] bg-white/90 hover:bg-[#059669] text-[var(--ds-text)] hover:text-white flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                title="Modifier le logo"
+              >
+                <ImagePlus class="w-4 h-4 stroke-[1.5]" />
+              </button>
+
+              <button
+                v-if="authStore.isSuperAdmin"
+                type="button"
+                @click.stop="toggleCarColorPicker(car._id)"
+                class="w-8 h-8 rounded-[10px] bg-white/90 hover:bg-[var(--ds-primary)] text-[var(--ds-text)] hover:text-white flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                title="Changer la couleur"
+              >
+                <Loader2 v-if="updatingColorId === car._id" class="w-4 h-4 animate-spin" />
+                <Palette v-else class="w-4 h-4 stroke-[1.5]" />
+              </button>
+
+              <button
+                v-if="authStore.isAdmin"
+                type="button"
+                @click.stop="deleteCar(car)"
+                class="w-8 h-8 rounded-[10px] bg-white/90 hover:bg-[var(--ds-rose)] text-[var(--ds-text-secondary)] hover:text-white flex items-center justify-center shadow-sm opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
+                title="Supprimer"
+              >
+                <Trash class="w-4 h-4 stroke-[1.5]" />
+              </button>
+            </div>
+
+            <!-- Super Admin Color Picker Popover -->
+            <div
+              v-if="authStore.isSuperAdmin && activeColorPickerCarId === car._id"
+              @click.stop
+              class="absolute top-12 right-3 z-30 w-52 p-3 rounded-[16px] bg-[var(--ds-surface)] shadow-[var(--ds-shadow-overlay)] border border-[var(--ds-border)] space-y-2.5"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-[12px] font-semibold text-[var(--ds-text)]">Couleur véhicule</span>
+                <button type="button" @click="activeColorPickerCarId = null" class="text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] cursor-pointer">
+                  <X class="w-4 h-4" />
+                </button>
+              </div>
+              <div class="grid grid-cols-7 gap-1.5">
+                <button
+                  v-for="preset in CAR_COLOR_PRESETS"
+                  :key="preset.label"
+                  type="button"
+                  @click="updateCarColor(car, preset.label)"
+                  :title="preset.label"
+                  :style="{ backgroundColor: preset.hex }"
+                  :class="[
+                    'w-5 h-5 rounded-full border transition-transform hover:scale-110 cursor-pointer',
+                    (car.color || '').toLowerCase() === preset.label.toLowerCase() ? 'ring-2 ring-[var(--ds-primary)] ring-offset-1 border-white' : 'border-slate-300'
+                  ]"
+                />
+              </div>
+              <label class="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--ds-border)] text-[12px] text-[var(--ds-text-secondary)] cursor-pointer">
+                <span>Personnalisée :</span>
+                <input
+                  type="color"
+                  :value="resolveCarColorHex(car.color)"
+                  @change="updateCarColor(car, ($event.target as HTMLInputElement).value)"
+                  class="w-7 h-5 rounded cursor-pointer border border-[var(--ds-border)] bg-transparent p-0"
+                />
+              </label>
+            </div>
+          </div>
+
+          <!-- Card Body -->
+          <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+            <div>
+              <h3 class="font-semibold text-[var(--ds-text)] group-hover:text-[var(--ds-primary)] transition-colors text-[15px] leading-snug truncate">
+                {{ car.brand }} {{ car.model }}
+              </h3>
+              <div class="flex items-center gap-2 mt-1.5 flex-wrap">
+                <span class="text-[12px] font-medium text-[var(--ds-text)] bg-[#F4F5FB] px-2 py-0.5 rounded-[6px] ds-num">
+                  {{ car.matricule || 'Non renseigné' }}
+                </span>
+                <span class="text-[12px] text-[var(--ds-text-secondary)]">
+                  {{ (car.carburant || 'Essence').replace(/essance/i, 'Essence') }}
+                </span>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-[var(--ds-border)] flex items-center justify-between">
+              <div>
+                <span class="text-[11px] text-[var(--ds-text-secondary)] block">Kilométrage</span>
+                <span class="text-[13px] font-semibold text-[var(--ds-text)] ds-num">{{ car.mileage }} km</span>
+              </div>
+              <div class="text-right">
+                <span class="text-[11px] text-[var(--ds-text-secondary)] block">Tarif / jour</span>
+                <span class="text-[15px] font-bold text-[var(--ds-primary)] ds-num font-['Plus_Jakarta_Sans',sans-serif]">{{ car.dailyRate }} <span class="text-[11px] font-medium text-[var(--ds-text-secondary)]">TND</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- Main Table Card (Glass Design) -->
-    <Card class="border border-slate-200/70 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.07)] bg-white/95 backdrop-blur-2xl overflow-hidden rounded-[2.5rem]">
+    <!-- Main Table Card (Lines Design) -->
+    <Card v-else class="overflow-hidden ds-card-enter" style="--stagger: 3">
       <CardContent class="p-0">
         <div class="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow class="bg-slate-50/50 border-b border-slate-100">
-                <TableHead class="pl-10 py-6 text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">VÉHICULE &amp; MODÈLE</TableHead>
-                <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">MATRICULE / COULEUR</TableHead>
-                <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">AGENCE</TableHead>
-                <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase text-center">KM / ÉTAT</TableHead>
-                <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase text-center">TARIF JOURNALIER</TableHead>
-                <TableHead class="text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase text-center">STATUT</TableHead>
-                <TableHead v-if="authStore.isAdmin" class="pr-10 text-right text-slate-400 font-black text-[9px] tracking-[0.3em] uppercase">GESTION</TableHead>
+              <TableRow class="hover:bg-transparent">
+                <TableHead class="pl-5">Véhicule</TableHead>
+                <TableHead>Matricule &amp; Couleur</TableHead>
+                <TableHead>Agence</TableHead>
+                <TableHead class="text-center">Kilométrage</TableHead>
+                <TableHead class="text-center">Tarif / jour</TableHead>
+                <TableHead class="text-center">Statut</TableHead>
+                <TableHead v-if="authStore.isAdmin" class="pr-5 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              <TableRow 
-                v-for="car in paginatedCars" 
+              <TableRow
+                v-for="car in paginatedCars"
                 :key="car._id"
                 @click="router.push(`/cars/${car._id}`)"
-                class="group border-b border-slate-100/80 transition-all duration-300 cursor-pointer hover:bg-indigo-50/30 relative"
+                class="cursor-pointer"
               >
-                <TableCell class="pl-10 py-7">
-                  <div class="flex flex-col gap-1">
-                    <span class="font-black text-slate-900 group-hover:text-indigo-600 transition-colors tracking-tight text-base uppercase italic">{{ car.brand }} {{ car.model }}</span>
-                    <span class="text-[9px] font-black text-indigo-400/80 uppercase tracking-widest leading-none">Dernière Maintenance: {{ formatDate(car.departureDate) }}</span>
+                <TableCell class="pl-5">
+                  <div class="min-w-0">
+                    <p class="font-semibold text-[var(--ds-text)] text-[14px]">{{ car.brand }} {{ car.model }}</p>
+                    <p class="text-[12px] text-[var(--ds-text-secondary)] ds-num">Dernière maintenance : {{ formatDate(car.departureDate) }}</p>
                   </div>
                 </TableCell>
-                
+
                 <TableCell>
-                  <div class="flex flex-col gap-1">
-                    <span class="text-[11px] font-mono font-black text-slate-900 bg-slate-100 px-2 py-0.5 rounded-md w-fit tabular-nums">{{ car.matricule }}</span>
-                    <div class="flex items-center gap-1.5 text-[9px] font-black uppercase tracking-widest text-slate-400 pl-0.5">
-                      <span>{{ car.color || 'N/A' }}</span>
-                      <span class="text-slate-300">&bull;</span>
-                      <span class="text-indigo-600 font-bold">{{ car.carburant || 'Essance' }}</span>
+                  <div class="space-y-1">
+                    <span class="text-[12px] font-medium text-[var(--ds-text)] bg-[#F4F5FB] px-2 py-0.5 rounded-[6px] inline-block ds-num">{{ car.matricule || 'Non renseigné' }}</span>
+                    <div class="flex items-center gap-1.5 text-[12px] text-[var(--ds-text-secondary)]">
+                      <span class="w-2.5 h-2.5 rounded-full border border-[var(--ds-border)] shrink-0" :style="{ backgroundColor: resolveCarColorHex(car.color) }"></span>
+                      <span>{{ car.color || 'Non renseigné' }} · {{ (car.carburant || 'Essence').replace(/essance/i, 'Essence') }}</span>
                     </div>
                   </div>
                 </TableCell>
 
                 <TableCell>
-                  <span class="text-[10px] font-black text-slate-500 uppercase tracking-widest">{{ car.agence?.name || '—' }}</span>
+                  <span class="text-[13px] text-[var(--ds-text-secondary)]">{{ car.agence?.name || 'Non renseigné' }}</span>
                 </TableCell>
 
                 <TableCell class="text-center">
-                  <div class="flex flex-col items-center">
-                    <span class="text-sm font-black text-slate-900 group-hover:scale-110 transition-transform duration-500 tabular-nums">{{ car.mileage }} <span class="text-[9px] text-slate-400/80">KM</span></span>
-                    <div v-if="car.nextTechnicalVisitDate" class="flex items-center gap-1 mt-1">
-                       <div class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></div>
-                       <span class="text-[8px] font-black text-rose-500 uppercase tracking-tighter">Prochaine Visite: {{ formatDate(car.nextTechnicalVisitDate) }}</span>
-                    </div>
-                  </div>
+                  <span class="text-[13px] font-semibold text-[var(--ds-text)] ds-num">{{ car.mileage }} km</span>
+                  <p v-if="car.nextTechnicalVisitDate" class="text-[11px] text-[var(--ds-amber)] ds-num mt-0.5">
+                    Visite : {{ formatDate(car.nextTechnicalVisitDate) }}
+                  </p>
                 </TableCell>
 
-                <TableCell class="text-center font-black text-slate-900 text-lg tracking-tighter tabular-nums">
-                  {{ car.dailyRate }} <span class="text-[10px] text-slate-400 uppercase font-bold ml-0.5 tracking-widest font-mono">TND</span>
+                <TableCell class="text-center font-semibold text-[var(--ds-text)] ds-num">
+                  {{ car.dailyRate }} <span class="text-[12px] font-normal text-[var(--ds-text-secondary)]">TND</span>
                 </TableCell>
 
                 <TableCell class="text-center">
-                  <Badge 
-                    :class="['text-[9px] font-black tracking-[0.15em] px-3 py-1 rounded-full border-2 flex items-center gap-1.5 w-fit mx-auto transition-all duration-500 group-hover:shadow-lg', getStatusBadge(car).class]"
-                  >
+                  <Badge :variant="getStatusBadge(car).variant">
                     {{ getStatusBadge(car).label }}
                   </Badge>
                 </TableCell>
 
-                <TableCell v-if="authStore.isAdmin" class="pr-10 text-right">
-                  <div class="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all translate-x-4 group-hover:translate-x-0 duration-300">
-                    <Button 
-                      variant="secondary" 
+                <TableCell v-if="authStore.isAdmin" class="pr-5 text-right">
+                  <div class="flex justify-end gap-1.5">
+                    <Button
+                      variant="secondary"
                       size="icon" 
                       @click.stop="deleteCar(car)"
                       class="h-10 w-10 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors border border-transparent hover:border-rose-100"
@@ -982,6 +1268,13 @@ const getStatusBadge = (car: any) => {
       variant="danger"
       :loading="submitting"
       @confirm="executeDelete"
+    />
+    <!-- Super Admin: Cloudinary Car Brand Logo Picker Modal -->
+    <CarLogoPickerModal
+      v-model:open="showLogoModal"
+      :car="logoTargetCar"
+      :brandLogos="brandLogos"
+      @updated="onLogoUpdated"
     />
   </div>
 </template>

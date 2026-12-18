@@ -1,358 +1,546 @@
 <template>
-  <div class="availability-container space-y-8 p-6 sm:p-8 lg:p-10 max-w-7xl mx-auto">
+  <div class="space-y-6">
     <!-- 1. Header Section -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-5">
-      <div class="space-y-1">
-        <div class="flex items-center gap-3">
-          <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/20">
-            <Search class="w-6 h-6 stroke-[2.2]" />
-          </div>
-          <div>
-            <h1 class="text-2xl sm:text-3xl font-black uppercase tracking-tight text-slate-900">
-              Planificateur <span class="text-indigo-600">Disponibilité</span>
-            </h1>
-            <p class="text-[10px] uppercase tracking-widest font-bold text-slate-400">
-              Recherche temps réel & réservation instantanée selon les dates
-            </p>
-          </div>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+          <Search class="w-5 h-5 stroke-[1.75]" />
+        </div>
+        <div>
+          <h1 class="ds-page-title">Disponibilité</h1>
+          <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+            Recherche en temps réel et réservation selon les dates
+          </p>
         </div>
       </div>
 
       <div v-if="reservationStep > 0" class="flex gap-2">
-        <Button variant="outline" size="sm" @click="reservationStep = 0" class="h-11 px-5 rounded-xl font-black uppercase text-[10px] tracking-widest gap-2 bg-white shadow-xs hover:bg-slate-50 transition-all">
-          <ChevronLeft class="w-4 h-4" /> Retour à la Recherche
+        <Button variant="secondary" size="sm" @click="reservationStep = 0">
+          <ChevronLeft class="w-4 h-4 stroke-[1.5]" /> Retour à la recherche
         </Button>
       </div>
     </div>
 
     <!-- Main Workflow Card -->
-    <Card class="border border-slate-200/70 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.07)] bg-white/95 backdrop-blur-2xl rounded-[2.5rem] overflow-hidden">
-      <CardContent class="p-8">
+    <Card class="overflow-hidden ds-card-enter" style="--stagger: 1">
+      <CardContent class="p-5 sm:p-6">
         <!-- Step 0: Search & Selection -->
-        <div v-if="reservationStep === 0" class="space-y-10 animate-in fade-in slide-in-from-top-2 duration-500">
-          <!-- Search Form -->
-          <div class="flex flex-wrap items-end gap-4 bg-slate-50/80 p-8 rounded-[2.5rem] border border-slate-100 shadow-inner">
-            <div class="space-y-2 flex-1 min-w-[280px]">
-              <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Date de Départ</label>
-              <div class="flex gap-2">
-                <Input type="date" v-model="availabilitySearch.startDate" class="h-12 rounded-xl border-slate-200 bg-white flex-1" />
-                <Input type="time" v-model="availabilitySearch.startTime" class="h-12 rounded-xl w-28 border-slate-200 bg-white" />
+        <div v-if="reservationStep === 0" class="space-y-6">
+          <!-- Date, Price & Bureau de Change Top Grid -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <!-- Left: Date Begin, Date End, Days & Total Price Card -->
+            <div class="lg:col-span-8 rounded-[20px] bg-[#F4F5FB] p-5 flex flex-col justify-between gap-4">
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+                <div class="sm:col-span-5 space-y-1.5">
+                  <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Date de départ</label>
+                  <div class="flex gap-2">
+                    <Input type="date" v-model="availabilitySearch.startDate" class="flex-1" />
+                    <Input type="time" v-model="availabilitySearch.startTime" class="w-26" />
+                  </div>
+                </div>
+                <div class="sm:col-span-2 space-y-1.5">
+                  <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Jours</label>
+                  <Input type="number" v-model.number="availabilitySearch.days" min="1" class="font-semibold ds-num text-center" />
+                </div>
+                <div class="sm:col-span-5 space-y-1.5">
+                  <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Date de retour</label>
+                  <div class="flex gap-2">
+                    <Input type="date" v-model="availabilitySearch.endDate" disabled class="bg-[#E8EAF2]/60 text-[var(--ds-text-secondary)] flex-1" />
+                    <Input type="time" v-model="availabilitySearch.endTime" disabled class="w-26 bg-[#E8EAF2]/60 text-[var(--ds-text-secondary)]" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Price Summary Strip -->
+              <div class="pt-4 border-t border-[var(--ds-border)] flex flex-wrap items-center justify-between gap-4">
+                <div class="flex flex-wrap items-center gap-6">
+                  <div>
+                    <span class="text-[12px] text-[var(--ds-text-secondary)] block">Durée</span>
+                    <span class="text-[16px] font-semibold text-[var(--ds-text)] ds-num">
+                      {{ availabilitySearch.days }} jour{{ availabilitySearch.days > 1 ? 's' : '' }}
+                    </span>
+                  </div>
+                  <div>
+                    <span class="text-[12px] text-[var(--ds-text-secondary)] block">Tarif / jour</span>
+                    <span class="text-[16px] font-semibold text-[var(--ds-text)] ds-num">
+                      {{ selectedCar ? `${overriddenDailyPrice} TND` : 'Sélectionnez un véhicule' }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                  <div class="text-right">
+                    <span class="text-[12px] text-[var(--ds-text-secondary)] block">Prix total estimé</span>
+                    <span class="text-[24px] font-bold text-[var(--ds-primary)] ds-num font-['Plus_Jakarta_Sans',sans-serif] leading-tight">
+                      {{ totalStayTnd.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) }}
+                      <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">TND</span>
+                    </span>
+                  </div>
+                  <Loader2 v-if="searching" class="w-5 h-5 text-[var(--ds-primary)] animate-spin shrink-0" />
+                  <Badge v-else variant="green">Temps réel</Badge>
+                </div>
               </div>
             </div>
-            <div class="space-y-2 flex-1 min-w-[140px]">
-              <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Durée (Jours)</label>
-              <Input type="number" v-model="availabilitySearch.days" min="1" class="h-12 rounded-xl border-slate-200 font-bold bg-white" />
-            </div>
-            <div class="space-y-2 flex-1 min-w-[280px]">
-              <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Retour (Heure Verrouillée)</label>
-              <div class="flex gap-2">
-                <Input type="date" v-model="availabilitySearch.endDate" disabled class="h-12 rounded-xl bg-slate-100/50 border-slate-100 italic text-slate-400 flex-1" />
-                <Input type="time" v-model="availabilitySearch.endTime" disabled class="h-12 rounded-xl w-28 bg-slate-100/50 border-slate-100 text-slate-400 font-medium" />
+
+            <!-- Right: Bureau de Change Box -->
+            <div class="lg:col-span-4 rounded-[20px] bg-[var(--ds-surface)] border border-[var(--ds-border)] p-5 flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <div class="w-9 h-9 rounded-[10px] bg-[#ECFDF5] text-[#059669] flex items-center justify-center shrink-0">
+                    <ArrowRightLeft class="w-4 h-4 stroke-[1.75]" />
+                  </div>
+                  <div class="min-w-0">
+                    <h3 class="text-[14px] font-semibold text-[var(--ds-text)] truncate">Bureau de change</h3>
+                    <p class="text-[11px] text-[var(--ds-text-secondary)] truncate">{{ ratesSource }}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  @click="loadChangeBoxRates"
+                  :disabled="loadingRates"
+                  class="w-8 h-8 rounded-[10px] bg-[#F4F5FB] hover:bg-[#E8EAF2] text-[var(--ds-text-secondary)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  title="Actualiser les cours"
+                >
+                  <RefreshCw :class="['w-3.5 h-3.5', loadingRates ? 'animate-spin' : '']" />
+                </button>
               </div>
-            </div>
-            <div class="flex items-center justify-center h-12">
-              <Loader2 v-if="searching" class="w-6 h-6 text-indigo-600 animate-spin" />
-              <div v-else class="flex flex-col items-center">
-                <span class="text-[8px] font-black text-emerald-500 uppercase tracking-widest">Mise à jour en direct</span>
-                <div class="flex gap-1 mt-1">
-                  <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
-                  <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse delay-75"></div>
-                  <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse delay-150"></div>
+
+              <!-- Source currency selector + amount input -->
+              <div class="flex items-center gap-2">
+                <select
+                  v-model="changeBoxSource"
+                  class="h-9 px-2.5 rounded-[12px] border border-[var(--ds-border)] bg-[#F4F5FB] text-[13px] font-semibold text-[var(--ds-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)] cursor-pointer shrink-0"
+                  title="Choisir la devise à convertir"
+                >
+                  <option value="TND">TND</option>
+                  <option value="EUR">EUR</option>
+                  <option value="USD">USD</option>
+                  <option value="GBP">GBP</option>
+                  <option value="CHF">CHF</option>
+                </select>
+                <Input
+                  type="number"
+                  v-model.number="changeBoxCustomAmount"
+                  min="0"
+                  step="any"
+                  :placeholder="changeBoxSource === 'TND' && totalStayTnd > 0 ? `Total : ${totalStayTnd}` : 'Montant...'"
+                  class="h-9 text-[13px] ds-num flex-1"
+                />
+              </div>
+
+              <!-- Converted Change Box Rows -->
+              <div class="grid grid-cols-2 gap-2">
+                <div
+                  v-for="item in changeBoxDisplay"
+                  :key="item.code"
+                  @click="copyChangeAmount(item.code, item.value)"
+                  class="p-2.5 rounded-[12px] bg-[#F4F5FB] hover:bg-[#ECEEF8] transition-colors cursor-pointer flex flex-col justify-between"
+                  :title="item.rateHint + ' · Cliquer pour copier'"
+                >
+                  <div class="flex items-center justify-between text-[11px] text-[var(--ds-text-secondary)]">
+                    <span class="font-semibold text-[var(--ds-text)]">{{ item.code }}</span>
+                    <span class="ds-num">{{ item.rateShort }}</span>
+                  </div>
+                  <div class="flex items-center justify-between mt-1">
+                    <span class="text-[14px] font-bold text-[var(--ds-text)] ds-num font-['Plus_Jakarta_Sans',sans-serif]">
+                      {{ item.value.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ item.symbol }}
+                    </span>
+                    <Check v-if="copiedChangeCode === item.code" class="w-3.5 h-3.5 text-[#059669]" />
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
           <!-- Results Area -->
-          <div v-if="searched" class="grid grid-cols-1 lg:grid-cols-2 gap-10">
-            <!-- Car Grid -->
-            <div class="space-y-6">
-              <div class="flex flex-col gap-4">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-xs font-black text-slate-900 uppercase tracking-[0.2em] flex items-center gap-3">
-                    Véhicules Disponibles 
-                    <Badge variant="outline" class="h-5 px-2 rounded-lg border-indigo-100 text-indigo-600">{{ filteredAvailableCars.length }}</Badge>
-                  </h3>
-                </div>
-                <!-- Car Search Bar -->
-                <div class="relative group">
-                  <Input v-model="carQuery" placeholder="Rechercher un modèle ou matricule..." class="h-12 bg-white border-slate-100 rounded-xl font-bold pl-11 focus:ring-4 focus:ring-indigo-600/5 transition-all shadow-sm" />
-                  <Search class="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300 group-focus-within:text-indigo-400 transition-colors" />
-                </div>
-              </div>
+          <div v-if="searched" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Car List / Grid -->
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="ds-section-title flex items-center gap-2">
+                  Véhicules disponibles
+                  <Badge variant="default" class="ds-num">{{ filteredAvailableCars.length }}</Badge>
+                </h3>
 
-              <div class="flex flex-col gap-4 max-h-[600px] overflow-y-auto no-scrollbar pr-2 py-1">
-                <!-- Skeletons only when first searching and no cars loaded -->
-                <template v-if="searching && availableCars.length === 0">
-                  <div 
-                    v-for="i in 4" 
-                    :key="'avail-skel-' + i"
-                    class="p-4 rounded-2xl border-2 border-slate-100 bg-white/60 animate-pulse flex items-center gap-5"
+                <!-- View Mode Toggle: Lignes / Grille -->
+                <div class="inline-flex items-center gap-1 p-1 bg-[#F4F5FB] rounded-[12px] shrink-0">
+                  <button
+                    type="button"
+                    @click="setCarViewMode('lines')"
+                    :class="[
+                      'px-2.5 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer',
+                      carViewMode === 'lines' ? 'bg-[var(--ds-surface)] text-[var(--ds-primary)] shadow-xs' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
+                    ]"
+                    title="Affichage en lignes"
                   >
-                    <div class="w-20 h-20 rounded-2xl bg-slate-200/70 shrink-0"></div>
-                    <div class="flex-1 space-y-2">
-                      <div class="h-4 bg-slate-200/70 rounded-md w-3/4"></div>
-                      <div class="h-3 bg-slate-100 rounded-md w-1/2"></div>
-                    </div>
-                    <div class="w-16 h-8 bg-slate-200/70 rounded-lg"></div>
-                  </div>
-                </template>
-
-                <!-- Empty state when not searching -->
-                <div 
-                  v-else-if="!searching && filteredAvailableCars.length === 0" 
-                  class="py-12 flex flex-col items-center justify-center text-center opacity-40 space-y-3"
-                >
-                  <CarIcon class="w-12 h-12 stroke-1 text-slate-400" />
-                  <p class="text-xs font-black uppercase tracking-widest text-slate-500">Aucun véhicule disponible</p>
-                  <p class="text-[10px] text-slate-400">Modifiez les dates ou les critères de recherche</p>
-                </div>
-
-                <!-- Car List -->
-                <div 
-                  v-else
-                  v-for="car in filteredAvailableCars" 
-                  :key="car._id"
-                  @click="selectedCar = car"
-                  :class="[
-                    'group p-4 rounded-2xl border-2 transition-all duration-300 cursor-pointer flex items-center gap-5 relative overflow-hidden hover-lift',
-                    selectedCar?._id === car._id ? 'border-indigo-600 bg-indigo-50/50 shadow-xl shadow-indigo-600/15' : 'border-slate-100 bg-white/90 hover:border-indigo-200 hover:shadow-lg hover:shadow-indigo-500/5'
-                  ]"
-                >
-                  <div class="w-20 h-20 rounded-2xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 group-hover:scale-105 transition-transform flex items-center justify-center p-1">
-                    <img v-if="car.images?.[0]" :src="getImageUrl(car.images[0])" class="w-full h-full object-cover rounded-xl" />
-                    <CarIcon v-else class="w-10 h-10 text-slate-200" />
-                  </div>
-                  
-                  <div class="flex-1 min-w-0">
-                    <h4 class="font-black text-slate-900 uppercase text-sm italic truncate">{{ car.brand }} {{ car.model }}</h4>
-                    <div class="flex items-center gap-3 mt-1">
-                      <span class="text-[10px] font-black text-indigo-400 uppercase tracking-widest">{{ car.matricule }}</span>
-                      <span class="w-1 h-1 rounded-full bg-slate-200"></span>
-                      <span class="text-[10px] font-bold text-slate-400 uppercase">{{ car.carburant || car.fuelType || 'ESSANCE' }}</span>
-                    </div>
-                  </div>
-
-                  <div class="flex flex-col items-end gap-1 shrink-0">
-                    <span class="text-[8px] font-black text-slate-400 uppercase tracking-widest">Prix/Jour</span>
-                    <div class="flex items-baseline gap-1">
-                      <span class="text-xl font-black text-slate-900 italic tabular-nums">{{ car.dailyRate || car.dailyPrice }}</span>
-                      <span class="text-[9px] font-black text-slate-400 uppercase">TND</span>
-                    </div>
-                  </div>
-
-                  <div v-if="selectedCar?._id === car._id" class="absolute left-0 top-0 bottom-0 w-1 bg-indigo-600"></div>
+                    <List class="w-3.5 h-3.5 stroke-[1.75]" />
+                    <span>Lignes</span>
+                  </button>
+                  <button
+                    type="button"
+                    @click="setCarViewMode('grid')"
+                    :class="[
+                      'px-2.5 py-1.5 rounded-[8px] text-[12px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer',
+                      carViewMode === 'grid' ? 'bg-[var(--ds-surface)] text-[var(--ds-primary)] shadow-xs' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
+                    ]"
+                    title="Affichage en grille"
+                  >
+                    <LayoutGrid class="w-3.5 h-3.5 stroke-[1.75]" />
+                    <span>Grille</span>
+                  </button>
                 </div>
               </div>
-            </div>
 
-            <!-- Selection Details -->
-            <div class="space-y-8 lg:border-l lg:pl-10 border-slate-100">
-              <div v-if="selectedCar" class="space-y-8 animate-in fade-in slide-in-from-right-4 duration-700">
-                <div class="flex items-center gap-6">
-                  <div class="w-24 h-24 rounded-3xl bg-indigo-50 flex items-center justify-center p-2 border border-indigo-100 shadow-inner">
-                    <img v-if="selectedCar.images?.[0]" :src="getImageUrl(selectedCar.images[0])" class="w-full h-full object-contain" />
-                    <CarIcon v-else class="w-10 h-10 text-indigo-200" />
-                  </div>
-                  <div>
-                    <h3 class="text-2xl font-black text-slate-900 uppercase italic tracking-tighter">{{ selectedCar.brand }} {{ selectedCar.model }}</h3>
-                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mt-1">Spécifications du Véhicule</p>
-                    <div class="flex gap-2 mt-4">
-                      <Badge variant="outline" class="rounded-lg uppercase text-[8px] font-black border-slate-200 text-slate-400">{{ selectedCar.carburant || selectedCar.fuelType || 'Essance' }}</Badge>
-                      <Badge variant="outline" class="rounded-lg uppercase text-[8px] font-black border-slate-200 text-slate-400">{{ selectedCar.transmission || 'Manuelle' }}</Badge>
+              <!-- Car Search Bar -->
+              <div class="relative">
+                <Input v-model="carQuery" placeholder="Rechercher un modèle ou matricule..." class="pl-10" />
+                <Search class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--ds-text-secondary)]" />
+              </div>
+
+              <div class="max-h-[560px] overflow-y-auto pr-1">
+                <!-- Skeletons -->
+                <div v-if="searching && availableCars.length === 0" class="flex flex-col gap-3">
+                  <div
+                    v-for="i in 4"
+                    :key="'avail-skel-' + i"
+                    class="p-4 rounded-[16px] bg-[#F4F5FB] animate-pulse flex items-center gap-4"
+                  >
+                    <div class="w-16 h-16 rounded-[12px] bg-[#E8EAF2] shrink-0"></div>
+                    <div class="flex-1 space-y-2">
+                      <div class="h-4 bg-[#E8EAF2] rounded w-3/4"></div>
+                      <div class="h-3 bg-[#E8EAF2] rounded w-1/2"></div>
                     </div>
                   </div>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
-                  <div class="space-y-2">
-                    <label class="text-[10px] font-black text-indigo-600 uppercase tracking-widest ml-1">Prix Journalier (Ajustable)</label>
-                    <div class="relative group">
-                      <Input type="number" v-model.number="overriddenDailyPrice" class="h-14 bg-white rounded-xl border-slate-200 font-black text-xl pl-12 text-indigo-600 shadow-sm transition-all focus:ring-4 focus:ring-indigo-600/5" />
-                      <DollarSign class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-indigo-300 group-hover:text-indigo-500" />
-                      <span class="absolute right-4 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-300 uppercase">TND</span>
-                    </div>
-                  </div>
-                  <div class="space-y-2">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Total Séjour ({{ availabilitySearch.days }}j)</label>
-                    <div class="h-14 bg-indigo-600 rounded-xl flex items-center justify-center border border-indigo-500 shadow-lg shadow-indigo-600/20">
-                      <span class="text-xl font-black text-white tabular-nums italic">{{ (overriddenDailyPrice * availabilitySearch.days).toLocaleString() }} <span class="text-xs not-italic text-indigo-200 ml-1">TND</span></span>
-                    </div>
-                  </div>
+                <!-- Empty state -->
+                <div
+                  v-else-if="!searching && filteredAvailableCars.length === 0"
+                  class="py-10 flex flex-col items-center justify-center text-center rounded-[16px] border border-dashed border-[var(--ds-border)]"
+                >
+                  <CarIcon class="w-8 h-8 stroke-[1.5] text-[var(--ds-text-secondary)] mb-2" />
+                  <p class="text-[14px] font-medium text-[var(--ds-text)]">Aucun véhicule disponible</p>
+                  <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">Modifiez les dates ou les critères de recherche</p>
+                </div>
 
-                  <!-- Multi-Currency Display -->
-                  <div class="col-span-2 space-y-3">
-                    <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Équivalents Devises</label>
-                    <div class="grid grid-cols-3 gap-3">
-                      <div v-for="res in convertedValues" :key="res.label" class="p-3 bg-white border border-slate-100 rounded-2xl flex flex-col items-center justify-center shadow-sm">
-                        <span class="text-[8px] text-slate-400 font-black uppercase tracking-widest">{{ res.label }}</span>
-                        <span class="text-xs font-black text-slate-700 tabular-nums">{{ res.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ res.symbol }}</span>
+                  <!-- Grid Mode -->
+                <div v-else-if="carViewMode === 'grid'" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div
+                    v-for="car in filteredAvailableCars"
+                    :key="'grid-' + car._id"
+                    @click="selectedCar = car"
+                    :class="[
+                      'p-3.5 rounded-[16px] border transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3',
+                      selectedCar?._id === car._id
+                        ? 'border-[var(--ds-primary)] bg-[#EEF0FF]/60'
+                        : 'border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F4F5FB]'
+                    ]"
+                  >
+                    <div
+                      class="h-28 rounded-[12px] overflow-hidden flex items-center justify-center p-3 border border-[var(--ds-border)]"
+                      :style="{ backgroundColor: resolveCarColorHex(car.color) }"
+                    >
+                      <CarBrandLogo
+                        :brand="car.brand"
+                        :logoUrl="car.logoMode === 'name' ? '' : (car.logoUrl || getBrandLogoUrl(car.brand))"
+                        :logoMode="car.logoMode || 'auto'"
+                        :colorClass="isLightHex(resolveCarColorHex(car.color)) ? 'text-slate-900' : 'text-white'"
+                        sizeClass="w-16 h-16"
+                      />
+                    </div>
+                    <div class="min-w-0">
+                      <div class="flex items-center justify-between gap-2">
+                        <h4 class="font-semibold text-[var(--ds-text)] text-[14px] truncate">{{ car.brand }} {{ car.model }}</h4>
+                        <span
+                          v-if="car.color"
+                          class="inline-flex items-center gap-1 text-[11px] text-[var(--ds-text-secondary)] shrink-0"
+                          :title="car.color"
+                        >
+                          <span class="w-2.5 h-2.5 rounded-full border border-[var(--ds-border)]" :style="{ backgroundColor: resolveCarColorHex(car.color) }"></span>
+                        </span>
+                      </div>
+                      <div class="flex items-center justify-between gap-2 mt-1.5">
+                        <span class="text-[12px] font-medium text-[var(--ds-primary)] ds-num truncate">{{ car.matricule || 'Non renseigné' }}</span>
+                        <span class="text-[14px] font-bold text-[var(--ds-text)] ds-num font-['Plus_Jakarta_Sans',sans-serif] shrink-0">
+                          {{ car.dailyRate || car.dailyPrice }} <span class="text-[11px] font-medium text-[var(--ds-text-secondary)]">TND/j</span>
+                        </span>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <Button @click="reservationStep = 1" class="w-full h-16 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-widest rounded-2xl shadow-xl shadow-indigo-600/20 group gap-3 hover-lift active:scale-95">
-                  Assigner le Client <ArrowRight class="w-5 h-5 group-hover:translate-x-2 transition-transform" />
+                <!-- Lines Mode -->
+                <div v-else class="flex flex-col gap-2.5">
+                  <div
+                    v-for="car in filteredAvailableCars"
+                    :key="'line-' + car._id"
+                    @click="selectedCar = car"
+                    :class="[
+                      'p-3.5 rounded-[16px] border transition-all duration-150 cursor-pointer flex items-center gap-4',
+                      selectedCar?._id === car._id
+                        ? 'border-[var(--ds-primary)] bg-[#EEF0FF]/60'
+                        : 'border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F4F5FB]'
+                    ]"
+                  >
+                    <div
+                      class="w-14 h-14 rounded-[12px] overflow-hidden shrink-0 flex items-center justify-center p-1.5 border border-[var(--ds-border)]"
+                      :style="{ backgroundColor: resolveCarColorHex(car.color) }"
+                    >
+                      <CarBrandLogo
+                        :brand="car.brand"
+                        :logoUrl="car.logoMode === 'name' ? '' : (car.logoUrl || getBrandLogoUrl(car.brand))"
+                        :logoMode="car.logoMode || 'auto'"
+                        :colorClass="isLightHex(resolveCarColorHex(car.color)) ? 'text-slate-900' : 'text-white'"
+                        sizeClass="w-9 h-9"
+                      />
+                    </div>
+
+                    <div class="flex-1 min-w-0">
+                      <h4 class="font-semibold text-[var(--ds-text)] text-[14px] truncate">{{ car.brand }} {{ car.model }}</h4>
+                      <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-1 text-[12px] text-[var(--ds-text-secondary)]">
+                        <span class="font-medium text-[var(--ds-primary)] ds-num">{{ car.matricule || 'Non renseigné' }}</span>
+                        <span>·</span>
+                        <span class="inline-flex items-center gap-1">
+                          <span class="w-2.5 h-2.5 rounded-full border border-[var(--ds-border)] shrink-0" :style="{ backgroundColor: resolveCarColorHex(car.color) }"></span>
+                          <span>{{ car.color || 'Non renseigné' }}</span>
+                        </span>
+                        <span>·</span>
+                        <span>{{ (car.carburant || car.fuelType || 'Essence').replace(/essance/i, 'Essence') }}</span>
+                      </div>
+                    </div>
+
+                    <div class="text-right shrink-0">
+                      <span class="text-[11px] text-[var(--ds-text-secondary)] block">Prix / jour</span>
+                      <span class="text-[16px] font-bold text-[var(--ds-text)] ds-num font-['Plus_Jakarta_Sans',sans-serif]">
+                        {{ car.dailyRate || car.dailyPrice }} <span class="text-[12px] font-medium text-[var(--ds-text-secondary)]">TND</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Selection Details -->
+            <div class="lg:border-l lg:pl-6 border-[var(--ds-border)]">
+              <div v-if="selectedCar" class="space-y-5">
+                <div class="flex items-center gap-4">
+                  <div
+                    class="w-20 h-20 rounded-[16px] flex items-center justify-center p-2.5 shrink-0 border border-[var(--ds-border)]"
+                    :style="{ backgroundColor: resolveCarColorHex(selectedCar.color) }"
+                  >
+                    <CarBrandLogo
+                      :brand="selectedCar.brand"
+                      :logoUrl="selectedCar.logoMode === 'name' ? '' : (selectedCar.logoUrl || getBrandLogoUrl(selectedCar.brand))"
+                      :logoMode="selectedCar.logoMode || 'auto'"
+                      :colorClass="isLightHex(resolveCarColorHex(selectedCar.color)) ? 'text-slate-900' : 'text-white'"
+                      sizeClass="w-12 h-12"
+                    />
+                  </div>
+                  <div class="min-w-0">
+                    <h3 class="text-[20px] font-bold text-[var(--ds-text)] truncate">{{ selectedCar.brand }} {{ selectedCar.model }}</h3>
+                    <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">Spécifications du véhicule</p>
+                    <div class="flex flex-wrap gap-2 mt-2.5">
+                      <Badge v-if="selectedCar.color" variant="outline" class="inline-flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full border border-[var(--ds-border)]" :style="{ backgroundColor: resolveCarColorHex(selectedCar.color) }"></span>
+                        {{ selectedCar.color }}
+                      </Badge>
+                      <Badge variant="outline">{{ (selectedCar.carburant || selectedCar.fuelType || 'Essence').replace(/essance/i, 'Essence') }}</Badge>
+                      <Badge variant="outline">{{ selectedCar.transmission || 'Manuelle' }}</Badge>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#F4F5FB] p-4 rounded-[16px]">
+                  <div class="space-y-1.5">
+                    <label class="text-[12px] font-medium text-[var(--ds-primary)]">Prix journalier (ajustable)</label>
+                    <div class="relative">
+                      <Input type="number" v-model.number="overriddenDailyPrice" class="font-semibold text-[16px] pl-10 pr-12 ds-num" />
+                      <DollarSign class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--ds-primary)]" />
+                      <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[12px] font-medium text-[var(--ds-text-secondary)]">TND</span>
+                    </div>
+                  </div>
+                  <div class="space-y-1.5">
+                    <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Total séjour ({{ availabilitySearch.days }}j)</label>
+                    <div class="h-10 rounded-[12px] ds-brand-gradient flex items-center justify-center shadow-[var(--ds-shadow-primary)]">
+                      <span class="text-[16px] font-bold text-white ds-num">{{ (overriddenDailyPrice * availabilitySearch.days).toLocaleString() }} TND</span>
+                    </div>
+                  </div>
+
+                  <!-- Multi-Currency Display -->
+                  <div class="sm:col-span-2 space-y-2">
+                    <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Équivalents devises</label>
+                    <div class="grid grid-cols-3 gap-2.5">
+                      <div v-for="res in convertedValues" :key="res.label" class="p-2.5 bg-[var(--ds-surface)] rounded-[12px] text-center shadow-xs">
+                        <span class="text-[11px] text-[var(--ds-text-secondary)] block">{{ res.label }}</span>
+                        <span class="text-[13px] font-semibold text-[var(--ds-text)] ds-num">{{ res.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ res.symbol }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <Button @click="reservationStep = 1" class="w-full">
+                  Assigner le client <ArrowRight class="w-4 h-4 stroke-[1.75]" />
                 </Button>
               </div>
-              <div v-else class="h-full flex flex-col items-center justify-center text-center p-10 opacity-30">
-                <CarIcon class="w-20 h-20 text-slate-300 mb-6 stroke-1" />
-                <p class="text-[10px] font-black text-slate-900 uppercase tracking-[0.3em]">Aucun Véhicule Sélectionné</p>
-                <p class="text-[9px] font-bold text-slate-400 uppercase italic mt-2">Choisissez une voiture dans la liste à gauche</p>
+              <div v-else class="h-full min-h-[240px] flex flex-col items-center justify-center text-center p-8 rounded-[16px] border border-dashed border-[var(--ds-border)]">
+                <CarIcon class="w-10 h-10 text-[var(--ds-text-secondary)] mb-3 stroke-[1.5]" />
+                <p class="text-[14px] font-semibold text-[var(--ds-text)]">Aucun véhicule sélectionné</p>
+                <p class="text-[12px] text-[var(--ds-text-secondary)] mt-1">Choisissez une voiture dans la liste à gauche</p>
               </div>
             </div>
           </div>
         </div>
 
         <!-- Step 1: Client Assignment -->
-        <div v-else class="space-y-10 animate-in fade-in slide-in-from-right-4 duration-500">
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-10">
+        <div v-else class="space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <!-- Client Search & List -->
-            <div class="space-y-6">
+            <div class="space-y-4">
               <div class="flex items-center justify-between">
-                <div class="space-y-1">
-                  <h3 class="text-xs font-black text-slate-900 uppercase tracking-[0.2em] flex items-center gap-3">Sélection des Clients</h3>
-                  <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Maximum 2 conducteurs autorisés</p>
+                <div>
+                  <h3 class="ds-section-title">Sélection des clients</h3>
+                  <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">Maximum 2 conducteurs autorisés</p>
                 </div>
-                <Button @click="isAddingNewClient = true" variant="outline" class="h-10 px-4 rounded-xl font-black uppercase text-[9px] tracking-widest gap-2 hover:bg-indigo-50 hover:text-indigo-600 border-slate-200">
-                  <UserPlus class="w-4 h-4" /> Nouveau Client
+                <Button @click="isAddingNewClient = true" variant="secondary" size="sm">
+                  <UserPlus class="w-4 h-4 stroke-[1.5]" /> Nouveau client
                 </Button>
               </div>
 
               <div class="relative">
-                <Input v-model="clientQuery" placeholder="Rechercher par Nom, Prénom ou CIN..." class="h-14 bg-slate-50 border-slate-100 rounded-2xl font-bold pl-12 pr-10 focus:ring-4 focus:ring-indigo-600/5 transition-all" />
-                <Search class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-300" />
-                <Loader2 v-if="searchingClients" class="absolute right-4 top-1/2 -translate-y-1/2 w-5 h-5 text-indigo-400 animate-spin" />
+                <Input v-model="clientQuery" placeholder="Rechercher par nom, prénom ou CIN..." class="pl-10 pr-10" />
+                <Search class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--ds-text-secondary)]" />
+                <Loader2 v-if="searchingClients" class="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--ds-primary)] animate-spin" />
               </div>
 
-              <div class="grid grid-cols-1 gap-3 max-h-[400px] overflow-y-auto no-scrollbar pr-2">
-                <div 
-                  v-for="client in clientResults" 
+              <div class="grid grid-cols-1 gap-2.5 max-h-[400px] overflow-y-auto pr-1">
+                <div
+                  v-for="client in clientResults"
                   :key="client._id"
                   @click="toggleClientSelection(client)"
                   :class="[
-                    'p-5 rounded-2xl border-2 transition-all duration-300 cursor-pointer flex items-center justify-between group relative overflow-hidden hover-lift',
-                    selectedClients.some(c => c._id === client._id) ? 'border-indigo-600 bg-indigo-50/50 shadow-lg shadow-indigo-600/10' : 'border-slate-100 bg-white/90 hover:border-indigo-200 shadow-sm hover:shadow-indigo-500/5'
+                    'p-3.5 rounded-[14px] border transition-colors duration-150 cursor-pointer flex items-center justify-between',
+                    selectedClients.some(c => c._id === client._id) ? 'border-[var(--ds-primary)] bg-[#EEF0FF]/60' : 'border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F4F5FB]'
                   ]"
                 >
-                  <div class="flex items-center gap-4">
-                    <div :class="['w-10 h-10 rounded-xl flex items-center justify-center font-black transition-colors', selectedClients.some(c => c._id === client._id) ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-400 group-hover:bg-indigo-50 group-hover:text-indigo-600']">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div :class="['w-9 h-9 rounded-[10px] flex items-center justify-center font-semibold text-[12px] shrink-0', selectedClients.some(c => c._id === client._id) ? 'ds-brand-gradient text-white' : 'bg-[#F4F5FB] text-[var(--ds-text-secondary)]']">
                       {{ client.firstName?.[0] }}{{ client.lastName?.[0] }}
                     </div>
-                    <div class="flex flex-col">
-                      <span class="text-sm font-black text-slate-900 uppercase italic tracking-tight">{{ client.firstName }} {{ client.lastName }}</span>
-                      <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest tabular-nums">{{ client.cin }}</span>
+                    <div class="min-w-0">
+                      <p class="text-[14px] font-medium text-[var(--ds-text)] truncate">{{ client.firstName }} {{ client.lastName }}</p>
+                      <p class="text-[12px] text-[var(--ds-text-secondary)] ds-num">{{ client.cin || 'Non renseigné' }}</p>
                     </div>
                   </div>
-                  <CheckCircle2 v-if="selectedClients.some(c => c._id === client._id)" class="w-5 h-5 text-indigo-600" />
+                  <CheckCircle2 v-if="selectedClients.some(c => c._id === client._id)" class="w-5 h-5 text-[var(--ds-primary)] shrink-0" />
                 </div>
               </div>
             </div>
 
             <!-- Summary & Confirmation -->
-            <div class="space-y-8 lg:border-l lg:pl-10 border-slate-100">
-              <div class="bg-slate-900 rounded-[2.5rem] p-8 text-white space-y-8 shadow-2xl relative overflow-hidden group">
-                <div class="absolute -right-10 -top-10 opacity-10 scale-150 rotate-12 transition-transform group-hover:scale-[1.7]">
-                  <Zap class="w-32 h-32 text-indigo-400" />
+            <div class="lg:border-l lg:pl-6 border-[var(--ds-border)]">
+              <div class="bg-[#12132B] rounded-[20px] p-6 text-white space-y-5 shadow-[var(--ds-shadow-card)]">
+                <div>
+                  <p class="text-[12px] text-[#B4B7D6]">Résumé du dossier</p>
+                  <h4 class="text-[20px] font-bold mt-0.5">{{ selectedCar?.brand }} {{ selectedCar?.model }}</h4>
                 </div>
 
-                <div class="space-y-6 relative z-10">
-                  <div class="space-y-1">
-                    <p class="text-[9px] font-black text-indigo-400 uppercase tracking-[0.3em]">Résumé du Dossier</p>
-                    <h4 class="text-xl font-black italic uppercase tracking-tighter">{{ selectedCar?.brand }} {{ selectedCar?.model }}</h4>
+                <div class="space-y-2.5 text-[13px]">
+                  <div class="flex justify-between items-center text-[#B4B7D6]">
+                    <span>Période</span>
+                    <span class="font-medium text-white ds-num">{{ availabilitySearch.days }} jour(s)</span>
+                  </div>
+                  <div class="flex justify-between items-center text-[#B4B7D6]">
+                    <span>Conducteurs</span>
+                    <span class="font-medium text-white ds-num">{{ selectedClients.length }} sélectionné(s)</span>
                   </div>
 
-                  <div class="flex flex-col gap-3">
-                    <div class="flex justify-between items-center text-slate-400">
-                      <span class="text-[10px] font-black uppercase tracking-widest">Période</span>
-                      <span class="text-xs font-bold text-white tabular-nums italic">{{ availabilitySearch.days }} Jours</span>
-                    </div>
-                    <div class="flex justify-between items-center text-slate-400">
-                      <span class="text-[10px] font-black uppercase tracking-widest">Conducteurs</span>
-                      <span class="text-xs font-bold text-white tabular-nums italic">{{ selectedClients.length }} Sélectionné(s)</span>
-                    </div>
-
-                    <!-- Selected Candidates List -->
-                    <div v-if="selectedClients.length > 0" class="space-y-2 mt-4 pt-4 border-t border-slate-800">
-                      <p class="text-[8px] font-black text-indigo-400 uppercase tracking-widest">Détails des Conducteurs</p>
-                      <div class="space-y-2">
-                        <div v-for="client in selectedClients" :key="client._id" class="flex items-center justify-between bg-white/5 p-3 rounded-xl border border-white/10 group">
-                          <div class="flex items-center gap-3">
-                            <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-[10px] font-black uppercase">
-                              {{ client.firstName?.[0] }}{{ client.lastName?.[0] }}
-                            </div>
-                            <div class="flex flex-col">
-                              <span class="text-[10px] font-black uppercase italic">{{ client.firstName }} {{ client.lastName }}</span>
-                              <span class="text-[8px] text-slate-500 tabular-nums uppercase">{{ client.cin }}</span>
-                            </div>
-                          </div>
-                          <button @click="toggleClientSelection(client)" class="p-2 text-slate-500 hover:text-rose-400 transition-colors opacity-0 group-hover:opacity-100">
-                            <X class="w-4 h-4" />
-                          </button>
+                  <div v-if="selectedClients.length > 0" class="space-y-2 pt-3 border-t border-white/10">
+                    <p class="text-[12px] text-[#B4B7D6]">Conducteurs sélectionnés</p>
+                    <div v-for="client in selectedClients" :key="client._id" class="flex items-center justify-between bg-white/[0.06] p-2.5 rounded-[12px]">
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-8 h-8 rounded-[8px] ds-brand-gradient flex items-center justify-center text-[11px] font-semibold shrink-0">
+                          {{ client.firstName?.[0] }}{{ client.lastName?.[0] }}
+                        </div>
+                        <div class="min-w-0">
+                          <p class="text-[13px] font-medium truncate">{{ client.firstName }} {{ client.lastName }}</p>
+                          <p class="text-[11px] text-[#B4B7D6] ds-num">{{ client.cin }}</p>
                         </div>
                       </div>
-                    </div>
-
-                    <div class="h-px bg-slate-800 w-full my-2" />
-                    <div class="flex justify-between items-end">
-                      <span class="text-[10px] font-black text-indigo-400 uppercase tracking-[0.2em]">Total Net</span>
-                      <span class="text-4xl font-black text-white tabular-nums italic tracking-tighter">{{ (overriddenDailyPrice * availabilitySearch.days).toLocaleString() }} <span class="text-sm not-italic opacity-40 ml-1">TND</span></span>
+                      <button @click="toggleClientSelection(client)" class="p-1.5 text-[#B4B7D6] hover:text-white cursor-pointer">
+                        <X class="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
 
-
-
-                  <Button @click="confirmFinalReservation()" :disabled="creatingReservation || selectedClients.length === 0" class="w-full h-20 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-widest rounded-2xl shadow-xl shadow-indigo-900/50 group gap-4 text-sm mt-4">
-                    <Loader2 v-if="creatingReservation" class="w-5 h-5 animate-spin" />
-                    <CheckCircle2 v-else class="w-5 h-5 group-hover:scale-110 transition-transform" />
-                    {{ creatingReservation ? 'Finalisation...' : 'Valider la Réservation' }}
-                  </Button>
+                  <div class="h-px bg-white/10 w-full my-2" />
+                  <div class="flex justify-between items-end">
+                    <span class="text-[13px] text-[#B4B7D6]">Total net</span>
+                    <span class="text-[28px] font-bold text-white ds-num font-['Plus_Jakarta_Sans',sans-serif]">
+                      {{ (overriddenDailyPrice * availabilitySearch.days).toLocaleString() }}
+                      <span class="text-[13px] font-medium text-[#B4B7D6] ml-1">TND</span>
+                    </span>
+                  </div>
                 </div>
+
+                <Button @click="confirmFinalReservation()" :disabled="creatingReservation || selectedClients.length === 0" class="w-full">
+                  <Loader2 v-if="creatingReservation" class="w-4 h-4 animate-spin" />
+                  <CheckCircle2 v-else class="w-4 h-4 stroke-[1.75]" />
+                  <span>{{ creatingReservation ? 'Finalisation...' : 'Valider la réservation' }}</span>
+                </Button>
               </div>
 
               <!-- New Client Dialog -->
               <Dialog v-model:open="isAddingNewClient">
-                <DialogContent class="sm:max-w-2xl glass-modal border border-white/60 shadow-3xl rounded-[2.5rem] p-10">
+                <DialogContent close-variant="dark" class="sm:max-w-xl rounded-[20px] p-6">
                   <DialogHeader>
-                    <DialogTitle class="text-3xl font-black text-slate-900 uppercase tracking-tight">Nouveau <span class="text-indigo-600 italic">Profil</span></DialogTitle>
-                    <DialogDescription class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Enregistrement d'un nouveau conducteur</DialogDescription>
+                    <div class="flex items-center gap-3">
+                      <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+                        <UserPlus class="w-5 h-5 stroke-[1.75]" />
+                      </div>
+                      <div>
+                        <DialogTitle class="text-[20px] font-bold text-[var(--ds-text)]">Nouveau client</DialogTitle>
+                        <DialogDescription class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">
+                          Enregistrement rapide d’un conducteur
+                        </DialogDescription>
+                      </div>
+                    </div>
                   </DialogHeader>
 
-                  <div class="grid grid-cols-2 gap-6 mt-6">
-                    <div class="space-y-2">
-                      <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Prénom <span class="text-rose-500">*</span></label>
-                      <Input v-model="newClientForm.firstName" placeholder="Ex: Ahmed" class="h-12 bg-slate-50 border-slate-100 rounded-xl" />
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                    <div class="space-y-1.5">
+                      <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Prénom <span class="text-[#E11D48]">*</span></label>
+                      <Input v-model="newClientForm.firstName" placeholder="Ex : Ahmed" />
                     </div>
-                    <div class="space-y-2">
-                      <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Nom <span class="text-rose-500">*</span></label>
-                      <Input v-model="newClientForm.lastName" placeholder="Ex: Ben Ali" class="h-12 bg-slate-50 border-slate-100 rounded-xl" />
+                    <div class="space-y-1.5">
+                      <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">Nom <span class="text-[#E11D48]">*</span></label>
+                      <Input v-model="newClientForm.lastName" placeholder="Ex : Ben Ali" />
                     </div>
-                    <div class="space-y-2">
-                      <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 flex items-center justify-between">
-                        <span>Téléphone <span v-if="!isPhoneDisabled" class="text-rose-500">*</span></span>
-                        <span v-if="isPhoneDisabled" class="text-[9px] font-black text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">Désactivé (000)</span>
+                    <div class="space-y-1.5 sm:col-span-2">
+                      <label class="text-[12px] font-medium text-[var(--ds-text-secondary)] flex items-center justify-between">
+                        <span>Téléphone <span v-if="!isPhoneDisabled" class="text-[#E11D48]">*</span></span>
+                        <Badge v-if="isPhoneDisabled" variant="amber">Désactivé (000)</Badge>
                       </label>
                       <div class="flex gap-2">
                         <CountryCodeSelect v-model="newClientForm.phoneCountryCode" placeholder="Indicatif" />
                         <Input
                           v-model="newClientForm.phone"
                           :disabled="isPhoneDisabled"
-                          :placeholder="isPhoneDisabled ? 'Sans numéro (Non requis)' : '20 123 456'"
-                          class="h-12 bg-slate-50 border-slate-100 rounded-xl flex-1"
-                          :class="isPhoneDisabled ? 'bg-slate-100! text-slate-400! cursor-not-allowed italic font-normal text-xs' : ''"
+                          :placeholder="isPhoneDisabled ? 'Sans numéro (non requis)' : '20 123 456'"
+                          class="flex-1 ds-num"
+                          :class="isPhoneDisabled ? 'bg-[#F4F5FB] text-[var(--ds-text-secondary)] cursor-not-allowed' : ''"
                         />
                       </div>
                     </div>
-                    <div class="space-y-2">
-                      <label class="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">CIN <span class="text-slate-300">(optionnel)</span></label>
-                      <Input v-model="newClientForm.cin" placeholder="Numéro CIN" class="h-12 bg-slate-50 border-slate-100 rounded-xl" />
+                    <div class="space-y-1.5 sm:col-span-2">
+                      <label class="text-[12px] font-medium text-[var(--ds-text-secondary)]">CIN <span class="opacity-70">(optionnel)</span></label>
+                      <Input v-model="newClientForm.cin" placeholder="Numéro CIN" class="ds-num" />
                     </div>
                   </div>
 
-                  <div class="mt-8">
-                    <Button @click="createNewClient" :disabled="!isNewClientValid" class="w-full h-16 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-black uppercase text-xs tracking-widest shadow-xl shadow-indigo-600/20 disabled:opacity-50">
-                      Enregistrer & Sélectionner
+                  <div class="mt-5 flex justify-end gap-2">
+                    <Button variant="secondary" @click="isAddingNewClient = false">Annuler</Button>
+                    <Button @click="createNewClient" :disabled="!isNewClientValid">
+                      Enregistrer et sélectionner
                     </Button>
                   </div>
                 </DialogContent>
@@ -412,12 +600,15 @@ import { ref, onMounted, computed, reactive, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useDataCacheStore } from '@/stores/dataCache'
-import { reservationApi, carApi, clientApi, getImageUrl } from '@/api'
+import { reservationApi, carApi, clientApi, dashboardApi, carLogoApi } from '@/api'
+import CarBrandLogo from '@/components/CarBrandLogo.vue'
+import { DEFAULT_CLOUDINARY_LOGOS, resolveCarColorHex, isLightHex, normalizeBrandKey } from '@/lib/carColors'
 import { useToast } from 'primevue/usetoast'
 import { 
   Car as CarIcon, Calendar, 
   Zap, CheckCircle2, DollarSign, Calculator, X,
-  Search, Loader2, ArrowRight, UserPlus, ChevronLeft
+  Search, Loader2, ArrowRight, UserPlus, ChevronLeft,
+  ArrowRightLeft, RefreshCw, Check, LayoutGrid, List
 } from 'lucide-vue-next'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -429,6 +620,18 @@ import CountryCodeSelect from '@/components/CountryCodeSelect.vue'
 const router = useRouter()
 const toast = useToast()
 const authStore = useAuthStore()
+
+const brandLogos = ref<Record<string, string>>({ ...DEFAULT_CLOUDINARY_LOGOS })
+const getBrandLogoUrl = (brand?: string): string => {
+  const key = normalizeBrandKey(brand)
+  return key ? brandLogos.value[key] || '' : ''
+}
+const loadBrandLogos = async () => {
+  try {
+    const res = await carLogoApi.getAll()
+    if (res?.logos) brandLogos.value = res.logos
+  } catch {}
+}
 
 const reservationStep = ref(0)
 const searching = ref(false)
@@ -499,7 +702,53 @@ const filteredAvailableCars = computed(() => {
   )
 })
 
-const rates = ref({ EUR: 0.296, USD: 0.342 })
+const carViewMode = ref<'lines' | 'grid'>(
+  (typeof window !== 'undefined' && (localStorage.getItem('dispo_cars_view_mode') as 'lines' | 'grid')) || 'lines'
+)
+const setCarViewMode = (mode: 'lines' | 'grid') => {
+  carViewMode.value = mode
+  try { localStorage.setItem('dispo_cars_view_mode', mode) } catch {}
+}
+
+const rates = ref<Record<string, number>>({
+  EUR: +(1 / 3.29).toFixed(6),
+  USD: +(1 / 2.96).toFixed(6),
+  GBP: +(1 / 3.88).toFixed(6),
+  CHF: +(1 / 3.53).toFixed(6),
+})
+const ratesSource = ref('Cours achat espèces (1 EUR ≈ 3.29 TND)')
+const loadingRates = ref(false)
+const changeBoxSource = ref<'TND' | 'EUR' | 'USD' | 'GBP' | 'CHF'>('TND')
+const changeBoxCustomAmount = ref<string | number>('')
+const copiedChangeCode = ref<string | null>(null)
+
+const loadChangeBoxRates = async () => {
+  loadingRates.value = true
+  try {
+    const data = await dashboardApi.getExchangeRates()
+    if (data?.rates) {
+      rates.value = {
+        EUR: data.rates.EUR || +(1 / 3.29).toFixed(6),
+        USD: data.rates.USD || +(1 / 2.96).toFixed(6),
+        GBP: data.rates.GBP || +(1 / 3.88).toFixed(6),
+        CHF: data.rates.CHF || +(1 / 3.53).toFixed(6),
+      }
+      if (data.source) ratesSource.value = data.source
+    }
+  } catch {
+    // Keep bureau-de-change fallback rates
+  } finally {
+    loadingRates.value = false
+  }
+}
+
+const copyChangeAmount = async (code: string, val: number) => {
+  try {
+    await navigator.clipboard.writeText(val.toFixed(2))
+    copiedChangeCode.value = code
+    setTimeout(() => { copiedChangeCode.value = null }, 1500)
+  } catch {}
+}
 
 const cacheStore = useDataCacheStore()
 let currentSearchId = 0
@@ -566,12 +815,50 @@ watch(selectedCar, (newCar) => {
   }
 })
 
+const totalStayTnd = computed(() => (overriddenDailyPrice.value || 0) * (availabilitySearch.days || 1))
+
+const changeBoxBaseTnd = computed(() => {
+  const customVal = Number(changeBoxCustomAmount.value)
+  if (changeBoxSource.value === 'TND') {
+    if (!isNaN(customVal) && customVal > 0) return customVal
+    return totalStayTnd.value
+  }
+  const srcRate = rates.value[changeBoxSource.value] || 1
+  const amt = !isNaN(customVal) && customVal > 0 ? customVal : 100
+  return amt / srcRate
+})
+
+const changeBoxDisplay = computed(() => {
+  const baseTnd = changeBoxBaseTnd.value
+  const allDefs = [
+    { code: 'TND', symbol: 'TND' },
+    { code: 'EUR', symbol: '€' },
+    { code: 'USD', symbol: '$' },
+    { code: 'GBP', symbol: '£' },
+    { code: 'CHF', symbol: 'CHF' },
+  ]
+  return allDefs
+    .filter(d => d.code !== changeBoxSource.value)
+    .slice(0, 4)
+    .map(d => {
+      const rate = d.code === 'TND' ? 1 : (rates.value[d.code] || 1)
+      const tndPerUnit = d.code === 'TND' ? 1 : (1 / rate)
+      return {
+        code: d.code,
+        symbol: d.symbol,
+        rateShort: d.code === 'TND' ? 'Base' : `1=${tndPerUnit.toFixed(2)}`,
+        rateHint: d.code === 'TND' ? 'Dinar Tunisien' : `1 ${d.code} = ${tndPerUnit.toFixed(2)} TND`,
+        value: baseTnd * rate,
+      }
+    })
+})
+
 const convertedValues = computed(() => {
-  const tndPrice = (overriddenDailyPrice.value || 0) * availabilitySearch.days
+  const tndPrice = totalStayTnd.value
   return [
     { label: 'TND', value: tndPrice, symbol: 'TND' },
-    { label: 'EUR', value: tndPrice * rates.value.EUR, symbol: '€' },
-    { label: 'USD', value: tndPrice * rates.value.USD, symbol: '$' }
+    { label: 'EUR', value: tndPrice * (rates.value.EUR || 1 / 3.29), symbol: '€' },
+    { label: 'USD', value: tndPrice * (rates.value.USD || 1 / 2.96), symbol: '$' }
   ]
 })
 
@@ -701,26 +988,12 @@ watch(reservationStep, (step) => {
 })
 
 onMounted(() => {
+  void loadBrandLogos()
   // 1. Immediately launch availability search without blocking
   searchAvailability()
   isMounted = true
 
-  // 2. Fetch external exchange rates in background (non-blocking)
-  fetch('https://open.er-api.com/v6/latest/TND')
-    .then(res => res.json())
-    .then(data => {
-      if (data?.result === 'success' && data.rates) {
-        rates.value = { EUR: data.rates.EUR, USD: data.rates.USD }
-      }
-    })
-    .catch(() => {
-      console.warn('Rates fetch failed or timed out (using defaults)')
-    })
+  // 2. Fetch bureau de change rates from backend API (1 EUR ≈ 3.29 TND)
+  loadChangeBoxRates()
 })
 </script>
-
-<style scoped>
-.availability-container {
-  font-family: 'Outfit', sans-serif;
-}
-</style>

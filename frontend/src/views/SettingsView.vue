@@ -517,55 +517,53 @@ const isClusterInSync = (cluster: any) => {
 </script>
 
 <template>
-  <div class="settings-view p-8 lg:p-12 max-w-7xl mx-auto space-y-12">
-    <div class="flex items-center gap-4">
-      <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-indigo-500/20 text-white shrink-0">
-        <Sliders class="w-7 h-7" />
+  <div class="space-y-6">
+    <div class="flex items-center gap-3.5 ds-card-enter" style="--stagger: 0">
+      <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+        <Sliders class="w-5 h-5 stroke-[1.75]" />
       </div>
       <div>
-        <h1 class="text-3xl font-black uppercase tracking-tight text-slate-900">
-          Paramètres <span class="text-indigo-600">Globaux</span>
-        </h1>
-        <p class="text-[11px] uppercase tracking-widest font-bold text-slate-400 mt-0.5">
-          Configuration du Système, Véhicules, Clients &amp; Comptabilité
+        <h1 class="ds-page-title">Paramètres</h1>
+        <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+          Configuration du système, véhicules, clients et comptabilité
         </p>
       </div>
     </div>
 
     <!-- TABS -->
-    <div class="flex gap-3 border-b border-slate-200/60 pb-5 flex-wrap">
-      <button 
+    <div class="flex gap-2 border-b border-[var(--ds-border)] pb-4 flex-wrap">
+      <button
         @click="onTabChange('compte')"
-        :class="['px-6 py-3.5 rounded-2xl font-extrabold text-sm uppercase tracking-wide transition-all flex items-center gap-3', activeTab === 'compte' ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-600/25 scale-[1.02]' : 'bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/80']"
+        :class="['px-4 py-2.5 rounded-[12px] font-medium text-[13px] transition-colors flex items-center gap-2 cursor-pointer', activeTab === 'compte' ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] shadow-xs']"
       >
-        <KeyRound class="w-5 h-5" /> Mon Compte
+        <KeyRound class="w-4 h-4 stroke-[1.5]" /> Mon compte
       </button>
       <template v-if="authStore.isAdmin">
-        <button 
+        <button
           @click="onTabChange('voitures')"
-          :class="['px-6 py-3.5 rounded-2xl font-extrabold text-sm uppercase tracking-wide transition-all flex items-center gap-3', activeTab === 'voitures' ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-600/25 scale-[1.02]' : 'bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/80']"
+          :class="['px-4 py-2.5 rounded-[12px] font-medium text-[13px] transition-colors flex items-center gap-2 cursor-pointer', activeTab === 'voitures' ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] shadow-xs']"
         >
-          <Car class="w-5 h-5" /> Flotte &amp; Véhicules
+          <Car class="w-4 h-4 stroke-[1.5]" /> Flotte &amp; Véhicules
         </button>
-        <button 
+        <button
           @click="onTabChange('clients')"
-          :class="['px-6 py-3.5 rounded-2xl font-extrabold text-sm uppercase tracking-wide transition-all flex items-center gap-3', activeTab === 'clients' ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-600/25 scale-[1.02]' : 'bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/80']"
+          :class="['px-4 py-2.5 rounded-[12px] font-medium text-[13px] transition-colors flex items-center gap-2 cursor-pointer', activeTab === 'clients' ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] shadow-xs']"
         >
-          <Users class="w-5 h-5" /> Base Clients
+          <Users class="w-4 h-4 stroke-[1.5]" /> Base clients
         </button>
-        <button 
+        <button
           @click="onTabChange('comptabilite')"
-          :class="['px-6 py-3.5 rounded-2xl font-extrabold text-sm uppercase tracking-wide transition-all flex items-center gap-3', activeTab === 'comptabilite' ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-600/25 scale-[1.02]' : 'bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/80']"
+          :class="['px-4 py-2.5 rounded-[12px] font-medium text-[13px] transition-colors flex items-center gap-2 cursor-pointer', activeTab === 'comptabilite' ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] shadow-xs']"
         >
-          <Calculator class="w-5 h-5" /> Comptabilité
+          <Calculator class="w-4 h-4 stroke-[1.5]" /> Comptabilité
         </button>
       </template>
       <template v-if="authStore.isSuperAdmin">
-        <button 
+        <button
           @click="onTabChange('databases')"
-          :class="['px-6 py-3.5 rounded-2xl font-extrabold text-sm uppercase tracking-wide transition-all flex items-center gap-3', activeTab === 'databases' ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xl shadow-emerald-600/25 scale-[1.02]' : 'bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-900 border border-slate-200/80']"
+          :class="['px-4 py-2.5 rounded-[12px] font-medium text-[13px] transition-colors flex items-center gap-2 cursor-pointer', activeTab === 'databases' ? 'bg-[#059669] text-white shadow-sm' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] shadow-xs']"
         >
-          <Database class="w-5 h-5" /> Bases de Données (Secours)
+          <Database class="w-4 h-4 stroke-[1.5]" /> Bases de données (Secours)
         </button>
       </template>
     </div>

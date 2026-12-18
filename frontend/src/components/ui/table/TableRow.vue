@@ -11,7 +11,7 @@ const props = defineProps<{
   <tr
     :class="
       cn(
-        'border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted',
+        'h-12 border-b border-[var(--ds-border)] transition-colors duration-150 ease-out hover:bg-[#F7F8FA] data-[state=selected]:bg-[var(--ds-primary-tint)]',
         props.class,
       )
     "

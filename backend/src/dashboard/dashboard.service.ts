@@ -647,42 +647,43 @@ export class DashboardService {
 
   async getExchangeRates(): Promise<any> {
     const now = Date.now();
-    // Official reference rates from Banque Centrale de Tunisie (BCT / Marché officiel)
-    const bctVerifiedRates: Record<string, number> = {
+    // Cours Bureau de Change Tunisie (achat espèces: ~1.5% sous le cours interbancaire, ex: 1 EUR = 3.29 TND)
+    const changeBoxRates: Record<string, number> = {
       TND: 1,
-      EUR: 0.2973, // 1 EUR = 3.3637 TND
-      USD: 0.3326, // 1 USD = 3.0071 TND
-      CAD: 0.4760, // 1 CAD = 2.1006 TND
-      GBP: 0.2526, // 1 GBP = 3.9593 TND
-      SAR: 1.2563, // 1 SAR = 0.7957 TND
-      AED: 1.2210, // 1 AED = 0.8190 TND
-      CHF: 0.2785, // 1 CHF = 3.5910 TND
-      KWD: 0.1032, // 1 KWD = 9.6928 TND
-      QAR: 1.2198, // 1 QAR = 0.8198 TND
+      EUR: +(1 / 3.29).toFixed(6), // 1 EUR = 3.29 TND
+      USD: +(1 / 2.96).toFixed(6), // 1 USD = 2.96 TND
+      CAD: +(1 / 2.06).toFixed(6), // 1 CAD = 2.06 TND
+      GBP: +(1 / 3.88).toFixed(6), // 1 GBP = 3.88 TND
+      SAR: +(1 / 0.785).toFixed(6),
+      AED: +(1 / 0.805).toFixed(6),
+      CHF: +(1 / 3.53).toFixed(6),
+      KWD: +(1 / 9.55).toFixed(6),
+      QAR: +(1 / 0.808).toFixed(6),
     };
 
     if (this.cachedExchangeRates) {
       // If cached data is older than 30m, trigger background refresh
       if (now - this.cachedExchangeRates.timestamp > 1800000 && !this.isFetchingRates) {
-        this.refreshLiveRatesInBackground(bctVerifiedRates);
+        this.refreshLiveRatesInBackground(changeBoxRates);
       }
       return this.cachedExchangeRates.data;
     }
 
     const initialPayload = {
       result: 'success',
-      source: 'Banque Centrale de Tunisie (Cours de référence BCT)',
+      source: 'Bureau de Change Tunisie (Cours achat espèces)',
       sourceVerified: true,
       updatedAt: new Date().toISOString(),
-      rates: bctVerifiedRates,
+      rates: changeBoxRates,
     };
     this.cachedExchangeRates = { timestamp: now, data: initialPayload };
-    this.refreshLiveRatesInBackground(bctVerifiedRates);
+    this.refreshLiveRatesInBackground(changeBoxRates);
     return initialPayload;
   }
 
-  private refreshLiveRatesInBackground(bctVerifiedRates: Record<string, number>) {
+  private refreshLiveRatesInBackground(changeBoxRates: Record<string, number>) {
     this.isFetchingRates = true;
+    const CHANGE_BOX_SPREAD = 3.29 / 3.34; // ~0.98503: aligne le taux bancaire (3.34) sur le bureau de change (3.29)
     (async () => {
       try {
         const controller = new AbortController();
@@ -692,17 +693,22 @@ export class DashboardService {
         if (res.ok) {
           const json = await res.json();
           if (json && json.result === 'success' && json.rates) {
+            const adjustedRates: Record<string, number> = { ...changeBoxRates };
+            for (const [code, bankRate] of Object.entries(json.rates)) {
+              if (code === 'TND') {
+                adjustedRates.TND = 1;
+              } else if (typeof bankRate === 'number' && bankRate > 0) {
+                adjustedRates[code] = +(bankRate / CHANGE_BOX_SPREAD).toFixed(6);
+              }
+            }
             this.cachedExchangeRates = {
               timestamp: Date.now(),
               data: {
                 result: 'success',
-                source: 'BCT & Marché Interbancaire (Banque Centrale de Tunisie)',
+                source: 'Bureau de Change Tunisie (Cours achat espèces)',
                 sourceVerified: true,
                 updatedAt: new Date().toISOString(),
-                rates: {
-                  ...bctVerifiedRates,
-                  ...json.rates,
-                },
+                rates: adjustedRates,
               },
             };
           }

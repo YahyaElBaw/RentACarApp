@@ -432,79 +432,69 @@ const totalDeletedPages = computed(() => Math.ceil(filteredDeletedContrats.value
 </script>
 
 <template>
-  <div class="contrat-list-container space-y-8 p-6 sm:p-8 lg:p-10 max-w-7xl mx-auto">
+  <div class="space-y-6">
     <!-- 1. Header Section -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-5">
-      <div class="space-y-1">
-        <div class="flex items-center gap-3">
-          <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/20">
-            <FileText class="w-6 h-6 stroke-[2.2]" />
-          </div>
-          <div>
-            <h1 class="text-2xl sm:text-3xl font-black uppercase tracking-tight text-slate-900">
-              Registre <span class="text-indigo-600">des Contrats</span>
-            </h1>
-            <p class="text-[10px] uppercase tracking-widest font-bold text-slate-400">
-              Gestion des locations, éditions de contrats & états des lieux
-            </p>
-          </div>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ds-card-enter" style="--stagger: 0">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+          <FileText class="w-5 h-5 stroke-[1.75]" />
+        </div>
+        <div>
+          <h1 class="ds-page-title">Contrats</h1>
+          <p class="text-[13px] text-[var(--ds-text-secondary)] mt-0.5">
+            Gestion des locations, éditions de contrats et états des lieux
+          </p>
         </div>
       </div>
 
       <div class="flex items-center gap-2.5 flex-wrap">
-        <Button 
-          v-if="authStore.isSuperAdmin" 
-          @click="router.push('/contrats/new?force=1')" 
-          variant="outline"
-          class="h-11 px-4 rounded-xl border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100 font-black uppercase text-[10px] tracking-wider flex items-center gap-2"
+        <Button
+          v-if="authStore.isSuperAdmin"
+          @click="router.push('/contrats/new?force=1')"
+          variant="secondary"
           title="Création forcée — ignore les alertes de chevauchement"
         >
-          <Zap class="w-4 h-4 stroke-[2.5]" /> Forcer
+          <Zap class="w-4 h-4 stroke-[1.75] text-[#D97706]" /> Forcer
         </Button>
-        <Button 
-          @click="router.push('/contrats/new')" 
-          class="h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase text-[10px] tracking-widest shadow-lg shadow-indigo-600/20 flex items-center gap-2 active:scale-95 transition-all"
-        >
-          <Plus class="w-4 h-4 stroke-[3]" /> Nouveau Contrat
+        <Button @click="router.push('/contrats/new')">
+          <Plus class="w-[18px] h-[18px] stroke-[1.75]" /> Nouveau contrat
         </Button>
       </div>
     </div>
 
-    <!-- Tab Switcher (Visible ONLY for Super Admin) -->
-    <div v-if="authStore.isSuperAdmin" class="flex items-center gap-2 bg-slate-100/90 p-1.5 rounded-2xl w-fit border border-slate-200">
-      <button 
+    <!-- Tab Switcher (Super Admin) -->
+    <div v-if="authStore.isSuperAdmin" class="inline-flex items-center gap-1 bg-[#E8EAF2]/70 p-1 rounded-[12px]">
+      <button
         @click="activeTab = 'active'"
         :class="[
-          'flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-200',
-          activeTab === 'active' 
-            ? 'bg-white text-indigo-600 shadow-md shadow-slate-200/50' 
-            : 'text-slate-500 hover:text-slate-800'
+          'flex items-center gap-2 px-4 py-2 rounded-[10px] text-[13px] font-medium transition-colors cursor-pointer',
+          activeTab === 'active'
+            ? 'bg-[var(--ds-surface)] text-[var(--ds-primary)] shadow-xs'
+            : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
         ]"
       >
-        <FileText class="w-4 h-4 stroke-[2.2]" />
-        <span>Contrats Actifs</span>
-        <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-50 text-indigo-600 border border-indigo-100">
+        <FileText class="w-4 h-4 stroke-[1.5]" />
+        <span>Contrats actifs</span>
+        <span class="px-2 py-0.5 rounded-full text-[11px] ds-num bg-[#EEF0FF] text-[#4F46E5]">
           {{ totalContratsCount }}
         </span>
       </button>
 
-      <button 
+      <button
         @click="activeTab = 'trash'; loadDeletedContrats()"
         :class="[
-          'flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all duration-200',
-          activeTab === 'trash' 
-            ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20' 
-            : 'text-slate-500 hover:text-rose-600'
+          'flex items-center gap-2 px-4 py-2 rounded-[10px] text-[13px] font-medium transition-colors cursor-pointer',
+          activeTab === 'trash'
+            ? 'bg-[#E11D48] text-white shadow-xs'
+            : 'text-[var(--ds-text-secondary)] hover:text-[#E11D48]'
         ]"
       >
-        <Trash2 class="w-4 h-4 stroke-[2.2]" />
+        <Trash2 class="w-4 h-4 stroke-[1.5]" />
         <span>Corbeille</span>
-        <span 
+        <span
           :class="[
-            'ml-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border',
-            activeTab === 'trash' 
-              ? 'bg-white/20 text-white border-white/30' 
-              : 'bg-rose-50 text-rose-600 border-rose-100'
+            'px-2 py-0.5 rounded-full text-[11px] ds-num',
+            activeTab === 'trash' ? 'bg-white/20 text-white' : 'bg-[#FFF1F2] text-[#E11D48]'
           ]"
         >
           {{ deletedContrats.length }}
@@ -513,71 +503,62 @@ const totalDeletedPages = computed(() => Math.ceil(filteredDeletedContrats.value
     </div>
 
     <!-- Active Contracts View -->
-    <div v-if="activeTab === 'active'" class="space-y-8">
-      <!-- 2. KPI Summary Bar (Clickable Filter Tabs) -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div 
+    <div v-if="activeTab === 'active'" class="space-y-6">
+      <!-- 2. KPI Summary Bar -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 ds-card-enter" style="--stagger: 1">
+      <Card
         @click="filters.status = ''"
         :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          !filters.status ? 'border-indigo-500 ring-2 ring-indigo-500/10' : 'border-slate-200/80 hover:border-slate-300'
+          'p-5 cursor-pointer ds-card-interactive',
+          !filters.status ? 'ring-2 ring-[var(--ds-primary)]' : ''
         ]"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Tous les Contrats</span>
-          <div class="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold">
-            <FileText class="w-4 h-4" />
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">Tous les contrats</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center">
+            <FileText class="w-5 h-5 stroke-[1.75]" />
           </div>
         </div>
-        <div class="text-2xl font-black text-slate-900 font-mono">
+        <div class="ds-kpi mt-3">
           {{ totalContratsCount }}
         </div>
-        <div class="text-[10px] font-bold text-slate-400">
-          Volume total enregistré
-        </div>
-      </div>
+      </Card>
 
-      <div 
+      <Card
         @click="filters.status = 'active'"
         :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          filters.status === 'active' ? 'border-emerald-500 ring-2 ring-emerald-500/10' : 'border-slate-200/80 hover:border-slate-300'
+          'p-5 cursor-pointer ds-card-interactive',
+          filters.status === 'active' ? 'ring-2 ring-[#059669]' : ''
         ]"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">En Cours (Actifs)</span>
-          <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">En cours</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#ECFDF5] text-[#059669] flex items-center justify-center">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#059669]"></span>
           </div>
         </div>
-        <div class="text-2xl font-black text-emerald-600 font-mono">
+        <div class="ds-kpi text-[#059669] mt-3">
           {{ activeContratsCount }}
         </div>
-        <div class="text-[10px] font-bold text-emerald-600">
-          Véhicules actuellement loués
-        </div>
-      </div>
+      </Card>
 
-      <div 
+      <Card
         @click="filters.status = 'soon'"
         :class="[
-          'p-5 rounded-3xl bg-white border shadow-xs space-y-1.5 cursor-pointer transition-all',
-          filters.status === 'soon' ? 'border-blue-500 ring-2 ring-blue-500/10' : 'border-slate-200/80 hover:border-slate-300'
+          'p-5 cursor-pointer ds-card-interactive',
+          filters.status === 'soon' ? 'ring-2 ring-[#1D4ED8]' : ''
         ]"
       >
-        <div class="flex items-center justify-between text-slate-400">
-          <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">À Venir</span>
-          <div class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-            <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+        <div class="flex items-center justify-between">
+          <span class="text-[13px] font-medium text-[var(--ds-text-secondary)]">À venir</span>
+          <div class="w-10 h-10 rounded-[12px] bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#1D4ED8]"></span>
           </div>
         </div>
-        <div class="text-2xl font-black text-blue-600 font-mono">
+        <div class="ds-kpi text-[#1D4ED8] mt-3">
           {{ soonContratsCount }}
         </div>
-        <div class="text-[10px] font-bold text-blue-600">
-          Départs programmés
-        </div>
-      </div>
+      </Card>
 
       <div 
         @click="filters.status = 'clôturé'"

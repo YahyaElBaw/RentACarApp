@@ -1,116 +1,159 @@
 <template>
-  <div class="car-detail-container space-y-12 p-8 max-w-6xl mx-auto" v-if="car">
-    <!-- Header with Breadcrumbs & Modern HUD Style -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white border border-slate-200/80 shadow-xs p-6 sm:p-8 rounded-[2rem]">
-      <div class="flex items-center gap-5">
-        <Button @click="$router.back()" variant="secondary" size="icon" class="h-12 w-12 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 shadow-xs transition-all active:scale-95 shrink-0">
-          <ChevronLeft class="w-5 h-5" />
-        </Button>
-        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-600 to-indigo-800 text-white flex items-center justify-center shadow-lg shadow-indigo-600/25 shrink-0">
-          <Car class="w-6 h-6 stroke-[2.2]" />
-        </div>
-        <div class="space-y-1.5">
-          <div class="flex items-center gap-3 flex-wrap">
-            <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 uppercase italic">
-              {{ car.brand }} <span class="text-indigo-600">{{ car.model }}</span>
-            </h1>
-            <Badge v-if="car.disabled" class="bg-slate-100 text-slate-400 border-slate-200 text-[9px] font-black tracking-widest px-3 py-1 rounded-full">
-              RETIRÉ / DÉSACTIVÉ
-            </Badge>
-            <div v-else class="relative inline-flex items-center">
-              <div :class="['w-2 h-2 rounded-full absolute left-3 pointer-events-none transition-colors z-10', car.isAvailable ? 'bg-emerald-500' : 'bg-rose-500']"></div>
-              <select 
-                :value="car.isAvailable ? 'available' : 'rented'"
-                @change="handleStatusSelectChange($event)"
-                :disabled="statusSaving || !authStore.isAdmin"
-                :class="[
-                  'h-8 pl-7 pr-7 rounded-full text-[9px] font-black tracking-widest uppercase appearance-none cursor-pointer border-2 transition-all shadow-xs outline-none',
-                  car.isAvailable 
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:border-emerald-300 focus:ring-2 focus:ring-emerald-500/20' 
-                    : 'bg-rose-50 text-rose-700 border-rose-200 hover:border-rose-300 focus:ring-2 focus:ring-rose-500/20',
-                  (!authStore.isAdmin || statusSaving) ? 'opacity-80 cursor-not-allowed' : ''
-                ]"
-                title="Modifier le statut du véhicule (mot de passe requis)"
-              >
-                <option value="available" class="font-bold text-slate-800 bg-white">DISPONIBLE</option>
-                <option value="rented" class="font-bold text-slate-800 bg-white">LOUÉ</option>
-              </select>
-              <ChevronDown class="w-3 h-3 absolute right-2 pointer-events-none opacity-40 text-slate-600" />
-            </div>
+  <div class="car-detail-container space-y-6 p-5 sm:p-7 max-w-7xl mx-auto" v-if="car">
+    <!-- Modern Hero Banner with Car Color Background & Brand Logo -->
+    <div
+      class="relative overflow-hidden rounded-[2rem] p-6 sm:p-8 shadow-xl border transition-colors duration-300"
+      :class="isLightHex(resolveCarColorHex(car.color)) ? 'border-slate-200/90 text-slate-900' : 'border-white/15 text-white'"
+      :style="{
+        backgroundColor: resolveCarColorHex(car.color),
+        backgroundImage: 'radial-gradient(circle at 85% 20%, rgba(255,255,255,0.28), transparent 55%), linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.12) 100%)'
+      }"
+    >
+      <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div class="flex items-center gap-5">
+          <div
+            @click="authStore.isSuperAdmin && openDetailLogoModal()"
+            :title="authStore.isSuperAdmin ? 'Cliquer pour modifier le logo' : ''"
+            :class="[
+              'w-20 h-20 sm:w-24 sm:h-24 rounded-3xl flex items-center justify-center shadow-lg shrink-0 overflow-hidden p-2 backdrop-blur-md transition-all',
+              isLightHex(resolveCarColorHex(car.color)) ? 'bg-white/75 border border-slate-200/80' : 'bg-white/15 border border-white/25',
+              authStore.isSuperAdmin ? 'cursor-pointer hover:scale-105 hover:ring-2 hover:ring-indigo-400' : ''
+            ]"
+          >
+            <CarBrandLogo
+              :brand="car.brand"
+              :logoUrl="car.logoMode === 'name' ? '' : (car.logoUrl || getBrandLogoUrl(car.brand))"
+              :nameOnly="car.logoMode === 'name'"
+              :colorClass="isLightHex(resolveCarColorHex(car.color)) ? 'text-slate-900' : 'text-white'"
+            />
           </div>
-          <div class="flex items-center gap-2">
-            <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest font-mono">
-              MATRICULE: {{ car.matricule }}
-            </span>
-            <span v-if="car.agence" class="text-[10px] font-bold text-slate-300 uppercase">&bull;</span>
-            <span v-if="car.agence" class="text-[10px] font-black text-indigo-600 uppercase tracking-wider">
-              {{ car.agence.name }}
-            </span>
-          </div>
-        </div>
-      </div>
 
-      <div v-if="authStore.isAdmin" class="flex items-center gap-2.5">
-        <Button
-          @click="openEditModal"
-          class="h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase text-[10px] tracking-wider flex items-center gap-2 shadow-sm active:scale-95 transition-all"
-        >
-          <Pencil class="w-4 h-4" />
-          <span>Modifier</span>
-        </Button>
-        <Button 
-          @click="confirmDelete" 
-          class="h-11 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-black uppercase tracking-wider text-[10px] flex items-center gap-2 shadow-2xs active:scale-95 transition-all"
-        >
-          <Trash2 class="w-4 h-4" />
-          <span>Supprimer</span>
-        </Button>
-      </div>
-    </div>
-
-    <!-- Main Dossier Card -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
-      <!-- Left: Core Specs -->
-      <div class="lg:col-span-4 space-y-6">
-        <Card class="border border-slate-200/50 shadow-2xl shadow-slate-200/20 bg-white/70 backdrop-blur-3xl rounded-[2.5rem] overflow-hidden">
-          <CardContent class="p-8 space-y-8">
-            <div class="space-y-2">
-              <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Performance & Tarif</span>
-              <div class="grid grid-cols-1 gap-4">
-                  <div class="p-5 bg-indigo-50/50 border border-indigo-100/50 rounded-3xl group relative">
-                    <span class="text-[9px] font-black text-indigo-400 uppercase tracking-widest block mb-1">Tarif Journalier</span>
-                    <div v-if="editingField === 'dailyRate'" class="flex items-center gap-2">
-                      <Input type="number" v-model="editValue" class="h-10 bg-white border-indigo-200 font-black text-indigo-700" />
-                      <Button @click="stageEdit" size="icon" class="h-8 w-8 bg-indigo-600 text-white rounded-lg"><Check class="w-4 h-4" /></Button>
-                      <Button @click="cancelEdit" size="icon" variant="ghost" class="h-8 w-8 text-slate-400"><X class="w-4 h-4" /></Button>
-                    </div>
-                    <div v-else class="flex items-center justify-between">
-                      <span class="text-3xl font-black text-indigo-700 tabular-nums">{{ car.dailyRate }} <span class="text-xs text-indigo-400 ml-1">TND</span></span>
-                      <span v-if="isStaged('dailyRate')" class="text-[7px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600 border border-amber-200">Modifié</span>
-                      <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('dailyRate', car.dailyRate)" variant="ghost" size="icon" class="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity text-indigo-400 hover:text-indigo-600">
-                        <Pencil class="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div class="p-5 bg-slate-50/50 border border-slate-100 rounded-3xl group relative">
-                    <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Kilométrage Actuel</span>
-                    <div v-if="editingField === 'mileage'" class="flex items-center gap-2">
-                      <Input type="number" v-model="editValue" class="h-10 bg-white border-slate-200 font-black text-slate-700" />
-                      <Button @click="stageEdit" size="icon" class="h-8 w-8 bg-slate-600 text-white rounded-lg"><Check class="w-4 h-4" /></Button>
-                      <Button @click="cancelEdit" size="icon" variant="ghost" class="h-8 w-8 text-slate-400"><X class="w-4 h-4" /></Button>
-                    </div>
-                    <div v-else class="flex items-center justify-between">
-                      <span class="text-2xl font-black text-slate-700 tabular-nums">{{ car.mileage }} <span class="text-xs text-slate-400 ml-1 font-mono">KM</span></span>
-                      <span v-if="isStaged('mileage')" class="text-[7px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-600 border border-amber-200">Modifié</span>
-                      <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('mileage', car.mileage)" variant="ghost" size="icon" class="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 hover:text-slate-600">
-                        <Pencil class="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
+          <div class="space-y-2">
+            <div class="flex items-center gap-3 flex-wrap">
+              <h1 class="text-2xl sm:text-3xl font-black tracking-tight uppercase italic">
+                {{ car.brand }} <span class="opacity-85">{{ car.model }}</span>
+              </h1>
+              <Badge v-if="car.disabled" class="bg-slate-900/20 text-current border-current/20 text-[9px] font-black tracking-widest px-3 py-1 rounded-full">
+                RETIRÉ / DÉSACTIVÉ
+              </Badge>
+              <div v-else class="relative inline-flex items-center">
+                <div :class="['w-2 h-2 rounded-full absolute left-3 pointer-events-none transition-colors z-10', car.isAvailable ? 'bg-emerald-500' : 'bg-rose-500']"></div>
+                <select
+                  :value="car.isAvailable ? 'available' : 'rented'"
+                  @change="handleStatusSelectChange($event)"
+                  :disabled="statusSaving || !authStore.isAdmin"
+                  :class="[
+                    'h-8 pl-7 pr-7 rounded-full text-[9px] font-black tracking-widest uppercase appearance-none cursor-pointer border transition-all shadow-xs outline-none',
+                    car.isAvailable
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:border-emerald-300'
+                      : 'bg-rose-50 text-rose-800 border-rose-200 hover:border-rose-300',
+                    (!authStore.isAdmin || statusSaving) ? 'opacity-80 cursor-not-allowed' : ''
+                  ]"
+                  title="Modifier le statut du véhicule (mot de passe requis)"
+                >
+                  <option value="available" class="font-bold text-slate-800 bg-white">DISPONIBLE</option>
+                  <option value="rented" class="font-bold text-slate-800 bg-white">LOUÉ</option>
+                </select>
+                <ChevronDown class="w-3 h-3 absolute right-2 pointer-events-none opacity-50 text-slate-700" />
               </div>
             </div>
 
-            <div class="space-y-4">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span
+                :class="[
+                  'text-[10px] font-black uppercase tracking-widest font-mono px-2.5 py-1 rounded-lg',
+                  isLightHex(resolveCarColorHex(car.color)) ? 'bg-slate-900/10 text-slate-800' : 'bg-white/15 text-white'
+                ]"
+              >
+                {{ car.matricule }}
+              </span>
+              <span
+                v-if="car.color"
+                :class="[
+                  'text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg',
+                  isLightHex(resolveCarColorHex(car.color)) ? 'bg-slate-900/10 text-slate-700' : 'bg-white/15 text-white/90'
+                ]"
+              >
+                {{ car.color }}
+              </span>
+              <span
+                v-if="car.agence"
+                :class="[
+                  'text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg',
+                  isLightHex(resolveCarColorHex(car.color)) ? 'bg-indigo-600/10 text-indigo-800' : 'bg-white/20 text-white'
+                ]"
+              >
+                {{ car.agence.name }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="authStore.isAdmin" class="flex items-center gap-2.5 shrink-0">
+          <Button
+            @click="openEditModal"
+            class="h-11 px-5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-black uppercase text-[10px] tracking-wider flex items-center gap-2 shadow-md active:scale-95 transition-all"
+          >
+            <Pencil class="w-4 h-4 text-indigo-600" />
+            <span>Modifier</span>
+          </Button>
+          <Button
+            @click="confirmDelete"
+            class="h-11 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black uppercase tracking-wider text-[10px] flex items-center gap-2 shadow-md active:scale-95 transition-all"
+          >
+            <Trash2 class="w-4 h-4" />
+            <span>Supprimer</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Dossier Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Left: Core Specs -->
+      <div class="lg:col-span-4 space-y-5">
+        <!-- Quick KPI Tiles -->
+        <div class="grid grid-cols-2 gap-3.5">
+          <div class="p-4 bg-white border border-indigo-200/70 rounded-2xl shadow-xs group relative hover:border-indigo-400 transition-all">
+            <span class="text-[9px] font-black text-indigo-500 uppercase tracking-widest block mb-1">Tarif / Jour</span>
+            <div v-if="editingField === 'dailyRate'" class="flex items-center gap-1.5">
+              <Input type="number" v-model="editValue" class="h-8 bg-slate-50 border-indigo-200 font-black text-indigo-700 text-xs" />
+              <Button @click="stageEdit" size="icon" class="h-7 w-7 bg-indigo-600 text-white rounded-lg shrink-0"><Check class="w-3.5 h-3.5" /></Button>
+              <Button @click="cancelEdit" size="icon" variant="ghost" class="h-7 w-7 text-slate-400 shrink-0"><X class="w-3.5 h-3.5" /></Button>
+            </div>
+            <div v-else class="flex items-center justify-between gap-1">
+              <span class="text-xl font-black text-indigo-700 tabular-nums">{{ car.dailyRate }} <span class="text-[10px] text-indigo-400">TND</span></span>
+              <span v-if="isStaged('dailyRate')" class="text-[7px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-600">Modifié</span>
+              <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('dailyRate', car.dailyRate)" variant="ghost" size="icon" class="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-indigo-400 hover:text-indigo-600 shrink-0">
+                <Pencil class="w-3.5 h-3.5" />
+              </Button>
+            </div>
+          </div>
+
+          <div class="p-4 bg-white border border-slate-200/80 rounded-2xl shadow-xs group relative hover:border-slate-300 transition-all">
+            <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Kilométrage</span>
+            <div v-if="editingField === 'mileage'" class="flex items-center gap-1.5">
+              <Input type="number" v-model="editValue" class="h-8 bg-slate-50 border-slate-200 font-black text-slate-700 text-xs" />
+              <Button @click="stageEdit" size="icon" class="h-7 w-7 bg-slate-700 text-white rounded-lg shrink-0"><Check class="w-3.5 h-3.5" /></Button>
+              <Button @click="cancelEdit" size="icon" variant="ghost" class="h-7 w-7 text-slate-400 shrink-0"><X class="w-3.5 h-3.5" /></Button>
+            </div>
+            <div v-else class="flex items-center justify-between gap-1">
+              <span class="text-xl font-black text-slate-800 tabular-nums">{{ car.mileage }} <span class="text-[10px] text-slate-400 font-mono">KM</span></span>
+              <span v-if="isStaged('mileage')" class="text-[7px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-600">Modifié</span>
+              <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('mileage', car.mileage)" variant="ghost" size="icon" class="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 hover:text-slate-700 shrink-0">
+                <Pencil class="w-3.5 h-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <Card class="border border-slate-200/80 shadow-sm bg-white rounded-3xl overflow-hidden">
+          <CardContent class="p-6 space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+              <span class="text-[10px] font-black text-slate-500 uppercase tracking-widest">Spécifications &amp; Échéances</span>
+            </div>
+
+            <div class="divide-y divide-slate-100">
                <div class="flex justify-between items-center py-3 border-b border-slate-50 group">
                   <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Couleur Extérieure</span>
                   <div v-if="editingField === 'color'" class="flex items-center gap-2">
@@ -224,7 +267,7 @@
                      </Button>
                    </div>
                 </div>
-                 <div v-if="authStore.isAdmin" class="flex justify-between items-center py-3 border-b border-slate-50 group">
+                 <div v-if="authStore.isSuperAdmin" class="flex justify-between items-center py-3 border-b border-slate-50 group">
                     <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest text-emerald-600">IMEI GPS</span>
                     <div v-if="editingField === 'gpsImei'" class="flex items-center gap-2">
                       <Input v-model="editValue" placeholder="15 chiffres" class="h-8 bg-white border-emerald-200 text-xs font-black tabular-nums w-40" />
@@ -240,12 +283,12 @@
                         <EyeOff v-if="revealedGps.imei" class="w-3.5 h-3.5" />
                         <Eye v-else class="w-3.5 h-3.5" />
                       </button>
-                      <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('gpsImei', car.gpsImei || '')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-400 hover:text-emerald-600" title="Modifier IMEI GPS">
+                      <Button v-if="authStore.isSuperAdmin && !car.disabled" @click="startEdit('gpsImei', car.gpsImei || '')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-400 hover:text-emerald-600" title="Modifier IMEI GPS">
                         <Pencil class="w-3 h-3" />
                       </Button>
                     </div>
                  </div>
-                 <div v-if="authStore.isAdmin" class="flex justify-between items-center py-3 group">
+                 <div v-if="authStore.isSuperAdmin" class="flex justify-between items-center py-3 group">
                     <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest text-emerald-600">Fournisseur GPS</span>
                     <div v-if="editingField === 'gpsProvider'" class="flex items-center gap-2">
                       <select v-model="editValue" class="h-8 bg-white border-emerald-200 rounded-md px-2 text-xs font-black outline-none focus:border-indigo-400">
@@ -266,7 +309,7 @@
                         <EyeOff v-if="revealedGps.provider" class="w-3.5 h-3.5" />
                         <Eye v-else class="w-3.5 h-3.5" />
                       </button>
-                      <Button v-if="authStore.isAdmin && !car.disabled" @click="startEdit('gpsProvider', car.gpsProvider || '')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-400 hover:text-emerald-600" title="Modifier Fournisseur GPS">
+                      <Button v-if="authStore.isSuperAdmin && !car.disabled" @click="startEdit('gpsProvider', car.gpsProvider || '')" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-400 hover:text-emerald-600" title="Modifier Fournisseur GPS">
                         <Pencil class="w-3 h-3" />
                       </Button>
                     </div>
@@ -278,7 +321,7 @@
 
       <!-- Right: Operational Logs -->
       <div class="lg:col-span-8">
-        <Card class="border border-slate-200/50 shadow-2xl shadow-slate-200/20 bg-white/70 backdrop-blur-3xl rounded-[2.5rem] overflow-hidden min-h-[500px]">
+        <Card class="border border-slate-200/80 shadow-sm bg-white rounded-3xl overflow-hidden min-h-[520px]">
           <CardContent class="p-0">
              <TabView class="premium-tabs">
                <TabPanel header="Journal d'Exploitation" value="0">
@@ -687,6 +730,25 @@
       </DialogHeader>
 
       <div class="p-10 space-y-9 overflow-y-auto flex-1 custom-scrollbar">
+        <!-- Aperçu Logo & Couleur -->
+        <div
+          @click="authStore.isSuperAdmin && openDetailLogoModal()"
+          :class="['rounded-3xl p-5 border border-slate-200/80 flex flex-col items-center justify-center gap-2 min-h-[120px] transition-colors duration-300 shadow-inner', authStore.isSuperAdmin ? 'cursor-pointer hover:ring-2 hover:ring-indigo-500' : '']"
+          :style="{
+            backgroundColor: resolveCarColorHex(carForm.color),
+            backgroundImage: 'radial-gradient(circle at 30% 25%, rgba(255,255,255,0.22), transparent 65%)'
+          }"
+        >
+          <CarBrandLogo
+            :brand="carForm.brand || car.brand"
+            :logoUrl="car.logoMode === 'name' ? '' : (car.logoUrl || getBrandLogoUrl(carForm.brand || car.brand))"
+            :nameOnly="car.logoMode === 'name'"
+            :colorClass="isLightHex(resolveCarColorHex(carForm.color)) ? 'text-slate-900' : 'text-white'"
+          />
+          <span v-if="authStore.isSuperAdmin" class="text-[9px] font-black uppercase tracking-wider opacity-70" :class="isLightHex(resolveCarColorHex(carForm.color)) ? 'text-slate-800' : 'text-white'">
+            Cliquer pour changer le logo
+          </span>
+        </div>
         <!-- Identité du Véhicule -->
         <div>
           <div class="flex items-center gap-3 mb-6">
@@ -728,7 +790,30 @@
             </div>
             <div class="space-y-2">
               <Label class="form-label">Couleur</Label>
-              <Input v-model="carForm.color" class="form-field" />
+              <Input v-model="carForm.color" placeholder="Ex: Blanc, Noir, Gris..." class="form-field" />
+              <div class="flex items-center gap-2 flex-wrap pt-1.5">
+                <button
+                  v-for="preset in CAR_COLOR_PRESETS"
+                  :key="preset.label"
+                  type="button"
+                  @click="carForm.color = preset.label"
+                  :title="preset.label"
+                  :style="{ backgroundColor: preset.hex }"
+                  :class="[
+                    'w-6 h-6 rounded-full border transition-transform hover:scale-125 cursor-pointer',
+                    (carForm.color || '').toLowerCase() === preset.label.toLowerCase() ? 'ring-2 ring-indigo-600 ring-offset-2 border-white' : 'border-slate-300'
+                  ]"
+                />
+                <label class="flex items-center gap-1.5 ml-2 text-[10px] font-bold text-slate-500 cursor-pointer bg-slate-100 px-2.5 py-1 rounded-xl border border-slate-200 hover:border-indigo-400">
+                  <span>Personnalisée</span>
+                  <input
+                    type="color"
+                    :value="resolveCarColorHex(carForm.color)"
+                    @input="carForm.color = ($event.target as HTMLInputElement).value"
+                    class="w-6 h-4 rounded cursor-pointer border-0 bg-transparent p-0"
+                  />
+                </label>
+              </div>
             </div>
             <div class="space-y-2">
               <Label class="form-label">Carburant</Label>
@@ -1358,6 +1443,13 @@
       </div>
     </DialogContent>
   </Dialog>
+  <!-- Super Admin: Logo Picker Modal -->
+  <CarLogoPickerModal
+    v-model:open="showDetailLogoModal"
+    :car="car"
+    :brandLogos="brandLogos"
+    @updated="onDetailLogoUpdated"
+  />
 </template>
 
 <script setup lang="ts">
@@ -1371,6 +1463,10 @@ import {
   carApi, reservationApi, contratApi, depenseApi, visiteApi, vidangeApi, authApi, agenceApi, uploadApi, getImageUrl 
 } from '@/api';
 import { formatDate } from '@/lib/utils';
+import { carLogoApi } from '@/api';
+import { CAR_COLOR_PRESETS, DEFAULT_CLOUDINARY_LOGOS, resolveCarColorHex, isLightHex, normalizeBrandKey } from '@/lib/carColors';
+import CarBrandLogo from '@/components/CarBrandLogo.vue';
+import CarLogoPickerModal from '@/components/CarLogoPickerModal.vue';
 import { 
   ChevronLeft, ArrowRight, Wallet, Pencil, Check, X, ShieldAlert, Trash2, Eye, EyeOff, Upload, FileText, ExternalLink, Lock, ChevronDown, Car, CalendarClock, CalendarDays, Loader2, Printer, Download, Filter, RotateCw, RotateCcw, ShieldCheck
 } from 'lucide-vue-next';
@@ -3052,7 +3148,32 @@ const refreshCarData = async () => {
   }
 };
 
+const brandLogos = ref<Record<string, string>>({ ...DEFAULT_CLOUDINARY_LOGOS });
+const showDetailLogoModal = ref(false);
+const openDetailLogoModal = () => {
+  showDetailLogoModal.value = true;
+};
+const onDetailLogoUpdated = (payload: { carId: string; logoMode: string; logoUrl: string; uploadedBrand?: string; uploadedUrl?: string }) => {
+  if (car.value && car.value._id === payload.carId) {
+    car.value.logoMode = payload.logoMode;
+    car.value.logoUrl = payload.logoUrl;
+  }
+  if (payload.uploadedBrand && payload.uploadedUrl) {
+    brandLogos.value = {
+      ...brandLogos.value,
+      [payload.uploadedBrand]: payload.uploadedUrl,
+    };
+  }
+};
+const getBrandLogoUrl = (brand?: string): string => {
+  const key = normalizeBrandKey(brand);
+  return key ? brandLogos.value[key] || '' : '';
+};
+
 onMounted(async () => {
+  carLogoApi.getAll().then((res) => {
+    if (res?.logos) brandLogos.value = res.logos;
+  }).catch(() => {});
   if (!car.value) {
     const fromCache = findCachedCar();
     if (fromCache) {

@@ -325,21 +325,21 @@ const copyCurrencyValue = async (label: string, val: number) => {
       v-model:visible="store.isOpen" 
       position="right" 
       :modal="true" 
-      class="!w-full sm:!w-[520px] !bg-slate-50 border-l border-slate-200/80 shadow-[-25px_0_70px_rgba(15,23,42,0.25)] flex flex-col"
+      class="!w-full sm:!w-[460px] !bg-[var(--ds-bg)] border-l border-[var(--ds-border)] shadow-[var(--ds-shadow-overlay)] flex flex-col"
     >
     <!-- Drawer Header -->
     <template #header>
       <div class="flex items-center justify-between w-full pr-2">
-        <div class="flex items-center gap-3.5">
-          <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-700 to-violet-600 flex items-center justify-center text-white shadow-lg shadow-indigo-600/25">
-            <Calculator class="w-5 h-5 stroke-[2.3]" />
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-[14px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+            <Calculator class="w-5 h-5 stroke-[1.75]" />
           </div>
           <div>
-            <h3 class="text-base font-black text-slate-900 uppercase tracking-tight flex items-center gap-2">
-              Calculatrice & Devises
+            <h3 class="text-[18px] font-semibold text-[var(--ds-text)]">
+              Calculatrice
             </h3>
-            <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-              Outils financiers opérationnels
+            <p class="text-[12px] text-[var(--ds-text-secondary)]">
+              Calcul rapide de location
             </p>
           </div>
         </div>
@@ -348,101 +348,67 @@ const copyCurrencyValue = async (label: string, val: number) => {
 
     <!-- Main Container -->
     <div class="flex flex-col h-full overflow-hidden space-y-4">
-      
-      <!-- Top Mode Switcher Pills -->
-      <div class="p-1.5 bg-slate-200/70 rounded-2xl flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          @click="store.activeTab = 'calc'"
-          :class="[
-            'flex-1 py-2.5 px-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer',
-            store.activeTab === 'calc'
-              ? 'bg-white text-indigo-700 shadow-md shadow-slate-200'
-              : 'text-slate-500 hover:text-slate-800'
-          ]"
-        >
-          <Calculator class="w-4 h-4 stroke-[2.2]" />
-          <span>Calculatrice</span>
-        </button>
-
-        <button
-          type="button"
-          @click="store.activeTab = 'currency'"
-          :class="[
-            'flex-1 py-2.5 px-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer',
-            store.activeTab === 'currency'
-              ? 'bg-white text-indigo-700 shadow-md shadow-slate-200'
-              : 'text-slate-500 hover:text-slate-800'
-          ]"
-        >
-          <DollarSign class="w-4 h-4 stroke-[2.2]" />
-          <span>Convertisseur Devises</span>
-        </button>
-      </div>
-
-      <!-- TAB 1: CALCULATRICE -->
-      <div v-if="store.activeTab === 'calc'" class="flex-1 flex flex-col space-y-4 overflow-y-auto no-scrollbar">
+      <!-- CALCULATRICE -->
+      <div class="flex-1 flex flex-col space-y-4 overflow-y-auto">
         
         <!-- Digital Display Screen -->
-        <div class="p-5 rounded-3xl bg-slate-900 text-white shadow-xl shadow-slate-900/15 flex flex-col justify-between shrink-0 relative overflow-hidden min-h-[140px]">
-          <div class="absolute -right-8 -top-8 w-32 h-32 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none"></div>
-
+        <div class="p-5 rounded-[20px] bg-[#12132B] text-white shadow-[var(--ds-shadow-card)] flex flex-col justify-between shrink-0 min-h-[128px]">
           <!-- Formula / Expression line -->
-          <div class="flex items-center justify-between text-slate-400 font-mono text-xs tracking-wider min-h-[20px]">
+          <div class="flex items-center justify-between text-[#B4B7D6] font-mono text-[12px] min-h-[20px]">
             <span>{{ formulaHistory }}</span>
             <button
               v-if="currentInput !== '0'"
               @click="copyCalcResult"
-              class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[9px] font-sans font-bold uppercase tracking-wider transition-all cursor-pointer"
+              class="flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-white/10 hover:bg-white/20 text-white text-[11px] font-sans font-medium transition-colors cursor-pointer"
               title="Copier le résultat"
             >
-              <component :is="copiedCalc ? Check : Copy" class="w-3 h-3 text-emerald-400" />
+              <component :is="copiedCalc ? Check : Copy" class="w-3.5 h-3.5 text-[#34D399]" />
               <span>{{ copiedCalc ? 'Copié' : 'Copier' }}</span>
             </button>
           </div>
 
           <!-- Main Value -->
           <div class="text-right mt-2">
-            <span class="text-4xl sm:text-5xl font-black font-mono tracking-tight tabular-nums text-white select-all break-all">
+            <span class="text-4xl font-bold tracking-tight ds-num text-white select-all break-all font-['Plus_Jakarta_Sans',sans-serif]">
               {{ currentInput }}
             </span>
-            <span class="text-xs font-bold text-indigo-300 uppercase tracking-widest ml-2">TND</span>
+            <span class="text-[13px] font-medium text-[#B4B7D6] ml-2">TND</span>
           </div>
         </div>
 
         <!-- Rental Quick Operations Bar -->
         <div class="space-y-1.5 shrink-0">
-          <p class="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400 px-1 flex items-center gap-1.5">
-            <Sparkles class="w-3 h-3 text-indigo-600" /> Raccourcis Location
+          <p class="text-[12px] font-medium text-[var(--ds-text-secondary)] px-1 flex items-center gap-1.5">
+            <Sparkles class="w-3.5 h-3.5 text-[var(--ds-primary)]" /> Raccourcis location
           </p>
           <div class="grid grid-cols-4 gap-2">
             <button
               type="button"
               @click="applyTax19"
-              class="py-2 px-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 font-black text-[10px] uppercase tracking-wider transition-all active:scale-95 text-center cursor-pointer shadow-2xs"
+              class="py-2 px-1 rounded-[12px] bg-[#EEF0FF] hover:bg-[#E0E7FF] text-[#4F46E5] font-medium text-[12px] transition-colors text-center cursor-pointer"
             >
               + TVA 19%
             </button>
             <button
               type="button"
               @click="applyDiscount10"
-              class="py-2 px-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-black text-[10px] uppercase tracking-wider transition-all active:scale-95 text-center cursor-pointer shadow-2xs"
+              class="py-2 px-1 rounded-[12px] bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[#059669] font-medium text-[12px] transition-colors text-center cursor-pointer"
             >
-              − Remise 10%
+              − 10%
             </button>
             <button
               type="button"
               @click="multiplyDays(3)"
-              class="py-2 px-1 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-black text-[10px] uppercase tracking-wider transition-all active:scale-95 text-center cursor-pointer shadow-2xs"
+              class="py-2 px-1 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] border border-[var(--ds-border)] font-medium text-[12px] transition-colors text-center cursor-pointer"
             >
-              × 3 Jours
+              × 3 jours
             </button>
             <button
               type="button"
               @click="multiplyDays(7)"
-              class="py-2 px-1 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-black text-[10px] uppercase tracking-wider transition-all active:scale-95 text-center cursor-pointer shadow-2xs"
+              class="py-2 px-1 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] border border-[var(--ds-border)] font-medium text-[12px] transition-colors text-center cursor-pointer"
             >
-              × 7 Jours
+              × 7 jours
             </button>
           </div>
         </div>
@@ -450,176 +416,52 @@ const copyCurrencyValue = async (label: string, val: number) => {
         <!-- Keypad Grid -->
         <div class="grid grid-cols-4 gap-2.5 flex-1">
           <!-- Row 1 -->
-          <button type="button" @click="clearCalc" class="h-13 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 font-black text-sm uppercase tracking-wider transition-all active:scale-95 cursor-pointer shadow-xs">
+          <button type="button" @click="clearCalc" class="h-12 rounded-[12px] bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#E11D48] font-semibold text-[15px] transition-colors cursor-pointer">
             C
           </button>
-          <button type="button" @click="backspace" class="h-13 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm transition-all active:scale-95 flex items-center justify-center cursor-pointer shadow-xs">
-            <Delete class="w-5 h-5" />
+          <button type="button" @click="backspace" class="h-12 rounded-[12px] bg-[#E8EAF2] hover:bg-[#DCE0EC] text-[var(--ds-text)] font-medium text-[15px] transition-colors flex items-center justify-center cursor-pointer">
+            <Delete class="w-5 h-5 stroke-[1.5]" />
           </button>
-          <button type="button" @click="applyPercent" class="h-13 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm transition-all active:scale-95 cursor-pointer shadow-xs">
+          <button type="button" @click="applyPercent" class="h-12 rounded-[12px] bg-[#E8EAF2] hover:bg-[#DCE0EC] text-[var(--ds-text)] font-semibold text-[15px] transition-colors cursor-pointer">
             %
           </button>
-          <button type="button" @click="setOperation('÷')" :class="['h-13 rounded-2xl font-black text-lg transition-all active:scale-95 cursor-pointer shadow-xs', operation === '÷' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700']">
+          <button type="button" @click="setOperation('÷')" :class="['h-12 rounded-[12px] font-semibold text-lg transition-colors cursor-pointer', operation === '÷' ? 'ds-brand-gradient text-white' : 'bg-[#EEF0FF] hover:bg-[#E0E7FF] text-[#4F46E5]']">
             ÷
           </button>
 
           <!-- Row 2 -->
-          <button type="button" @click="appendDigit('7')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">7</button>
-          <button type="button" @click="appendDigit('8')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">8</button>
-          <button type="button" @click="appendDigit('9')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">9</button>
-          <button type="button" @click="setOperation('×')" :class="['h-13 rounded-2xl font-black text-lg transition-all active:scale-95 cursor-pointer shadow-xs', operation === '×' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700']">
+          <button type="button" @click="appendDigit('7')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">7</button>
+          <button type="button" @click="appendDigit('8')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">8</button>
+          <button type="button" @click="appendDigit('9')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">9</button>
+          <button type="button" @click="setOperation('×')" :class="['h-12 rounded-[12px] font-semibold text-lg transition-colors cursor-pointer', operation === '×' ? 'ds-brand-gradient text-white' : 'bg-[#EEF0FF] hover:bg-[#E0E7FF] text-[#4F46E5]']">
             ×
           </button>
 
           <!-- Row 3 -->
-          <button type="button" @click="appendDigit('4')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">4</button>
-          <button type="button" @click="appendDigit('5')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">5</button>
-          <button type="button" @click="appendDigit('6')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">6</button>
-          <button type="button" @click="setOperation('−')" :class="['h-13 rounded-2xl font-black text-lg transition-all active:scale-95 cursor-pointer shadow-xs', operation === '−' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700']">
+          <button type="button" @click="appendDigit('4')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">4</button>
+          <button type="button" @click="appendDigit('5')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">5</button>
+          <button type="button" @click="appendDigit('6')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">6</button>
+          <button type="button" @click="setOperation('−')" :class="['h-12 rounded-[12px] font-semibold text-lg transition-colors cursor-pointer', operation === '−' ? 'ds-brand-gradient text-white' : 'bg-[#EEF0FF] hover:bg-[#E0E7FF] text-[#4F46E5]']">
             −
           </button>
 
           <!-- Row 4 -->
-          <button type="button" @click="appendDigit('1')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">1</button>
-          <button type="button" @click="appendDigit('2')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">2</button>
-          <button type="button" @click="appendDigit('3')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">3</button>
-          <button type="button" @click="setOperation('+')" :class="['h-13 rounded-2xl font-black text-lg transition-all active:scale-95 cursor-pointer shadow-xs', operation === '+' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700']">
+          <button type="button" @click="appendDigit('1')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">1</button>
+          <button type="button" @click="appendDigit('2')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">2</button>
+          <button type="button" @click="appendDigit('3')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">3</button>
+          <button type="button" @click="setOperation('+')" :class="['h-12 rounded-[12px] font-semibold text-lg transition-colors cursor-pointer', operation === '+' ? 'ds-brand-gradient text-white' : 'bg-[#EEF0FF] hover:bg-[#E0E7FF] text-[#4F46E5]']">
             +
           </button>
 
           <!-- Row 5 -->
-          <button type="button" @click="toggleSign" class="h-13 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-base transition-all active:scale-95 cursor-pointer shadow-xs">±</button>
-          <button type="button" @click="appendDigit('0')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">0</button>
-          <button type="button" @click="appendDigit('.')" class="h-13 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-black text-lg border border-slate-200/80 transition-all active:scale-95 cursor-pointer shadow-xs">.</button>
-          <button type="button" @click="calculate" class="h-13 rounded-2xl bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white font-black text-2xl transition-all active:scale-95 shadow-md shadow-indigo-600/30 cursor-pointer">
+          <button type="button" @click="toggleSign" class="h-12 rounded-[12px] bg-[#E8EAF2] hover:bg-[#DCE0EC] text-[var(--ds-text)] font-semibold text-base transition-colors cursor-pointer">±</button>
+          <button type="button" @click="appendDigit('0')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer ds-num">0</button>
+          <button type="button" @click="appendDigit('.')" class="h-12 rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] font-semibold text-lg shadow-xs transition-colors cursor-pointer">.</button>
+          <button type="button" @click="calculate" class="h-12 rounded-[12px] ds-brand-gradient text-white font-semibold text-xl shadow-[var(--ds-shadow-primary)] hover:opacity-95 transition-opacity cursor-pointer">
             =
           </button>
         </div>
       </div>
-
-      <!-- TAB 2: CONVERTISSEUR DE DEVISES -->
-      <div v-else class="flex-1 flex flex-col space-y-4 overflow-y-auto no-scrollbar">
-        
-        <!-- Verified Official Source Banner -->
-        <div class="p-2.5 bg-emerald-50 border border-emerald-200/90 rounded-2xl flex items-center justify-between text-[10px] shrink-0">
-          <div class="flex items-center gap-2 text-emerald-900 min-w-0">
-            <CheckCircle2 class="w-4 h-4 text-emerald-600 shrink-0" />
-            <div class="min-w-0">
-              <span class="font-black uppercase tracking-wider block leading-tight truncate">Source Officielle Vérifiée</span>
-              <span class="text-[9px] text-emerald-700/80 font-medium block truncate">{{ ratesSource }}</span>
-            </div>
-          </div>
-          <button 
-            @click="fetchLiveRates(true)" 
-            :disabled="refreshingRates"
-            class="px-2.5 py-1 rounded-xl bg-white hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 transition-all active:scale-95"
-            title="Rafraîchir depuis la source officielle"
-          >
-            <RefreshCw :class="['w-3 h-3 text-emerald-700', refreshingRates ? 'animate-spin' : '']" />
-            <span class="text-[9px] font-mono">{{ ratesLastUpdated }}</span>
-          </button>
-        </div>
-
-        <!-- Currency Selector Pills -->
-        <div class="space-y-1.5 shrink-0">
-          <div class="flex items-center justify-between px-1">
-            <span class="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400">Devise Source Sélectionnée</span>
-            <span class="text-[9px] font-mono font-bold text-indigo-600">Base : 1 {{ converterCurrency }}</span>
-          </div>
-
-          <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="curr in currenciesList"
-              :key="curr.label"
-              type="button"
-              @click="converterCurrency = curr.label"
-              :class="[
-                'p-2.5 rounded-2xl border transition-all duration-200 flex items-center gap-2 cursor-pointer',
-                converterCurrency === curr.label
-                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'bg-white border-slate-200/80 text-slate-700 hover:bg-slate-100/70'
-              ]"
-            >
-              <span class="text-base">{{ curr.flag }}</span>
-              <div class="text-left min-w-0">
-                <span class="text-xs font-black block leading-none">{{ curr.label }}</span>
-                <span :class="['text-[8px] font-bold block truncate mt-0.5', converterCurrency === curr.label ? 'text-indigo-200' : 'text-slate-400']">{{ curr.name }}</span>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <!-- Amount Input Card -->
-        <div class="p-4 bg-white rounded-3xl border border-slate-200/90 shadow-sm space-y-2 shrink-0">
-          <div class="flex items-center justify-between text-[9px] font-black uppercase tracking-widest text-slate-400">
-            <span>Montant à convertir</span>
-            <span class="font-mono text-indigo-600">{{ converterCurrency }}</span>
-          </div>
-          <div class="relative">
-            <input
-              type="number"
-              v-model.number="converterAmount"
-              min="0"
-              step="any"
-              class="w-full h-16 bg-slate-50 border border-slate-200 rounded-2xl px-4 text-3xl font-black font-mono text-slate-900 outline-none focus:border-indigo-600 focus:bg-white transition-all text-center"
-              placeholder="0.00"
-            />
-          </div>
-        </div>
-
-        <!-- Conversion Results Grid -->
-        <div class="space-y-2 flex-1">
-          <p class="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400 px-1 flex items-center gap-1.5">
-            <TrendingUp class="w-3 h-3 text-indigo-600" /> Équivalences en Temps Réel
-          </p>
-
-          <div class="space-y-2 pb-6">
-            <div
-              v-for="c in convertedCurrencies"
-              :key="c.label"
-              :class="[
-                'p-3.5 rounded-2xl border transition-all flex items-center justify-between',
-                c.isBase 
-                  ? 'bg-indigo-50/70 border-indigo-200/80' 
-                  : 'bg-white border-slate-200/70 hover:border-slate-300'
-              ]"
-            >
-              <div class="flex items-center gap-3">
-                <span class="text-2xl">{{ c.flag }}</span>
-                <div>
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-black text-xs text-slate-900">{{ c.label }}</span>
-                    <span class="text-[9px] font-bold text-slate-400">({{ c.name }})</span>
-                  </div>
-                  <span class="text-[9px] font-bold text-slate-500 font-mono block mt-0.5">
-                    {{ c.crossRateText }}
-                  </span>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2">
-                <div class="text-right">
-                  <span class="text-lg font-black font-mono text-slate-900 block leading-tight">
-                    {{ c.convertedValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}
-                  </span>
-                  <span class="text-[9px] font-bold text-indigo-600 uppercase">{{ c.symbol }}</span>
-                </div>
-
-                <button
-                  type="button"
-                  @click="copyCurrencyValue(c.label, c.convertedValue)"
-                  class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-all active:scale-90 cursor-pointer ml-1"
-                  title="Copier la valeur"
-                >
-                  <component :is="copiedCurrency === c.label ? Check : Copy" :class="['w-3.5 h-3.5', copiedCurrency === c.label ? 'text-emerald-600' : '']" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
     </div>
   </Drawer>
   </div>

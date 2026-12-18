@@ -4,18 +4,21 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useSocketStore } from '@/stores/socket'
-import { 
+import {
   LayoutDashboard, Car, Navigation, FileText, Users, Calendar, Wallet,
   LogOut, ShieldCheck, X, Calculator, Bell, AlertCircle, CheckCircle2,
   RefreshCcw, Search, Settings, WifiOff, ScrollText, Radio, Building2,
   Eye as EyeIcon, EyeOff as EyeOffIcon, Monitor, Smartphone,
   CheckSquare, Square, Trash2, Filter, RotateCcw,
-  Wrench, Gauge, Clock, ArrowRight, AlertTriangle, Sparkles,
-  Droplets, Check, Download, RefreshCw
+  Wrench, Gauge, Clock, ArrowLeft, ArrowRight, AlertTriangle, Sparkles,
+  Droplets, Check, Download, RefreshCw, Menu, PanelLeftClose, PanelLeftOpen,
+  ChevronRight
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge/index'
+import { Drawer } from '@/components/ui/drawer'
+import { EmptyState } from '@/components/ui/empty-state'
 import TitleBar from '@/components/TitleBar.vue'
 import UpdateBanner from '@/components/UpdateBanner.vue'
 import Toast from 'primevue/toast'
@@ -44,6 +47,34 @@ const toast = useToast()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const user = computed(() => authStore.user)
 const isMobileMenuOpen = ref(false)
+const isSidebarCollapsed = ref(localStorage.getItem('sidebar_collapsed') === 'true')
+const toggleSidebarCollapsed = () => {
+  isSidebarCollapsed.value = !isSidebarCollapsed.value
+  try { localStorage.setItem('sidebar_collapsed', String(isSidebarCollapsed.value)) } catch {}
+}
+
+// Agenda Drawer state (top bar button)
+const showAgendaDrawer = ref(false)
+const agendaLoading = ref(false)
+const agendaError = ref(false)
+const agendaItems = ref<any[]>([])
+const loadAgendaDrawer = async () => {
+  if (!isAuthenticated.value) return
+  agendaLoading.value = true
+  agendaError.value = false
+  try {
+    const data = await dashboardApi.getStats()
+    agendaItems.value = Array.isArray(data?.todayActions) ? data.todayActions : []
+  } catch {
+    agendaError.value = true
+  } finally {
+    agendaLoading.value = false
+  }
+}
+watch(showAgendaDrawer, (val) => {
+  if (val) loadAgendaDrawer()
+})
+
 const isElectron = !!(window as any).electronAPI
 const chromePad = computed(() => (isElectron ? 'pt-[38px]' : ''))
 
@@ -149,9 +180,10 @@ const menuItems = computed(() => {
 
 const currentRouteTitle = computed(() => {
   const p = route.path
-  if (p === '/') return 'Tableau de Bord'
+  if (p === '/') return 'Tableau de bord'
   if (p.startsWith('/availability')) return 'Disponibilité'
-  if (p.startsWith('/cars')) return 'Parc Véhicules'
+  if (p.startsWith('/cars/')) return 'Détail véhicule'
+  if (p.startsWith('/cars')) return 'Parc véhicules'
   if (p.startsWith('/contrats')) return 'Contrats'
   if (p.startsWith('/clients')) return 'Clients'
   if (p.startsWith('/reservations')) return 'Réservations'
@@ -160,8 +192,18 @@ const currentRouteTitle = computed(() => {
   if (p.startsWith('/users')) return 'Personnel'
   if (p.startsWith('/agences')) return 'Agences'
   if (p.startsWith('/settings')) return 'Paramètres'
-  if (p.startsWith('/logs')) return 'Journaux d’Audit'
+  if (p.startsWith('/logs')) return 'Journaux d’audit'
   return 'RentACar'
+})
+
+const todayFrenchLabel = computed(() => {
+  const raw = new Date().toLocaleDateString('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+  return raw.charAt(0).toUpperCase() + raw.slice(1)
 })
 
 const refreshApp = () => {
@@ -1042,162 +1084,204 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-background text-foreground font-outfit relative">
-    <!-- Desktop Electron TitleBar (always rendered so minimize, maximize, and X exit button are available everywhere) -->
+  <div class="min-h-screen bg-[var(--ds-bg)] text-[var(--ds-text)] relative">
+    <!-- Desktop Electron TitleBar -->
     <TitleBar />
-    
+
     <!-- Authenticated Layout -->
     <div v-if="isAuthenticated && route.name !== 'login'" class="flex min-h-screen" :class="chromePad">
-      
-      <!-- Backdrop for Mobile -->
-      <div 
-        v-if="isMobileMenuOpen" 
-        class="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm xl:hidden transition-opacity duration-300"
+
+      <!-- Mobile Sidebar Backdrop -->
+      <div
+        v-if="isMobileMenuOpen"
+        class="fixed inset-0 z-40 bg-[#14171F]/35 lg:hidden transition-opacity duration-200 ease-out"
         @click="isMobileMenuOpen = false"
       ></div>
 
-      <!-- Premium Glassmorphic Sidebar -->
-      <aside 
+      <!-- Sidebar (240px expanded, 64px collapsed on desktop; drawer on mobile) -->
+      <aside
         :class="[
-          'fixed left-0 z-50 w-72 flex flex-col transition-all duration-300 transform border-r bg-white/95 backdrop-blur-2xl border-slate-200/80 text-slate-600 shadow-[0_20px_50px_rgba(15,23,42,0.06)] xl:translate-x-0',
+          'fixed left-0 z-50 flex flex-col bg-[#12132B] text-[#B4B7D6] transition-all duration-200 ease-out lg:translate-x-0',
           isElectron ? 'top-[38px] bottom-0' : 'inset-y-0',
-          isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+          isSidebarCollapsed ? 'w-[240px] lg:w-[64px]' : 'w-[240px]',
+          isMobileMenuOpen ? 'translate-x-0 shadow-[var(--ds-shadow-overlay)]' : '-translate-x-full'
         ]"
       >
-        <!-- Logo Branding Header -->
-        <div class="p-6 pb-4 flex items-center justify-between border-b border-slate-100">
-          <div class="flex items-center gap-3.5 cursor-pointer group" @click="refreshApp">
-            <div class="w-11 h-11 bg-gradient-to-tr from-indigo-600 via-primary to-violet-500 rounded-2xl flex items-center justify-center shadow-lg shadow-indigo-600/30 group-hover:scale-105 transition-transform duration-300">
-              <Car class="text-white w-6 h-6 stroke-[2.2]" />
+        <!-- Logo Header -->
+        <div :class="['h-14 px-4 flex items-center border-b border-white/10 shrink-0', isSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between']">
+          <div :class="['flex items-center gap-2.5 cursor-pointer min-w-0', isSidebarCollapsed ? 'lg:hidden' : '']" @click="refreshApp" title="RentACar">
+            <div class="w-8 h-8 rounded-[10px] ds-brand-gradient flex items-center justify-center shrink-0 shadow-[var(--ds-shadow-primary)]">
+              <Car class="text-white w-[18px] h-[18px] stroke-[1.75]" />
             </div>
-            <div>
-              <span class="text-xl font-black tracking-tight text-slate-900 block leading-none">
-                Rent<span class="text-indigo-600 font-extrabold">A</span>Car
+            <div v-show="!isSidebarCollapsed" class="min-w-0 lg:block">
+              <span class="text-[15px] font-semibold text-white block leading-tight truncate font-['Plus_Jakarta_Sans',sans-serif]">
+                RentACar
               </span>
-              <span class="text-[9px] font-black uppercase tracking-[0.25em] text-slate-400 block mt-1">
+              <span class="text-[11px] text-[#B4B7D6]/80 block leading-tight ds-num">
                 v{{ appVersion }}
               </span>
             </div>
           </div>
-          <Button variant="ghost" size="icon" class="xl:hidden rounded-xl text-slate-400 hover:text-slate-900" @click="isMobileMenuOpen = false">
-             <X class="w-5 h-5" />
-          </Button>
+
+          <!-- Collapse toggle (desktop) -->
+          <button
+            type="button"
+            @click="toggleSidebarCollapsed"
+            class="hidden lg:flex w-8 h-8 rounded-[10px] items-center justify-center text-[#B4B7D6] hover:bg-white/[0.08] hover:text-white transition-colors duration-150 ease-out cursor-pointer shrink-0"
+            :title="isSidebarCollapsed ? 'Déplier le menu' : 'Réduire le menu'"
+          >
+            <PanelLeftOpen v-if="isSidebarCollapsed" class="w-[18px] h-[18px] stroke-[1.5]" />
+            <PanelLeftClose v-else class="w-[18px] h-[18px] stroke-[1.5]" />
+          </button>
+
+          <!-- Close button (mobile drawer) -->
+          <button
+            type="button"
+            @click="isMobileMenuOpen = false"
+            class="lg:hidden min-h-[44px] min-w-[44px] rounded-[10px] flex items-center justify-center text-[#B4B7D6] hover:bg-white/[0.08] hover:text-white transition-colors duration-150 cursor-pointer"
+            aria-label="Fermer le menu"
+          >
+            <X class="w-5 h-5 stroke-[1.5]" />
+          </button>
         </div>
 
         <!-- Navigation Links -->
-        <nav class="flex-1 px-4 py-4 space-y-1.5 overflow-y-auto no-scrollbar">
-          <router-link 
-            v-for="item in menuItems" 
-            :key="item.to" 
-            :to="item.to" 
+        <nav class="flex-1 px-2.5 py-3 space-y-1 overflow-y-auto">
+          <router-link
+            v-for="item in menuItems"
+            :key="item.to"
+            :to="item.to"
             v-slot="{ isActive }"
           >
-            <div :class="[
-              'flex items-center gap-3.5 px-4 py-3 rounded-2xl font-extrabold text-sm tracking-tight transition-all duration-200 group cursor-pointer', 
-              isActive 
-                ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/25 scale-[1.01]' 
-                : 'hover:bg-slate-100/80 text-slate-600 hover:text-slate-900'
-            ]">
-              <component :is="item.icon" :class="['w-5 h-5 transition-transform duration-200 group-hover:scale-110 shrink-0', isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-600']" />
-              <span class="truncate">{{ t(item.label) }}</span>
-              <div v-if="isActive" class="ml-auto w-1.5 h-1.5 rounded-full bg-white shadow-xs animate-pulse"></div>
+            <div
+              :title="isSidebarCollapsed ? t(item.label) : undefined"
+              :class="[
+                'flex items-center gap-3 px-3 min-h-[44px] sm:min-h-[40px] rounded-[12px] text-[14px] font-medium transition-colors duration-150 ease-out cursor-pointer',
+                isSidebarCollapsed ? 'lg:justify-center lg:px-0' : '',
+                isActive
+                  ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]'
+                  : 'text-[#B4B7D6] hover:bg-white/[0.06] hover:text-white'
+              ]"
+            >
+              <component :is="item.icon" :class="['w-[18px] h-[18px] stroke-[1.5] shrink-0', isActive ? 'text-white' : '']" />
+              <span :class="['truncate', isSidebarCollapsed ? 'lg:hidden' : '']">{{ t(item.label) }}</span>
             </div>
           </router-link>
 
-          <!-- Optional GPS Live Tracking Dedicated App (only displayed if VITE_GPS_APP_URL is configured) -->
+          <!-- Optional GPS Live Tracking Dedicated App -->
           <a
             v-if="gpsAppUrl"
             :href="gpsAppUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="flex items-center gap-3.5 px-4 py-3 rounded-2xl font-extrabold text-sm tracking-tight transition-all duration-200 group cursor-pointer hover:bg-indigo-50/90 text-indigo-700 hover:text-indigo-900 border border-indigo-200/60 bg-gradient-to-r from-indigo-50/40 to-violet-50/40 shadow-xs mt-2"
+            :title="isSidebarCollapsed ? 'Suivi GPS Flotte' : undefined"
+            :class="[
+              'flex items-center gap-3 px-3 min-h-[44px] sm:min-h-[40px] rounded-[12px] text-[14px] font-medium text-[#B4B7D6] hover:bg-white/[0.06] hover:text-white transition-colors duration-150 ease-out cursor-pointer mt-1',
+              isSidebarCollapsed ? 'lg:justify-center lg:px-0' : ''
+            ]"
           >
-            <Navigation class="w-5 h-5 text-indigo-600 group-hover:scale-110 transition-transform duration-200 shrink-0" />
-            <span class="truncate">Suivi GPS Flotte</span>
-            <span class="ml-auto text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500 text-white tracking-widest animate-pulse shadow-xs">
-              LIVE
-            </span>
+            <Navigation class="w-[18px] h-[18px] stroke-[1.5] shrink-0 text-[#818CF8]" />
+            <span :class="['truncate', isSidebarCollapsed ? 'lg:hidden' : '']">Suivi GPS Flotte</span>
+            <Badge v-show="!isSidebarCollapsed" variant="green" class="ml-auto hidden lg:inline-flex">Live</Badge>
           </a>
 
           <!-- Administration Section -->
           <template v-if="authStore.isAdmin">
-            <div class="pt-6 pb-2 px-4 uppercase text-[9px] font-black tracking-[0.25em] text-slate-400 flex items-center gap-2">
-               <span>Administration</span>
-               <div class="h-px bg-slate-100 flex-1"></div>
+            <div :class="['pt-4 pb-1.5 px-3 flex items-center gap-2', isSidebarCollapsed ? 'lg:justify-center lg:px-0' : '']">
+              <span :class="['text-[12px] font-medium text-[#B4B7D6]/60', isSidebarCollapsed ? 'lg:hidden' : '']">Administration</span>
+              <div class="h-px bg-white/10 flex-1"></div>
             </div>
 
             <router-link to="/users" v-slot="{ isActive }">
-              <div :class="[
-                'flex items-center gap-3.5 px-4 py-3 rounded-2xl font-extrabold text-sm tracking-tight transition-all duration-200 group cursor-pointer', 
-                isActive 
-                  ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/25 scale-[1.01]' 
-                  : 'hover:bg-slate-100/80 text-slate-600 hover:text-slate-900'
-              ]">
-                <ShieldCheck :class="['w-5 h-5 transition-transform duration-200 group-hover:scale-110 shrink-0', isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-600']" />
-                <span>Personnel</span>
+              <div
+                :title="isSidebarCollapsed ? 'Personnel' : undefined"
+                :class="[
+                  'flex items-center gap-3 px-3 min-h-[44px] sm:min-h-[40px] rounded-[12px] text-[14px] font-medium transition-colors duration-150 ease-out cursor-pointer',
+                  isSidebarCollapsed ? 'lg:justify-center lg:px-0' : '',
+                  isActive
+                    ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]'
+                    : 'text-[#B4B7D6] hover:bg-white/[0.06] hover:text-white'
+                ]"
+              >
+                <ShieldCheck class="w-[18px] h-[18px] stroke-[1.5] shrink-0" />
+                <span :class="['truncate', isSidebarCollapsed ? 'lg:hidden' : '']">Personnel</span>
               </div>
             </router-link>
 
             <router-link to="/agences" v-slot="{ isActive }">
-              <div :class="[
-                'flex items-center gap-3.5 px-4 py-3 rounded-2xl font-extrabold text-sm tracking-tight transition-all duration-200 group cursor-pointer', 
-                isActive 
-                  ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/25 scale-[1.01]' 
-                  : 'hover:bg-slate-100/80 text-slate-600 hover:text-slate-900'
-              ]">
-                <Building2 :class="['w-5 h-5 transition-transform duration-200 group-hover:scale-110 shrink-0', isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-600']" />
-                <span>Agences</span>
+              <div
+                :title="isSidebarCollapsed ? 'Agences' : undefined"
+                :class="[
+                  'flex items-center gap-3 px-3 min-h-[44px] sm:min-h-[40px] rounded-[12px] text-[14px] font-medium transition-colors duration-150 ease-out cursor-pointer',
+                  isSidebarCollapsed ? 'lg:justify-center lg:px-0' : '',
+                  isActive
+                    ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]'
+                    : 'text-[#B4B7D6] hover:bg-white/[0.06] hover:text-white'
+                ]"
+              >
+                <Building2 class="w-[18px] h-[18px] stroke-[1.5] shrink-0" />
+                <span :class="['truncate', isSidebarCollapsed ? 'lg:hidden' : '']">Agences</span>
               </div>
             </router-link>
 
             <router-link to="/settings" v-slot="{ isActive }">
-              <div :class="[
-                'flex items-center gap-3.5 px-4 py-3 rounded-2xl font-extrabold text-sm tracking-tight transition-all duration-200 group cursor-pointer', 
-                isActive 
-                  ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/25 scale-[1.01]' 
-                  : 'hover:bg-slate-100/80 text-slate-600 hover:text-slate-900'
-              ]">
-                <Settings :class="['w-5 h-5 transition-transform duration-200 group-hover:scale-110 shrink-0', isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-600']" />
-                <span>Paramètres</span>
+              <div
+                :title="isSidebarCollapsed ? 'Paramètres' : undefined"
+                :class="[
+                  'flex items-center gap-3 px-3 min-h-[44px] sm:min-h-[40px] rounded-[12px] text-[14px] font-medium transition-colors duration-150 ease-out cursor-pointer',
+                  isSidebarCollapsed ? 'lg:justify-center lg:px-0' : '',
+                  isActive
+                    ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]'
+                    : 'text-[#B4B7D6] hover:bg-white/[0.06] hover:text-white'
+                ]"
+              >
+                <Settings class="w-[18px] h-[18px] stroke-[1.5] shrink-0" />
+                <span :class="['truncate', isSidebarCollapsed ? 'lg:hidden' : '']">Paramètres</span>
               </div>
             </router-link>
 
             <router-link v-if="authStore.isSuperAdmin" to="/logs" v-slot="{ isActive }">
-              <div :class="[
-                'flex items-center gap-3.5 px-4 py-3 rounded-2xl font-extrabold text-sm tracking-tight transition-all duration-200 group cursor-pointer', 
-                isActive 
-                  ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/25 scale-[1.01]' 
-                  : 'hover:bg-slate-100/80 text-slate-600 hover:text-slate-900'
-              ]">
-                <ScrollText :class="['w-5 h-5 transition-transform duration-200 group-hover:scale-110 shrink-0', isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-600']" />
-                <span>Logs d'Audit</span>
+              <div
+                :title="isSidebarCollapsed ? 'Journaux d’audit' : undefined"
+                :class="[
+                  'flex items-center gap-3 px-3 min-h-[44px] sm:min-h-[40px] rounded-[12px] text-[14px] font-medium transition-colors duration-150 ease-out cursor-pointer',
+                  isSidebarCollapsed ? 'lg:justify-center lg:px-0' : '',
+                  isActive
+                    ? 'ds-brand-gradient text-white shadow-[var(--ds-shadow-primary)]'
+                    : 'text-[#B4B7D6] hover:bg-white/[0.06] hover:text-white'
+                ]"
+              >
+                <ScrollText class="w-[18px] h-[18px] stroke-[1.5] shrink-0" />
+                <span :class="['truncate', isSidebarCollapsed ? 'lg:hidden' : '']">Journaux d’audit</span>
               </div>
             </router-link>
           </template>
         </nav>
 
-        <!-- App Update Button & User Profile Card in Sidebar Footer -->
-        <div class="p-4 border-t border-slate-100 space-y-2.5">
+        <!-- Sidebar Footer: Update & User -->
+        <div class="p-2.5 border-t border-white/10 space-y-2 shrink-0">
           <button
             type="button"
             @click="handleSidebarCheckUpdate"
             :disabled="sidebarUpdateState === 'checking' || sidebarUpdateState === 'downloading'"
+            :title="isSidebarCollapsed ? 'Mise à jour' : undefined"
             :class="[
-              'w-full px-3.5 py-2.5 rounded-2xl border text-xs font-black uppercase tracking-wider flex items-center justify-between transition-all cursor-pointer',
+              'w-full px-3 min-h-[40px] rounded-[12px] text-[12px] font-medium flex items-center transition-colors duration-150 ease-out cursor-pointer',
+              isSidebarCollapsed ? 'lg:justify-center lg:px-0' : 'justify-between gap-2',
               sidebarUpdateState === 'downloaded'
-                ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/20 animate-pulse'
+                ? 'bg-[#059669] text-white'
                 : sidebarUpdateState === 'up-to-date'
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  ? 'bg-emerald-500/20 text-emerald-200'
                   : sidebarUpdateState === 'error'
-                    ? 'bg-rose-50 text-rose-600 border-rose-200'
-                    : 'bg-indigo-50/80 text-indigo-700 border-indigo-200/80 hover:bg-indigo-100'
+                    ? 'bg-rose-500/20 text-rose-200'
+                    : 'bg-white/[0.06] text-[#B4B7D6] hover:bg-white/[0.12] hover:text-white'
             ]"
           >
             <div class="flex items-center gap-2 min-w-0">
-              <Download v-if="sidebarUpdateState === 'downloaded'" class="w-4 h-4 shrink-0" />
-              <Check v-else-if="sidebarUpdateState === 'up-to-date'" class="w-4 h-4 shrink-0" />
-              <RefreshCw v-else :class="['w-4 h-4 shrink-0', (sidebarUpdateState === 'checking' || sidebarUpdateState === 'downloading') ? 'animate-spin' : '']" />
-              <span class="truncate">
+              <Download v-if="sidebarUpdateState === 'downloaded'" class="w-4 h-4 stroke-[1.5] shrink-0" />
+              <Check v-else-if="sidebarUpdateState === 'up-to-date'" class="w-4 h-4 stroke-[1.5] shrink-0" />
+              <RefreshCw v-else :class="['w-4 h-4 stroke-[1.5] shrink-0', (sidebarUpdateState === 'checking' || sidebarUpdateState === 'downloading') ? 'animate-spin' : '']" />
+              <span :class="['truncate', isSidebarCollapsed ? 'lg:hidden' : '']">
                 <template v-if="sidebarUpdateState === 'checking'">Vérification...</template>
                 <template v-else-if="sidebarUpdateState === 'downloading'">MAJ {{ sidebarUpdatePercent }}%</template>
                 <template v-else-if="sidebarUpdateState === 'downloaded'">Installer v{{ sidebarUpdateVersion }}</template>
@@ -1206,95 +1290,225 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
                 <template v-else>Mise à jour</template>
               </span>
             </div>
-            <span class="text-[10px] font-bold opacity-80 shrink-0">v{{ appVersion }}</span>
+            <span :class="['text-[11px] ds-num opacity-80 shrink-0', isSidebarCollapsed ? 'lg:hidden' : '']">v{{ appVersion }}</span>
           </button>
 
-          <div class="rounded-2xl p-3 flex items-center gap-3 border border-slate-200/70 bg-slate-50/80 shadow-xs">
-             <div class="relative">
-               <Avatar class="w-10 h-10 border border-white shadow-xs">
-                  <AvatarFallback class="bg-indigo-600 text-white font-black text-xs">
-                     {{ (user?.lastName?.[0] || 'U').toUpperCase() }}
-                  </AvatarFallback>
-               </Avatar>
-               <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white"></span>
-             </div>
-             <div class="flex-1 min-w-0">
-                <p class="text-xs font-black truncate text-slate-900">{{ user?.lastName }} {{ user?.firstName }}</p>
-                <span class="inline-block text-[9px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-extrabold uppercase tracking-wider mt-0.5">
-                   {{ roleLabel(user?.role) }}
-                </span>
-             </div>
-             <button @click="handleLogout" class="p-2 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl transition-all cursor-pointer group" title="Déconnexion">
-                <LogOut class="w-4 h-4 transition-transform group-hover:scale-110" />
-             </button>
+          <div :class="['rounded-[12px] p-2.5 flex items-center gap-2.5 bg-white/[0.06]', isSidebarCollapsed ? 'lg:justify-center lg:p-1.5' : '']">
+            <div class="relative shrink-0">
+              <Avatar class="w-8 h-8 border border-white/15">
+                <AvatarFallback class="ds-brand-gradient text-white font-semibold text-[12px]">
+                  {{ (user?.lastName?.[0] || 'U').toUpperCase() }}
+                </AvatarFallback>
+              </Avatar>
+              <span class="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-[#059669] ring-2 ring-[#12132B]"></span>
+            </div>
+            <div :class="['flex-1 min-w-0', isSidebarCollapsed ? 'lg:hidden' : '']">
+              <p class="text-[13px] font-medium truncate text-white leading-tight">{{ user?.lastName }} {{ user?.firstName }}</p>
+              <p class="text-[11px] text-[#B4B7D6] truncate leading-tight mt-0.5">{{ roleLabel(user?.role) }}</p>
+            </div>
+            <button
+              @click="handleLogout"
+              :class="['min-h-[36px] min-w-[36px] flex items-center justify-center rounded-[10px] text-[#B4B7D6] hover:bg-rose-500/20 hover:text-rose-200 transition-colors duration-150 ease-out cursor-pointer shrink-0', isSidebarCollapsed ? 'lg:hidden' : '']"
+              title="Déconnexion"
+            >
+              <LogOut class="w-4 h-4 stroke-[1.5]" />
+            </button>
           </div>
         </div>
       </aside>
 
       <!-- Main Content Area -->
-      <main class="flex-1 flex flex-col min-w-0 bg-background transition-colors duration-400 xl:pl-72">
-        <!-- Top Navigation / Header -->
-        <header :class="['border-b border-slate-200/70 flex items-center justify-between px-8 bg-white/95 backdrop-blur-sm gpu-layer sticky z-30 shadow-xs', isElectron ? 'top-[38px] h-20' : 'top-0 h-20']">
-           <div class="flex items-center gap-4">
-              <Button variant="ghost" size="icon" class="xl:hidden rounded-xl text-slate-500 hover:bg-slate-100" @click="isMobileMenuOpen = true">
-                 <LayoutDashboard class="w-5 h-5" />
-              </Button>
-           </div>
-           
-           <div class="flex items-center gap-3.5">
-               <!-- Active Operators Badge -->
-               <div v-if="authStore.isSuperAdmin" @click="showOnlineUsersModal = true"
-                 class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/60 text-emerald-700 font-black text-[10px] shadow-xs cursor-pointer hover:bg-emerald-100/70 hover:scale-[1.02] active:scale-95 transition-all">
-                 <span class="relative flex h-2 w-2">
-                   <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                   <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                 </span>
-                 <span class="uppercase tracking-widest font-black">
-                    {{ socketStore.onlineCount }} Opérateur{{ socketStore.onlineCount !== 1 ? 's' : '' }}
-                 </span>
-               </div>
+      <main :class="['flex-1 flex flex-col min-w-0 transition-all duration-200 ease-out', isSidebarCollapsed ? 'lg:pl-[64px]' : 'lg:pl-[240px]']">
+        <!-- Top Bar (56px, translucent white + 12px blur) -->
+        <header :class="['h-14 border-b border-[var(--ds-border)] flex items-center justify-between gap-3 px-4 sm:px-6 bg-white/75 backdrop-blur-[12px] sticky z-30 shrink-0', isElectron ? 'top-[38px]' : 'top-0']">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              @click="isMobileMenuOpen = true"
+              class="lg:hidden min-h-[44px] min-w-[44px] -ml-2 rounded-[12px] flex items-center justify-center text-[var(--ds-text-secondary)] hover:bg-[#F4F5FB] hover:text-[var(--ds-text)] transition-colors duration-150 cursor-pointer"
+              aria-label="Ouvrir le menu"
+            >
+              <Menu class="w-5 h-5 stroke-[1.5]" />
+            </button>
 
-              <!-- Global Calculator Button (opens right-side slider) -->
-              <button 
-                @click="calculatorStore.toggle()" 
-                class="relative group outline-none hover:scale-105 active:scale-95 transition-all cursor-pointer"
-                title="Calculatrice & Devises (Tiroir Latéral)"
-              >
-                <div class="w-10 h-10 rounded-2xl bg-slate-100/80 flex items-center justify-center border border-slate-200/60 shadow-xs group-hover:bg-indigo-600 group-hover:border-indigo-600 transition-all duration-300">
-                  <Calculator class="w-4 h-4 text-slate-500 group-hover:text-white transition-colors duration-300" />
-                </div>
-              </button>
+            <button
+              v-if="route.path !== '/'"
+              type="button"
+              @click="router.back()"
+              class="min-h-[44px] sm:min-h-[36px] px-3 rounded-[12px] border border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] flex items-center gap-1.5 text-[13px] font-medium transition-colors duration-150 ease-out cursor-pointer shrink-0"
+              title="Retour"
+            >
+              <ArrowLeft class="w-4 h-4 stroke-[1.5]" />
+              <span class="hidden sm:inline">Retour</span>
+            </button>
 
-              <!-- Global Notification Bell -->
-              <button 
-                @click="showAlertsModal = true; loadDismissedKeys().then(() => fetchAlerts())" 
-                class="relative group outline-none hover:scale-105 active:scale-95 transition-all cursor-pointer"
-                title="Notifications"
+            <!-- On Dashboard show today's date in French; on subpages show route breadcrumb -->
+            <div v-if="route.path === '/'" class="flex items-center gap-2 min-w-0 text-[14px] text-[var(--ds-text-secondary)] truncate">
+              <Calendar class="w-4 h-4 stroke-[1.5] text-[var(--ds-primary)] hidden sm:block shrink-0" />
+              <span class="truncate">{{ todayFrenchLabel }}</span>
+            </div>
+            <div v-else class="flex items-center gap-1.5 min-w-0 text-[14px]">
+              <span class="hidden md:inline text-[var(--ds-text-secondary)]">RentACar</span>
+              <ChevronRight class="hidden md:inline w-4 h-4 text-[var(--ds-text-secondary)] shrink-0" />
+              <span class="font-semibold text-[var(--ds-text)] truncate">{{ currentRouteTitle }}</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <!-- Live Server Status -->
+            <button
+              type="button"
+              @click="socketStore.connect()"
+              :title="socketStore.isConnected ? 'Serveur connecté en temps réel' : 'Serveur déconnecté — Cliquer pour reconnecter'"
+              :class="[
+                'inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-full border text-[12px] font-medium transition-colors duration-150 ease-out cursor-pointer',
+                socketStore.isConnected
+                  ? 'bg-[var(--ds-emerald-tint)] border-[var(--ds-green-border)] text-[var(--ds-emerald)]'
+                  : 'bg-[var(--ds-rose-tint)] border-[var(--ds-red-border)] text-[var(--ds-rose)]'
+              ]"
+            >
+              <span :class="['w-2 h-2 rounded-full', socketStore.isConnected ? 'bg-[var(--ds-emerald)]' : 'bg-[var(--ds-rose)]']"></span>
+              <span>{{ socketStore.isConnected ? 'Live' : 'Hors ligne' }}</span>
+            </button>
+
+            <!-- Active Operators Badge (Super Admin) -->
+            <button
+              v-if="authStore.isSuperAdmin"
+              type="button"
+              @click="showOnlineUsersModal = true"
+              class="hidden sm:inline-flex items-center gap-1.5 px-2.5 min-h-[34px] rounded-full border border-[var(--ds-green-border)] bg-[var(--ds-emerald-tint)] text-[var(--ds-emerald)] text-[12px] font-medium hover:opacity-90 transition-opacity duration-150 cursor-pointer ds-num"
+            >
+              <span class="w-2 h-2 rounded-full bg-[var(--ds-emerald)]"></span>
+              <span>{{ socketStore.onlineCount }} opérateur{{ socketStore.onlineCount !== 1 ? 's' : '' }}</span>
+            </button>
+
+            <!-- Agenda Button -->
+            <button
+              type="button"
+              @click="showAgendaDrawer = true"
+              class="min-h-[44px] sm:min-h-[36px] px-3 rounded-[12px] border border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text)] inline-flex items-center gap-1.5 text-[13px] font-medium transition-colors duration-150 ease-out cursor-pointer"
+              title="Agenda du jour"
+            >
+              <Calendar class="w-[18px] h-[18px] stroke-[1.5] text-[var(--ds-primary)]" />
+              <span class="hidden sm:inline">Agenda</span>
+            </button>
+
+            <!-- Global Calculator Button -->
+            <button
+              type="button"
+              @click="calculatorStore.toggle()"
+              class="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] sm:h-9 sm:w-9 rounded-[12px] border border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer"
+              title="Calculatrice et devises"
+              aria-label="Calculatrice"
+            >
+              <Calculator class="w-[18px] h-[18px] stroke-[1.5]" />
+            </button>
+
+            <!-- Global Notification Bell -->
+            <button
+              type="button"
+              @click="showAlertsModal = true; loadDismissedKeys().then(() => fetchAlerts())"
+              class="relative min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] sm:h-9 sm:w-9 rounded-[12px] border border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F4F5FB] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] flex items-center justify-center transition-colors duration-150 ease-out cursor-pointer"
+              title="Notifications"
+              aria-label="Notifications"
+            >
+              <Bell :class="['w-[18px] h-[18px] stroke-[1.5]', alerts.length > 0 ? 'text-[var(--ds-rose)]' : '']" />
+              <span
+                v-if="alerts.length"
+                class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 bg-[var(--ds-rose)] text-white rounded-full text-[11px] font-semibold leading-none flex items-center justify-center ds-num"
               >
-                <div class="w-10 h-10 rounded-2xl bg-slate-100/80 flex items-center justify-center border border-slate-200/60 shadow-xs group-hover:bg-indigo-600 group-hover:border-indigo-600 transition-all duration-300">
-                  <Bell :class="['w-4 h-4 transition-colors duration-300', alerts.length > 0 ? 'text-indigo-600 group-hover:text-white' : 'text-slate-500 group-hover:text-white']" />
-                </div>
-                <div v-if="alerts.length" class="absolute -top-1 -right-1 min-w-[1.25rem] h-5 px-1 bg-rose-600 rounded-full border-2 border-white flex items-center justify-center shadow-md">
-                  <span class="text-[9px] font-black text-white leading-none tabular-nums">{{ alerts.length }}</span>
-                </div>
-              </button>
-           </div>
+                {{ alerts.length }}
+              </span>
+            </button>
+          </div>
         </header>
 
-        <!-- Route Content -->
-        <div class="flex-1 p-0 overflow-x-hidden">
-           <router-view v-slot="{ Component, route }">
-              <keep-alive :include="['DashboardView', 'CarListView', 'ContratListView', 'ClientListView', 'ReservationListView']">
-                <component :is="Component" :key="route.fullPath" />
-              </keep-alive>
-            </router-view>
+        <!-- Route Content (max 1440px, 24px padding) -->
+        <div class="flex-1 w-full max-w-[1440px] mx-auto p-4 sm:p-6">
+          <router-view v-slot="{ Component, route }">
+            <keep-alive :include="['DashboardView', 'CarListView', 'ContratListView', 'ClientListView', 'ReservationListView']">
+              <component :is="Component" :key="route.fullPath" />
+            </keep-alive>
+          </router-view>
         </div>
       </main>
     </div>
 
-    <div v-else class="bg-background text-foreground transition-colors duration-400 min-h-screen" :class="chromePad">
+    <div v-else class="bg-[var(--ds-bg)] text-[var(--ds-text)] min-h-screen" :class="chromePad">
       <router-view />
     </div>
+
+    <!-- Agenda Right-Hand Drawer -->
+    <Drawer
+      v-model:open="showAgendaDrawer"
+      side="right"
+      title="Agenda du jour"
+      description="Départs et retours prévus aujourd’hui"
+    >
+      <div v-if="agendaLoading" class="space-y-3">
+        <div v-for="i in 4" :key="i" class="h-16 rounded-[12px] bg-[#F3F4F6] animate-pulse"></div>
+      </div>
+
+      <EmptyState
+        v-else-if="agendaError"
+        :icon="AlertCircle"
+        title="Impossible de charger l’agenda"
+        description="Vérifiez votre connexion au serveur et réessayez."
+      >
+        <template #action>
+          <Button variant="secondary" size="sm" @click="loadAgendaDrawer">Réessayer</Button>
+        </template>
+      </EmptyState>
+
+      <EmptyState
+        v-else-if="agendaItems.length === 0"
+        :icon="Calendar"
+        title="Aucune action aujourd’hui"
+        description="Aucun départ ou retour n’est planifié pour aujourd’hui."
+      >
+        <template #action>
+          <Button variant="secondary" size="sm" @click="showAgendaDrawer = false; router.push('/availability')">
+            Voir les disponibilités
+          </Button>
+        </template>
+      </EmptyState>
+
+      <div v-else class="space-y-2.5">
+        <div
+          v-for="item in agendaItems"
+          :key="item.id + item.type"
+          @click="showAgendaDrawer = false; router.push(item.category === 'contrat' ? `/contrats/${item.id}` : `/reservations?id=${item.id}`)"
+          class="p-3.5 rounded-[12px] border border-[var(--ds-border)] bg-[var(--ds-surface)] hover:bg-[#F7F8FA] transition-colors duration-150 ease-out cursor-pointer flex items-center justify-between gap-3"
+        >
+          <div class="min-w-0 space-y-1">
+            <div class="flex items-center gap-2">
+              <Badge :variant="item.type === 'départ' ? 'blue' : 'green'">
+                {{ item.type === 'départ' ? 'Départ' : 'Retour' }}
+              </Badge>
+              <span class="text-[12px] text-[var(--ds-text-secondary)] ds-num">
+                {{ new Date(item.date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) }}
+              </span>
+            </div>
+            <p class="text-[14px] font-medium text-[var(--ds-text)] truncate">{{ item.clientName }}</p>
+            <p class="text-[12px] text-[var(--ds-text-secondary)] truncate">
+              {{ item.car?.brand }} {{ item.car?.model }} · <span class="ds-num">{{ item.car?.matricule || 'Non renseigné' }}</span>
+            </p>
+          </div>
+          <ChevronRight class="w-4 h-4 text-[var(--ds-text-secondary)] shrink-0" />
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="flex items-center justify-between gap-2">
+          <Button variant="secondary" size="sm" class="flex-1" @click="showAgendaDrawer = false; router.push('/reservations')">
+            Réservations
+          </Button>
+          <Button variant="default" size="sm" class="flex-1" @click="showAgendaDrawer = false; router.push('/contrats/new')">
+            Nouvelle location
+          </Button>
+        </div>
+      </template>
+    </Drawer>
 
     <!-- Centralized Alert Sidebar (Redesigned for Crystal-Clear Readability) -->
     <Teleport to="body">
@@ -1306,79 +1520,79 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
           leave-from-class="opacity-100"
           leave-to-class="opacity-0"
        >
-          <div v-if="showAlertsModal" class="fixed inset-0 z-[1999] bg-slate-900/40 backdrop-blur-xs" @click="showAlertsModal = false"></div>
+          <div v-if="showAlertsModal" class="fixed inset-0 z-[1999] bg-[#14173C]/35 backdrop-blur-[4px]" @click="showAlertsModal = false"></div>
        </transition>
        <transition 
-          enter-active-class="transition duration-300 ease-out" 
+          enter-active-class="transition duration-200 ease-out" 
           enter-from-class="translate-x-full opacity-0" 
           enter-to-class="translate-x-0 opacity-100" 
           leave-active-class="transition duration-200 ease-in" 
           leave-from-class="translate-x-0 opacity-100" 
           leave-to-class="translate-x-full opacity-0"
        >
-          <div v-if="showAlertsModal" class="fixed inset-y-0 right-0 z-[2000] w-full max-w-xl bg-slate-50 border-l border-slate-200/90 shadow-[-25px_0_70px_rgba(15,23,42,0.25)] flex flex-col p-6 sm:p-7 overflow-hidden">
+          <div v-if="showAlertsModal" class="fixed inset-y-0 right-0 z-[2000] w-full max-w-xl bg-[var(--ds-bg)] border-l border-[var(--ds-border)] shadow-[var(--ds-shadow-overlay)] flex flex-col p-5 sm:p-6 overflow-hidden">
              <!-- Header -->
-             <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-200/70 shrink-0">
-               <div class="flex items-center gap-3.5">
-                 <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-rose-500 via-rose-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-rose-500/25">
-                   <Bell class="w-5 h-5 stroke-[2.3]" />
+             <div class="flex items-center justify-between mb-4 pb-3.5 border-b border-[var(--ds-border)] shrink-0">
+               <div class="flex items-center gap-3">
+                 <div class="w-11 h-11 rounded-[14px] bg-[#FFF1F2] text-[#E11D48] flex items-center justify-center shrink-0">
+                   <Bell class="w-5 h-5 stroke-[1.75]" />
                  </div>
                  <div>
-                   <h2 class="text-lg font-black text-slate-900 uppercase tracking-tight flex items-center gap-2">
-                     Centre d'<span class="text-indigo-600">Alertes</span>
+                   <h2 class="text-[18px] font-semibold text-[var(--ds-text)]">
+                     Centre d’alertes
                    </h2>
-                   <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-                     {{ alerts.length }} notification{{ alerts.length > 1 ? 's' : '' }} & rappel{{ alerts.length > 1 ? 's' : '' }} en attente
+                   <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5 ds-num">
+                     {{ alerts.length }} notification{{ alerts.length > 1 ? 's' : '' }} en attente
                    </p>
                  </div>
                </div>
                <div class="flex items-center gap-1.5">
                  <button 
                    @click="fetchAlerts" 
-                   class="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-200/70 rounded-xl transition-all active:scale-95 cursor-pointer"
+                   class="min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] bg-[var(--ds-surface)] hover:bg-[#E8EAF2] rounded-[12px] border border-[var(--ds-border)] flex items-center justify-center transition-colors duration-150 cursor-pointer"
                    title="Rafraîchir les alertes"
                  >
-                   <RefreshCcw class="w-4 h-4" />
+                   <RefreshCcw class="w-4 h-4 stroke-[1.5]" />
                  </button>
                  <button 
                    @click="showAlertsModal = false" 
-                   class="w-9 h-9 rounded-xl bg-slate-200/70 hover:bg-slate-300 text-slate-700 flex items-center justify-center transition-all duration-200 active:scale-90 hover:rotate-90 cursor-pointer"
+                   class="min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] rounded-[12px] bg-[var(--ds-surface)] hover:bg-[#E8EAF2] text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] border border-[var(--ds-border)] flex items-center justify-center transition-colors duration-150 cursor-pointer"
                    title="Fermer"
                  >
-                   <X class="w-4 h-4" />
+                   <X class="w-4 h-4 stroke-[1.5]" />
                  </button>
                </div>
              </div>
 
              <!-- Tab Switcher: Actives vs Corbeille -->
-             <div v-if="authStore.isSuperAdmin" class="flex p-1 bg-slate-200/80 rounded-2xl mb-3 shrink-0">
+             <div v-if="authStore.isSuperAdmin" class="flex p-1 bg-[#E8EAF2]/70 rounded-[12px] mb-3 shrink-0">
                <button
                  @click="activeDrawerTab = 'active'"
                  :class="[
-                   'flex-1 py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer',
+                   'flex-1 py-2 px-3 rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer',
                    activeDrawerTab === 'active'
-                     ? 'bg-white text-slate-900 shadow-sm'
-                     : 'text-slate-500 hover:text-slate-800'
+                     ? 'bg-[var(--ds-surface)] text-[var(--ds-text)] shadow-xs'
+                     : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
                  ]"
                >
-                 <Bell class="w-3.5 h-3.5" />
+                 <Bell class="w-4 h-4 stroke-[1.5]" />
                  <span>Actives</span>
-                 <span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white leading-none">
+                 <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF1F2] text-[#E11D48] ds-num">
                    {{ alerts.length }}
                  </span>
                </button>
                <button
                  @click="activeDrawerTab = 'trash'; fetchTrashAlerts()"
                  :class="[
-                   'flex-1 py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer',
+                   'flex-1 py-2 px-3 rounded-[10px] text-[13px] font-medium flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer',
                    activeDrawerTab === 'trash'
-                     ? 'bg-white text-rose-600 shadow-sm'
-                     : 'text-slate-500 hover:text-slate-800'
+                     ? 'bg-[var(--ds-surface)] text-[#E11D48] shadow-xs'
+                     : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]'
                  ]"
                >
-                 <Trash2 class="w-3.5 h-3.5" />
+                 <Trash2 class="w-4 h-4 stroke-[1.5]" />
                  <span>Corbeille</span>
-                 <span v-if="trashedAlerts.length" class="px-2 py-0.5 rounded-full text-[9px] font-black bg-slate-500 text-white leading-none">
+                 <span v-if="trashedAlerts.length" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#E8EAF2] text-[var(--ds-text-secondary)] ds-num">
                    {{ trashedAlerts.length }}
                  </span>
                </button>
@@ -1387,28 +1601,28 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
              <!-- VIEW 1: ACTIVE ALERTS -->
              <template v-if="activeDrawerTab === 'active'">
              <!-- Filter Pills -->
-             <div class="flex gap-2 mb-3 shrink-0 overflow-x-auto no-scrollbar pb-1">
+             <div class="flex gap-2 mb-3 shrink-0 overflow-x-auto pb-1">
                <button
                  v-for="f in sortedAlertFilterOptions"
                  :key="f.key"
                  @click="activeAlertFilter = f.key"
                  :class="[
-                   'px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition-all flex items-center gap-2 shrink-0 cursor-pointer border shadow-2xs',
+                   'px-3 py-1.5 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors duration-150 flex items-center gap-1.5 shrink-0 cursor-pointer border',
                    activeAlertFilter === f.key
-                     ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                     ? 'ds-brand-gradient text-white border-transparent'
                      : (alertFilterCount[f.key] || 0) > 0
-                       ? 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50/70'
-                       : 'bg-white text-slate-400 border-slate-200 hover:bg-slate-100 hover:text-slate-700'
+                       ? 'bg-[var(--ds-surface)] text-[var(--ds-primary)] border-[#C7D2FE] hover:bg-[#EEF0FF]'
+                       : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] border-[var(--ds-border)] hover:text-[var(--ds-text)]'
                  ]"
                >
                  <span>{{ f.label }}</span>
                  <span :class="[
-                   'min-w-[18px] h-4.5 px-1.5 rounded-full text-[8px] font-black flex items-center justify-center tabular-nums transition-all',
+                   'min-w-[18px] h-[18px] px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center ds-num',
                    activeAlertFilter === f.key
                      ? 'bg-white/20 text-white'
                      : (alertFilterCount[f.key] || 0) > 0
-                       ? 'bg-indigo-600 text-white'
-                       : 'bg-slate-200 text-slate-500'
+                       ? 'bg-[#EEF0FF] text-[#4F46E5]'
+                       : 'bg-[#F4F5FB] text-[var(--ds-text-secondary)]'
                  ]">{{ alertFilterCount[f.key] || 0 }}</span>
                </button>
              </div>
@@ -1418,25 +1632,25 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
                <button
                  @click="toggleSelectMode"
                  :class="[
-                   'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer',
-                   selectMode ? 'bg-indigo-100 text-indigo-800 border border-indigo-300' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/60'
+                   'flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-[12px] font-medium transition-colors duration-150 cursor-pointer',
+                   selectMode ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)] hover:bg-[#E8EAF2]/60'
                  ]"
                >
-                 <CheckSquare class="w-3.5 h-3.5" />
+                 <CheckSquare class="w-4 h-4 stroke-[1.5]" />
                  {{ selectMode ? 'Annuler sélection' : 'Mode sélection' }}
                </button>
 
                <div v-if="selectMode" class="flex items-center gap-2">
-                 <button @click="toggleSelectAll" class="text-[9px] font-black text-slate-500 uppercase tracking-wider hover:text-indigo-600 transition-colors cursor-pointer flex items-center gap-1">
-                   <component :is="allFilteredSelected ? CheckSquare : Square" class="w-3.5 h-3.5" />
+                 <button @click="toggleSelectAll" class="text-[12px] font-medium text-[var(--ds-text-secondary)] hover:text-[var(--ds-primary)] transition-colors cursor-pointer flex items-center gap-1">
+                   <component :is="allFilteredSelected ? CheckSquare : Square" class="w-4 h-4 stroke-[1.5]" />
                    Tout
                  </button>
                  <button
                    v-if="selectedCount > 0"
                    @click="askBulkDismiss"
-                   class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[9px] font-black uppercase tracking-wider shadow-md shadow-rose-600/25 hover:bg-rose-700 transition-all cursor-pointer"
+                   class="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[var(--ds-rose)] text-white text-[12px] font-medium hover:bg-[#BE123C] transition-colors cursor-pointer"
                  >
-                   <Trash2 class="w-3.5 h-3.5" />
+                   <Trash2 class="w-3.5 h-3.5 stroke-[1.5]" />
                    Supprimer ({{ selectedCount }})
                  </button>
                </div>
@@ -1721,90 +1935,81 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
       @confirm="confirmPermanentDeleteTrash"
     />
     <Dialog v-model:open="showOnlineUsersModal">
-      <DialogContent class="sm:max-w-md bg-white/95 backdrop-blur-2xl border border-white/80 shadow-[0_25px_70px_-15px_rgba(15,23,42,0.25)] rounded-[2.5rem] p-0 overflow-hidden text-foreground">
-        <DialogHeader class="p-7 bg-gradient-to-r from-emerald-600 to-teal-600 text-white relative">
-          <div class="flex items-center gap-4 relative z-10">
-            <div class="w-13 h-13 bg-white/15 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-950/20">
-              <Radio class="w-6 h-6 stroke-[2.2]" />
+      <DialogContent close-variant="dark" class="sm:max-w-md bg-[var(--ds-surface)] rounded-[20px] p-0 overflow-hidden text-[var(--ds-text)]">
+        <DialogHeader class="p-5 border-b border-[var(--ds-border)]">
+          <div class="flex items-center gap-3.5">
+            <div class="w-11 h-11 rounded-[14px] bg-[#ECFDF5] text-[#059669] flex items-center justify-center shrink-0">
+              <Radio class="w-5 h-5 stroke-[1.75]" />
             </div>
             <div>
-              <DialogTitle class="text-xl font-black uppercase tracking-tight">Opérateurs en Ligne</DialogTitle>
-              <DialogDescription class="text-white/80 text-[10px] font-black uppercase tracking-[0.2em] mt-0.5">
+              <DialogTitle class="text-[18px] font-semibold text-[var(--ds-text)]">Opérateurs en ligne</DialogTitle>
+              <DialogDescription class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5 ds-num">
                 {{ socketStore.onlineCount }} connecté{{ socketStore.onlineCount !== 1 ? 's' : '' }} en temps réel
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
-        <div class="p-6 max-h-[60vh] overflow-y-auto no-scrollbar space-y-4">
+        <div class="p-5 max-h-[60vh] overflow-y-auto space-y-4">
           <template v-if="directoryUsers.length">
             <div>
-              <p class="text-[9px] font-black uppercase tracking-[0.25em] text-emerald-600 mb-2 flex items-center gap-2">
-                <span class="relative flex h-2 w-2">
-                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
+              <p class="text-[12px] font-medium text-[var(--ds-emerald)] mb-2 flex items-center gap-2 ds-num">
+                <span class="w-2 h-2 rounded-full bg-[var(--ds-emerald)]"></span>
                 En ligne — {{ onlineUsersCount }}
               </p>
               <div class="space-y-2">
                 <div v-for="u in directoryUsers.filter(x => x.online)" :key="u._id"
-                  class="flex items-center gap-3.5 p-3.5 rounded-2xl border border-emerald-100 bg-emerald-50/40 hover:bg-white hover:shadow-xs transition-all">
-                  <Avatar class="w-10 h-10 shrink-0 border border-white shadow-xs">
-                    <AvatarFallback class="bg-emerald-500/15 text-emerald-700 font-black text-xs">
+                  class="flex items-center gap-3 p-3 rounded-[14px] bg-[#ECFDF5]/60 border border-[var(--ds-green-border)]">
+                  <Avatar class="w-9 h-9 shrink-0">
+                    <AvatarFallback class="bg-[#059669] text-white font-semibold text-[12px]">
                       {{ (u.firstName || u.name || '?').charAt(0).toUpperCase() }}
                     </AvatarFallback>
                   </Avatar>
                   <div class="flex-1 min-w-0">
-                    <p class="text-xs font-black text-slate-900 truncate">{{ u.firstName }} {{ u.lastName }}</p>
-                    <p class="text-[9px] font-black uppercase tracking-wider text-slate-400 mt-0.5">{{ roleLabel(u.role) }}</p>
+                    <p class="text-[14px] font-medium text-[var(--ds-text)] truncate">{{ u.firstName }} {{ u.lastName }}</p>
+                    <p class="text-[12px] text-[var(--ds-text-secondary)]">{{ roleLabel(u.role) }}</p>
                   </div>
-                  <div class="flex items-center gap-1.5 text-emerald-600 text-[10px] font-black uppercase tracking-wider">
-                    <span class="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-emerald-100 shadow-xs">
-                      <template v-if="devicesFor(u).some(d => d === 'phone' || d === 'mobile') && devicesFor(u).some(d => d === 'pc' || d === 'desktop')">
-                        <Monitor class="w-3 h-3 text-emerald-600" />
-                        <span class="text-[9px]">PC</span>
-                        <span class="text-slate-300 font-bold">•</span>
-                        <Smartphone class="w-3 h-3 text-emerald-600" />
-                        <span class="text-[9px]">Tél</span>
-                      </template>
-                      <template v-else-if="devicesFor(u).some(d => d === 'phone' || d === 'mobile')">
-                        <Smartphone class="w-3 h-3 text-emerald-600" />
-                        <span class="text-[9px]">Tél</span>
-                      </template>
-                      <template v-else>
-                        <Monitor class="w-3 h-3 text-emerald-600" />
-                        <span class="text-[9px]">PC</span>
-                      </template>
-                    </span>
-                  </div>
+                  <Badge variant="green" class="shrink-0">
+                    <template v-if="devicesFor(u).some(d => d === 'phone' || d === 'mobile') && devicesFor(u).some(d => d === 'pc' || d === 'desktop')">
+                      <Monitor class="w-3 h-3" /> PC · <Smartphone class="w-3 h-3" /> Tél
+                    </template>
+                    <template v-else-if="devicesFor(u).some(d => d === 'phone' || d === 'mobile')">
+                      <Smartphone class="w-3 h-3" /> Tél
+                    </template>
+                    <template v-else>
+                      <Monitor class="w-3 h-3" /> PC
+                    </template>
+                  </Badge>
                 </div>
               </div>
             </div>
             <div v-if="directoryUsers.length - onlineUsersCount > 0">
-              <p class="text-[9px] font-black uppercase tracking-[0.25em] text-slate-400 mb-2 flex items-center gap-2 pt-2">
-                <span class="inline-flex rounded-full h-2 w-2 bg-slate-300"></span>
+              <p class="text-[12px] font-medium text-[var(--ds-text-secondary)] mb-2 flex items-center gap-2 pt-1 ds-num">
+                <span class="w-2 h-2 rounded-full bg-[#9CA3AF]"></span>
                 Hors ligne — {{ directoryUsers.length - onlineUsersCount }}
               </p>
               <div class="space-y-2">
                 <div v-for="u in directoryUsers.filter(x => !x.online)" :key="u._id"
-                  class="flex items-center gap-3.5 p-3.5 rounded-2xl border border-slate-100 bg-slate-50/50 opacity-60 transition-all">
-                  <Avatar class="w-10 h-10 shrink-0">
-                    <AvatarFallback class="bg-slate-200 text-slate-500 font-black text-xs">
+                  class="flex items-center gap-3 p-3 rounded-[14px] bg-[#F4F5FB] opacity-75">
+                  <Avatar class="w-9 h-9 shrink-0">
+                    <AvatarFallback class="bg-[#E8EAF2] text-[var(--ds-text-secondary)] font-semibold text-[12px]">
                       {{ (u.firstName || u.name || '?').charAt(0).toUpperCase() }}
                     </AvatarFallback>
                   </Avatar>
                   <div class="flex-1 min-w-0">
-                    <p class="text-xs font-bold text-slate-600 truncate">{{ u.firstName }} {{ u.lastName }}</p>
-                    <p class="text-[9px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">{{ roleLabel(u.role) }}</p>
+                    <p class="text-[14px] font-medium text-[var(--ds-text)] truncate">{{ u.firstName }} {{ u.lastName }}</p>
+                    <p class="text-[12px] text-[var(--ds-text-secondary)]">{{ roleLabel(u.role) }}</p>
                   </div>
-                  <span class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Hors ligne</span>
+                  <Badge variant="gray">Hors ligne</Badge>
                 </div>
               </div>
             </div>
           </template>
-          <div v-else class="flex flex-col items-center justify-center py-12 opacity-30 text-center space-y-2">
-            <Radio class="w-8 h-8 text-slate-500 stroke-1" />
-            <p class="text-[9px] font-black text-slate-500 uppercase tracking-[0.25em]">Aucun utilisateur trouvé</p>
-          </div>
+          <EmptyState
+            v-else
+            :icon="Radio"
+            title="Aucun utilisateur trouvé"
+            description="Aucun opérateur n’est enregistré."
+          />
         </div>
       </DialogContent>
     </Dialog>

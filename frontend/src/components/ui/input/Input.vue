@@ -26,6 +26,6 @@ const modelValue = useVModel(props, 'modelValue', emits, {
     v-model="modelValue"
     :type="type"
     :placeholder="placeholder"
-    :class="cn('flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50', props.class)"
+    :class="cn('flex min-h-[44px] sm:min-h-[40px] sm:h-10 w-full rounded-[12px] border border-[var(--ds-border)] bg-[var(--ds-surface)] px-3.5 py-2 text-[14px] text-[var(--ds-text)] placeholder:text-[var(--ds-text-secondary)] transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 file:border-0 file:bg-transparent file:text-[14px] file:font-medium', props.class)"
   >
 </template>

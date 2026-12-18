@@ -33,6 +33,12 @@ export class Car {
   @Prop()
   color: string;
 
+  @Prop({ default: '' })
+  logoUrl: string;
+
+  @Prop({ default: 'auto' })
+  logoMode: string; // 'auto' | 'custom' | 'name'
+
   @Prop({ default: 'Essance' })
   carburant: string;
 
