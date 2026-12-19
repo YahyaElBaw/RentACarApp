@@ -48,15 +48,20 @@ export function isLightHex(hex: string): boolean {
   return luminance > 0.62
 }
 
-export const DEFAULT_CLOUDINARY_LOGOS: Record<string, string> = Object.fromEntries(
-  [
-    'peugeot', 'renault', 'dacia', 'volkswagen', 'vw', 'toyota', 'hyundai', 'kia',
-    'citroen', 'fiat', 'mercedes', 'mercedes-benz', 'bmw', 'audi', 'ford', 'opel',
-    'nissan', 'suzuki', 'seat', 'skoda', 'mg', 'chery', 'geely', 'byd', 'isuzu',
-    'mitsubishi', 'chevrolet', 'mahindra', 'haval', 'jeep', 'land-rover', 'mazda',
-    'honda', 'volvo', 'mini', 'porsche', 'alfa-romeo',
-  ].map((b) => [b, `https://res.cloudinary.com/dxaojcqal/image/upload/RentACarData/CarLogos/${b}.png`])
+export const LOCAL_CAR_BRANDS = [
+  'peugeot', 'renault', 'dacia', 'volkswagen', 'vw', 'toyota', 'hyundai', 'kia',
+  'citroen', 'fiat', 'mercedes', 'mercedes-benz', 'bmw', 'audi', 'ford', 'opel',
+  'nissan', 'suzuki', 'seat', 'skoda', 'mg', 'chery', 'geely', 'byd', 'isuzu',
+  'mitsubishi', 'chevrolet', 'mahindra', 'haval', 'jeep', 'land-rover', 'mazda',
+  'honda', 'volvo', 'mini', 'porsche', 'alfa-romeo',
+] as const
+
+export const LOCAL_CAR_LOGOS: Record<string, string> = Object.fromEntries(
+  LOCAL_CAR_BRANDS.map((b) => [b, `./car-logos/${b}.png`])
 )
+
+// Kept as alias for backward compatibility across views; points to local project library
+export const DEFAULT_CLOUDINARY_LOGOS: Record<string, string> = LOCAL_CAR_LOGOS
 
 export function normalizeBrandKey(brand?: string): string {
   return (brand || '')

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Upload, Images, Type, X, Loader2, Check, Search } from 'lucide-vue-next'
+import { LOCAL_CAR_LOGOS } from '@/lib/carColors'
 
 const props = defineProps<{
   open: boolean
@@ -45,7 +46,13 @@ watch(
 
 const libraryEntries = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  return Object.entries(props.brandLogos || {})
+  const merged: Record<string, string> = { ...LOCAL_CAR_LOGOS }
+  for (const [key, url] of Object.entries(props.brandLogos || {})) {
+    if (url && !url.includes('res.cloudinary.com/dxaojcqal/')) {
+      merged[key] = url
+    }
+  }
+  return Object.entries(merged)
     .filter(([brand]) => !q || brand.toLowerCase().includes(q))
     .sort(([a], [b]) => a.localeCompare(b))
 })
@@ -168,7 +175,7 @@ const uploadNewLogo = async () => {
           ]"
         >
           <Images class="w-4 h-4" />
-          Bibliothèque Cloudinary
+          Bibliothèque locale
         </button>
         <button
           type="button"
@@ -195,7 +202,7 @@ const uploadNewLogo = async () => {
         </div>
 
         <div v-if="libraryEntries.length === 0" class="py-8 text-center text-xs font-bold text-slate-400">
-          Aucun logo trouvé dans Cloudinary. Utilisez « Téléverser nouveau ».
+          Aucun logo trouvé pour cette recherche.
         </div>
 
         <div v-else class="grid grid-cols-4 gap-2.5 max-h-60 overflow-y-auto p-1 custom-scrollbar">

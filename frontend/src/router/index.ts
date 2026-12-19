@@ -95,6 +95,12 @@ const router = createRouter({
       meta: { title: 'Paramètres' }
     },
     {
+      path: '/profile',
+      name: 'profile',
+      component: () => import('../views/ProfileView.vue'),
+      meta: { title: 'Mon profil' }
+    },
+    {
       path: '/agences',
       name: 'agences',
       component: () => import('../views/AgenceView.vue'),

@@ -190,56 +190,88 @@ export async function testHostPort(host: string, port: number, timeoutMs = 1500)
 }
 
 /**
+ * Run async tasks with a bounded concurrency pool and early exit on first truthy result.
+ */
+async function runWithConcurrency<T>(
+  tasks: Array<() => Promise<T | null>>,
+  concurrency: number
+): Promise<T | null> {
+  let nextIndex = 0;
+  let winner: T | null = null;
+
+  const worker = async () => {
+    while (winner === null && nextIndex < tasks.length) {
+      const idx = nextIndex++;
+      try {
+        const res = await tasks[idx]();
+        if (res && winner === null) {
+          winner = res;
+          return;
+        }
+      } catch {
+        // ignore individual probe failures
+      }
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker());
+  await Promise.all(workers);
+  return winner;
+}
+
+/**
  * Intelligent Auto-Discovery of the active server host and port on LAN / Local machine.
- * Scans candidate hosts across candidate ports in parallel.
+ * Phase 1: Probes priority hosts (saved, local IPs, server-config.json, localhost) across all candidate ports.
+ * Phase 2 (when scanSubnet=true): Scans the entire /24 LAN subnet (.1 to .254) on the primary ports.
  */
 export async function autoDiscoverServer(options?: {
   preferredHost?: string;
+  preferredPort?: number;
   candidatePorts?: number[];
   timeoutMs?: number;
   scanSubnet?: boolean;
 }): Promise<DiscoveredServer | null> {
-  const ports = options?.candidatePorts || CANDIDATE_PORTS;
-  const timeoutMs = options?.timeoutMs || 1500;
-  
-  const hosts = new Set<string>();
+  const ports = [...(options?.candidatePorts || CANDIDATE_PORTS)];
+  if (options?.preferredPort && !ports.includes(options.preferredPort)) {
+    ports.unshift(options.preferredPort);
+  }
+  const fastTimeout = Math.min(options?.timeoutMs || 1200, 1500);
 
-  // 1. Highest Priority: PRIMARY_LAN_IP (192.168.1.172)
-  hosts.add(PRIMARY_LAN_IP);
+  const priorityHosts = new Set<string>();
 
-  // 2. Preferred host if specified
+  // 1. Preferred host if specified
   if (options?.preferredHost) {
     const clean = options.preferredHost.trim().replace(/^https?:\/\//, '').replace(/:.*$/, '');
-    if (clean) hosts.add(clean);
+    if (clean) priorityHosts.add(clean);
   }
 
-  // 3. Currently configured URL in localStorage
+  // 2. Currently configured URL in localStorage
   if (typeof window !== 'undefined') {
     const currentSaved = localStorage.getItem(STORAGE_KEY);
     if (currentSaved) {
       const m = currentSaved.match(/https?:\/\/([^:/]+)/);
-      if (m && m[1]) hosts.add(m[1]);
+      if (m && m[1]) priorityHosts.add(m[1]);
     }
 
-    // 4. Current browser hostname
+    // 3. Current browser hostname
     if (window.location && window.location.hostname) {
       const h = window.location.hostname;
       if (h && h !== 'localhost' && h !== '127.0.0.1') {
-        hosts.add(h);
+        priorityHosts.add(h);
       }
     }
   }
 
-  // 5. Probe /server-config.json
+  // 4. Probe /server-config.json
   try {
     const cfgRes = await fetch('/server-config.json', { cache: 'no-cache' });
     if (cfgRes.ok) {
       const cfg = await cfgRes.json();
-      if (cfg?.lanIp) hosts.add(cfg.lanIp);
+      if (cfg?.lanIp) priorityHosts.add(cfg.lanIp);
       if (cfg?.apiUrl) {
         const match = cfg.apiUrl.match(/https?:\/\/([^:/]+)(?::(\d+))?/);
         if (match) {
-          if (match[1]) hosts.add(match[1]);
+          if (match[1]) priorityHosts.add(match[1]);
           if (match[2]) {
             const p = parseInt(match[2], 10);
             if (!ports.includes(p)) ports.unshift(p);
@@ -249,93 +281,75 @@ export async function autoDiscoverServer(options?: {
     }
   } catch {}
 
-  // 6. Electron local IPs (if running in desktop app)
+  // 5. Electron local IPs (if running in desktop app)
+  const localLanIps: string[] = [];
   if (typeof window !== 'undefined' && (window as any).electronAPI?.getLocalIps) {
     try {
       const ips: string[] = await (window as any).electronAPI.getLocalIps();
       for (const ip of ips) {
-        hosts.add(ip);
+        priorityHosts.add(ip);
+        localLanIps.push(ip);
       }
     } catch {}
   }
 
-  // 7. Common LAN and Localhost fallbacks
-  hosts.add(PRIMARY_LAN_IP);
-  hosts.add('192.168.1.128');
-  hosts.add('127.0.0.1');
-  hosts.add('localhost');
+  // 6. Common LAN and Localhost fallbacks
+  priorityHosts.add(PRIMARY_LAN_IP);
+  priorityHosts.add('192.168.1.128');
+  priorityHosts.add('127.0.0.1');
+  priorityHosts.add('localhost');
 
-  // 8. Expand subnet IPs if scanSubnet requested
-  if (options?.scanSubnet) {
-    for (const h of Array.from(hosts)) {
-      if (/^\d+\.\d+\.\d+\.\d+$/.test(h) && !h.startsWith('127.')) {
-        const subnet = h.substring(0, h.lastIndexOf('.') + 1);
-        const commonEnds = [172, 128, 1, 2, 10, 20, 50, 100, 101, 102, 150, 200];
-        for (const end of commonEnds) {
-          hosts.add(`${subnet}${end}`);
-        }
-      }
-    }
-  }
-
-  // Build list of target pairs
-  const targets: Array<{ host: string; port: number }> = [];
-  for (const h of hosts) {
+  // Phase 1: Fast probe on priority hosts across all candidate ports
+  const phase1Tasks: Array<() => Promise<DiscoveredServer | null>> = [];
+  for (const h of priorityHosts) {
     for (const p of ports) {
-      targets.push({ host: h, port: p });
+      phase1Tasks.push(() => testHostPort(h, p, fastTimeout));
     }
   }
 
-  if (targets.length === 0) return null;
+  const phase1Winner = await runWithConcurrency(phase1Tasks, 24);
+  if (phase1Winner) {
+    console.log(`[AutoDiscover] Phase 1 found active server: ${phase1Winner.url}`);
+    return phase1Winner;
+  }
 
-  // Run probes in parallel batches with early exit
-  return new Promise<DiscoveredServer | null>((resolve) => {
-    let resolved = false;
-    let pending = targets.length;
+  // Phase 2: Full /24 subnet scan (.1 .. .254) on the primary ports
+  if (options?.scanSubnet) {
+    const subnets = new Set<string>();
+    const seedIps = [...localLanIps, ...Array.from(priorityHosts)];
+    for (const h of seedIps) {
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(h) && !h.startsWith('127.')) {
+        subnets.add(h.substring(0, h.lastIndexOf('.') + 1));
+      }
+    }
+    if (subnets.size === 0) {
+      subnets.add('192.168.1.');
+      subnets.add('192.168.0.');
+    }
 
-    const batchSize = 16;
-    let index = 0;
+    const scanPorts = Array.from(
+      new Set([options?.preferredPort || DEFAULT_PORT, DEFAULT_PORT, 3001].filter(Boolean))
+    );
 
-    const runNextBatch = () => {
-      if (resolved) return;
-      if (index >= targets.length && pending <= 0) {
-        if (!resolved) {
-          resolved = true;
-          resolve(null);
+    const subnetTasks: Array<() => Promise<DiscoveredServer | null>> = [];
+    for (const subnet of subnets) {
+      for (let i = 1; i <= 254; i++) {
+        const ip = `${subnet}${i}`;
+        if (priorityHosts.has(ip)) continue;
+        for (const p of scanPorts) {
+          subnetTasks.push(() => testHostPort(ip, p, 700));
         }
-        return;
       }
+    }
 
-      while (index < targets.length && (index < batchSize || !resolved)) {
-        const target = targets[index++];
-        testHostPort(target.host, target.port, timeoutMs)
-          .then((res) => {
-            pending--;
-            if (res && !resolved) {
-              resolved = true;
-              console.log(`[AutoDiscover] Found active server: ${res.url} (port ${res.port})`);
-              resolve(res);
-            } else {
-              runNextBatch();
-            }
-          })
-          .catch(() => {
-            pending--;
-            runNextBatch();
-          });
-      }
-    };
+    const phase2Winner = await runWithConcurrency(subnetTasks, 48);
+    if (phase2Winner) {
+      console.log(`[AutoDiscover] Phase 2 subnet scan found active server: ${phase2Winner.url}`);
+      return phase2Winner;
+    }
+  }
 
-    runNextBatch();
-
-    // Max wait safety timeout
-    setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        resolve(null);
-      }
-    }, 7000);
-  });
+  return null;
 }
 
 /**

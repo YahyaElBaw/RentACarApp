@@ -3172,7 +3172,7 @@ const getBrandLogoUrl = (brand?: string): string => {
 
 onMounted(async () => {
   carLogoApi.getAll().then((res) => {
-    if (res?.logos) brandLogos.value = res.logos;
+    if (res?.logos) brandLogos.value = { ...DEFAULT_CLOUDINARY_LOGOS, ...res.logos };
   }).catch(() => {});
   if (!car.value) {
     const fromCache = findCachedCar();

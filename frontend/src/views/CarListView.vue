@@ -262,7 +262,7 @@ const loadBrandLogos = async () => {
   try {
     const res = await carLogoApi.getAll()
     if (res?.logos) {
-      brandLogos.value = res.logos
+      brandLogos.value = { ...DEFAULT_CLOUDINARY_LOGOS, ...res.logos }
     }
   } catch {}
 }

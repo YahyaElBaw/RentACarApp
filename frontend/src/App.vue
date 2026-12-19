@@ -192,6 +192,7 @@ const currentRouteTitle = computed(() => {
   if (p.startsWith('/users')) return 'Personnel'
   if (p.startsWith('/agences')) return 'Agences'
   if (p.startsWith('/settings')) return 'Paramètres'
+  if (p.startsWith('/profile')) return 'Mon profil'
   if (p.startsWith('/logs')) return 'Journaux d’audit'
   return 'RentACar'
 })
@@ -1293,7 +1294,14 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
             <span :class="['text-[11px] ds-num opacity-80 shrink-0', isSidebarCollapsed ? 'lg:hidden' : '']">v{{ appVersion }}</span>
           </button>
 
-          <div :class="['rounded-[12px] p-2.5 flex items-center gap-2.5 bg-white/[0.06]', isSidebarCollapsed ? 'lg:justify-center lg:p-1.5' : '']">
+          <div
+            @click="router.push('/profile'); isMobileMenuOpen = false"
+            title="Mon profil & mot de passe"
+            :class="[
+              'rounded-[12px] p-2.5 flex items-center gap-2.5 bg-white/[0.06] hover:bg-white/[0.11] transition-colors duration-150 cursor-pointer',
+              isSidebarCollapsed ? 'lg:justify-center lg:p-1.5' : ''
+            ]"
+          >
             <div class="relative shrink-0">
               <Avatar class="w-8 h-8 border border-white/15">
                 <AvatarFallback class="ds-brand-gradient text-white font-semibold text-[12px]">
@@ -1307,7 +1315,7 @@ watch(() => vidangeForm.mileageAtChange, (newVal) => {
               <p class="text-[11px] text-[#B4B7D6] truncate leading-tight mt-0.5">{{ roleLabel(user?.role) }}</p>
             </div>
             <button
-              @click="handleLogout"
+              @click.stop="handleLogout"
               :class="['min-h-[36px] min-w-[36px] flex items-center justify-center rounded-[10px] text-[#B4B7D6] hover:bg-rose-500/20 hover:text-rose-200 transition-colors duration-150 ease-out cursor-pointer shrink-0', isSidebarCollapsed ? 'lg:hidden' : '']"
               title="Déconnexion"
             >
