@@ -7,6 +7,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
+import * as fs from 'fs';
+import * as path from 'path';
 import { CLOUDINARY } from '../cloudinary/cloudinary.provider';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -60,6 +62,31 @@ export class UploadController {
           return;
         }
 
+        const saveLocally = (): string => {
+          const uploadsDir = path.join(process.cwd(), 'uploads');
+          if (!fs.existsSync(uploadsDir)) {
+            fs.mkdirSync(uploadsDir, { recursive: true });
+          }
+          const ext = path.extname(originalName || '') || '.bin';
+          const base = (originalName || 'file')
+            .replace(/\.[^/.]+$/, '')
+            .replace(/[^a-zA-Z0-9_-]+/g, '_')
+            .slice(0, 60);
+          const fileName = `${base}-${Date.now()}${ext}`;
+          fs.writeFileSync(path.join(uploadsDir, fileName), fileBuffer!);
+          return `/uploads/${fileName}`;
+        };
+
+        const hasCloudinary =
+          Boolean(process.env.CLOUDINARY_CLOUD_NAME?.trim()) &&
+          Boolean(process.env.CLOUDINARY_API_KEY?.trim()) &&
+          Boolean(process.env.CLOUDINARY_API_SECRET?.trim());
+
+        if (!hasCloudinary) {
+          resolve({ url: saveLocally() });
+          return;
+        }
+
         try {
           const result = await new Promise<any>(
             (resolveUpload, rejectUpload) => {
@@ -80,8 +107,13 @@ export class UploadController {
           );
 
           resolve({ url: result.secure_url });
-        } catch (err) {
-          reject(err);
+        } catch {
+          // Fallback to local storage if Cloudinary fails
+          try {
+            resolve({ url: saveLocally() });
+          } catch (localErr) {
+            reject(localErr);
+          }
         }
       });
 

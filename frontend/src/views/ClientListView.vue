@@ -803,8 +803,12 @@ const removeFile = (field: keyof ClientForm) => {
 const showCropper = ref(false)
 const croppingField = ref<keyof ClientForm | null>(null)
 const cropperRef = ref<any>(null)
+const cropperMountReady = ref(false)
+const cropperBlobUrl = ref('')
+const cropperCrossOrigin = ref<'anonymous' | false>('anonymous')
 
 const croppingImage = computed(() => {
+  if (cropperBlobUrl.value) return cropperBlobUrl.value
   if (!croppingField.value) return ''
   return getImageUrl(clientForm[croppingField.value])
 })
@@ -813,10 +817,34 @@ const croppingUploading = computed(() => {
   return croppingField.value ? !!isUploading.value[croppingField.value] : false
 })
 
-const openCropper = (field: keyof ClientForm) => {
+const openCropper = async (field: keyof ClientForm) => {
   if (!clientForm[field]) return
+  if (cropperBlobUrl.value) {
+    URL.revokeObjectURL(cropperBlobUrl.value)
+    cropperBlobUrl.value = ''
+  }
   croppingField.value = field
+  cropperMountReady.value = false
+  cropperCrossOrigin.value = 'anonymous'
   showCropper.value = true
+
+  const rawUrl = getImageUrl(clientForm[field])
+  try {
+    const res = await fetch(rawUrl)
+    if (res.ok) {
+      const blob = await res.blob()
+      cropperBlobUrl.value = URL.createObjectURL(blob)
+    } else {
+      cropperCrossOrigin.value = false
+    }
+  } catch {
+    // Fallback if server doesn't send CORS headers on /uploads yet
+    cropperCrossOrigin.value = false
+  }
+
+  setTimeout(() => {
+    cropperMountReady.value = true
+  }, 80)
 }
 
 const rotate = (angle = 90) => {
@@ -832,15 +860,23 @@ const applyCroppedDocument = async () => {
   if (!canvas) return
   isUploading.value[field] = true
   try {
-    const blob = await new Promise<Blob>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9))
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9))
+    if (!blob) {
+      throw new Error("Impossible d'exporter l'image recadrée (CORS manquant sur /uploads).")
+    }
     const file = new File([blob], `${field}.jpg`, { type: 'image/jpeg' })
     const res = await uploadApi.upload(file)
     clientForm[field] = res.url
     croppingField.value = null
     showCropper.value = false
-  } catch (err) {
+  } catch (err: any) {
     console.error('Failed to crop/upload image', err)
-    alert("Erreur lors du traitement de l'image.")
+    toast.add({
+      severity: 'error',
+      summary: 'Erreur recadrage',
+      detail: err?.message || "Erreur lors du traitement de l'image.",
+      life: 4500,
+    })
   } finally {
     isUploading.value[field] = false
   }
@@ -2073,44 +2109,49 @@ const isStepValid = computed(() => {
     />
 
     <Dialog v-model:open="showCropper">
-      <DialogContent class="max-w-[95vw] md:max-w-4xl h-[90vh] flex flex-col bg-white border-none shadow-2xl rounded-[2.5rem] p-6 md:p-10 overflow-hidden">
-        <div class="space-y-6 flex flex-col h-full">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-4">
-            <div class="flex items-center gap-4">
-              <div class="p-3 bg-indigo-50 rounded-2xl">
-                <Upload class="w-6 h-6 text-indigo-600" />
+      <DialogContent class="max-w-[95vw] md:max-w-4xl bg-white border-0 shadow-[var(--ds-shadow-overlay)] rounded-[20px] p-6 overflow-hidden">
+        <div class="space-y-4 flex flex-col">
+          <div class="flex items-center justify-between border-b border-[var(--ds-border)] pb-4">
+            <div class="flex items-center gap-3.5">
+              <div class="w-11 h-11 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+                <Upload class="w-5 h-5 stroke-[1.75]" />
               </div>
               <div>
-                <DialogTitle class="text-2xl font-black text-slate-900 uppercase tracking-tight">Ajuster le <span class="text-indigo-600 italic">Document</span></DialogTitle>
+                <DialogTitle class="font-display text-[18px] font-semibold text-[var(--ds-text)] tracking-tight">Ajuster le document</DialogTitle>
                 <DialogDescription class="sr-only">Recadrer ou pivoter le document</DialogDescription>
-                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Recadrer ou pivoter l'image</p>
+                <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">Recadrer ou pivoter l'image</p>
               </div>
             </div>
-            <div class="flex items-center gap-2">
-              <Button @click="rotate(-90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à gauche (-90°)">
-                <RotateCcw class="w-5 h-5 text-indigo-600" />
+            <div class="flex items-center gap-2 pr-8">
+              <Button @click="rotate(-90)" variant="outline" class="rounded-[10px] h-10 w-10 p-0 border-[var(--ds-border)] hover:bg-[#F4F5FB]" title="Pivoter à gauche (-90°)">
+                <RotateCcw class="w-4 h-4 text-[var(--ds-text)]" />
               </Button>
-              <Button @click="rotate(90)" variant="secondary" class="rounded-2xl h-12 w-12 p-0 hover:bg-indigo-100 transition-all active:scale-90" title="Pivoter à droite (+90°)">
-                <RotateCw class="w-5 h-5 text-indigo-600" />
+              <Button @click="rotate(90)" variant="outline" class="rounded-[10px] h-10 w-10 p-0 border-[var(--ds-border)] hover:bg-[#F4F5FB]" title="Pivoter à droite (+90°)">
+                <RotateCw class="w-4 h-4 text-[var(--ds-text)]" />
               </Button>
             </div>
           </div>
 
-          <div class="flex-1 min-h-0 rounded-3xl overflow-hidden border-2 border-slate-100 bg-slate-50">
+          <div class="h-[58vh] min-h-[320px] w-full rounded-[16px] overflow-hidden border border-[var(--ds-border)] bg-[#14173C]/5 flex items-center justify-center">
             <Cropper
+              v-if="showCropper && cropperMountReady && croppingImage"
               ref="cropperRef"
               :src="croppingImage"
+              :cross-origin="cropperCrossOrigin"
               class="h-full w-full"
             />
+            <Loader2 v-else class="w-6 h-6 text-[#4F46E5] animate-spin" />
           </div>
 
-          <div class="flex flex-col gap-3 pt-4">
-             <Button @click="applyCroppedDocument" :disabled="croppingUploading" class="h-14 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-widest text-[10px] rounded-2xl shadow-xl shadow-indigo-100 transition-all gap-2">
-                <Check v-if="!croppingUploading" class="w-4 h-4" />
-                <Loader2 v-else class="w-4 h-4 animate-spin" />
-                Appliquer les Modifications
-             </Button>
-             <Button variant="ghost" @click="showCropper = false" class="text-slate-400 font-black uppercase text-[9px] tracking-widest">Annuler</Button>
+          <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2 border-t border-[var(--ds-border)]">
+            <Button variant="outline" @click="showCropper = false" class="h-10 px-4 rounded-[12px] border-[var(--ds-border)] text-[13px] font-medium text-[var(--ds-text)]">
+              Annuler
+            </Button>
+            <Button @click="applyCroppedDocument" :disabled="croppingUploading" class="h-10 px-5 ds-brand-gradient text-white font-semibold text-[13px] rounded-[12px] shadow-[var(--ds-shadow-primary)] gap-2">
+              <Check v-if="!croppingUploading" class="w-4 h-4" />
+              <Loader2 v-else class="w-4 h-4 animate-spin" />
+              Appliquer les modifications
+            </Button>
           </div>
         </div>
       </DialogContent>
