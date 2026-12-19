@@ -240,17 +240,15 @@
         <Card class="overflow-hidden">
           <CardHeader class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--ds-border)]">
             <div>
-              <CardTitle>
-                {{ dashboardViewMode === 'today' ? 'Actions du jour' : 'Calendrier mensuel' }}
-              </CardTitle>
+              <CardTitle>Actions du jour</CardTitle>
               <CardDescription class="mt-0.5">
-                {{ dashboardViewMode === 'today' ? 'Départs et retours prévus aujourd’hui' : 'Planning mensuel des réservations et contrats par véhicule' }}
+                Départs et retours prévus aujourd’hui
               </CardDescription>
             </div>
 
             <div class="flex flex-wrap items-center gap-2.5">
               <!-- Filters: Toutes / Départs / Retours -->
-              <div v-if="dashboardViewMode === 'today'" class="inline-flex items-center gap-1 bg-[#F4F5FB] p-1 rounded-[12px]">
+              <div class="inline-flex items-center gap-1 bg-[#F4F5FB] p-1 rounded-[12px]">
                 <button
                   type="button"
                   @click="todayActionFilter = 'all'"
@@ -282,155 +280,22 @@
                 </button>
               </div>
 
-              <!-- Single Calendar Toggle Button -->
+              <!-- Single Calendar Modal Trigger Button -->
               <Button
                 variant="secondary"
                 size="sm"
-                @click="dashboardViewMode = dashboardViewMode === 'today' ? 'calendar' : 'today'"
+                @click="showCalendarModal = true"
               >
-                <component :is="dashboardViewMode === 'today' ? Calendar : List" class="w-[18px] h-[18px] stroke-[1.5]" />
-                <span>{{ dashboardViewMode === 'today' ? 'Voir le calendrier' : 'Actions du jour' }}</span>
+                <Calendar class="w-[18px] h-[18px] stroke-[1.5]" />
+                <span>Voir le calendrier</span>
               </Button>
             </div>
           </CardHeader>
 
           <CardContent class="p-0">
             <!-- Loading Skeletons -->
-            <div v-if="loading && dashboardViewMode === 'today'" class="p-5 space-y-3">
+            <div v-if="loading" class="p-5 space-y-3">
               <div v-for="i in 4" :key="'today-skel-' + i" class="h-12 rounded-[12px] bg-[#F4F5FB] animate-pulse"></div>
-            </div>
-
-            <!-- Calendar Loading -->
-            <div v-else-if="dashboardViewMode === 'calendar' && loadingCalendar" class="p-12 flex flex-col items-center justify-center gap-3">
-              <Loader2 class="w-6 h-6 text-[var(--ds-primary)] animate-spin" />
-              <p class="ds-caption">Chargement du calendrier...</p>
-            </div>
-
-            <!-- MONTHLY CALENDAR VIEW -->
-            <div v-else-if="dashboardViewMode === 'calendar'" class="p-5 space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-3 bg-[#F4F5FB] p-3 rounded-[14px]">
-                <div class="flex items-center gap-2">
-                  <div class="flex items-center bg-[var(--ds-surface)] rounded-[10px] border border-[var(--ds-border)] p-0.5">
-                    <button type="button" class="w-8 h-8 rounded-[8px] flex items-center justify-center text-[var(--ds-text-secondary)] hover:bg-[#F4F5FB] cursor-pointer" @click="prevCalendarMonth">
-                      <ChevronLeft class="w-4 h-4 stroke-[1.5]" />
-                    </button>
-                    <span class="px-3 text-[13px] font-semibold text-[var(--ds-text)] min-w-[130px] text-center capitalize">
-                      {{ calendarMonthYearLabel }}
-                    </span>
-                    <button type="button" class="w-8 h-8 rounded-[8px] flex items-center justify-center text-[var(--ds-text-secondary)] hover:bg-[#F4F5FB] cursor-pointer" @click="nextCalendarMonth">
-                      <ChevronRight class="w-4 h-4 stroke-[1.5]" />
-                    </button>
-                  </div>
-                  <Button variant="secondary" size="sm" @click="resetCalendarToToday">
-                    Aujourd’hui
-                  </Button>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2">
-                  <select
-                    v-model="calendarCarFilter"
-                    class="h-9 px-3 rounded-[10px] bg-[var(--ds-surface)] border border-[var(--ds-border)] text-[13px] font-medium text-[var(--ds-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)] cursor-pointer"
-                  >
-                    <option value="all">Tous les véhicules ({{ allCars.length }})</option>
-                    <option v-for="car in allCars" :key="car._id" :value="car._id">
-                      {{ car.matricule || 'Non renseigné' }}
-                    </option>
-                  </select>
-
-                  <div class="inline-flex items-center gap-1 bg-[var(--ds-surface)] p-1 rounded-[10px] border border-[var(--ds-border)]">
-                    <button
-                      type="button"
-                      @click="calendarActionFilter = 'all'"
-                      :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'all' ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
-                    >
-                      Toutes
-                    </button>
-                    <button
-                      type="button"
-                      @click="calendarActionFilter = 'reservation'"
-                      :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'reservation' ? 'bg-[var(--ds-amber-tint)] text-[var(--ds-amber)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
-                    >
-                      Réservations
-                    </button>
-                    <button
-                      type="button"
-                      @click="calendarActionFilter = 'contrat'"
-                      :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'contrat' ? 'bg-[var(--ds-green-tint)] text-[var(--ds-green)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
-                    >
-                      Contrats
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    @click="calendarCurrentOnly = !calendarCurrentOnly"
-                    :class="[
-                      'h-9 px-3 rounded-[10px] text-[12px] font-medium transition-colors duration-150 border cursor-pointer',
-                      calendarCurrentOnly ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)] border-[#C7D2FE]' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] border-[var(--ds-border)] hover:text-[var(--ds-text)]'
-                    ]"
-                  >
-                    Contrats en cours
-                  </button>
-                </div>
-              </div>
-
-              <div class="border border-[var(--ds-border)] rounded-[16px] overflow-hidden bg-[var(--ds-border)]">
-                <div class="grid grid-cols-7 bg-[#F4F5FB] text-[var(--ds-text-secondary)] text-center font-medium text-[12px] py-2.5 border-b border-[var(--ds-border)]">
-                  <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
-                </div>
-                <div class="grid grid-cols-7 gap-px bg-[var(--ds-border)]">
-                  <div
-                    v-for="day in calendarGrid"
-                    :key="day.dateStr"
-                    @click="openDayModal(day)"
-                    :class="[
-                      'min-h-[104px] p-2 flex flex-col gap-1 transition-colors duration-150 cursor-pointer',
-                      day.isCurrentMonth ? 'bg-[var(--ds-surface)] hover:bg-[#F4F5FB]' : 'bg-[#F4F5FB] text-[var(--ds-text-secondary)]',
-                      day.isToday ? 'ring-2 ring-[var(--ds-primary)] ring-inset' : ''
-                    ]"
-                  >
-                    <div class="flex items-center justify-between">
-                      <span
-                        :class="[
-                          'text-[12px] font-semibold ds-num',
-                          day.isToday ? 'w-6 h-6 rounded-full bg-[var(--ds-primary)] text-white flex items-center justify-center' : (day.isCurrentMonth ? 'text-[var(--ds-text)]' : 'text-[var(--ds-text-secondary)] opacity-60')
-                        ]"
-                      >
-                        {{ day.dayNumber }}
-                      </span>
-                      <span v-if="getDayEvents(day.dateStr).length > 0" class="text-[11px] text-[var(--ds-text-secondary)] ds-num">
-                        {{ getDayEvents(day.dateStr).length }}
-                      </span>
-                    </div>
-
-                    <div class="flex-1 flex flex-col gap-1 overflow-hidden">
-                      <div
-                        v-for="evt in getDayEvents(day.dateStr).slice(0, 3)"
-                        :key="evt.id + evt.dayType"
-                        @click.stop="navigateToEvent(evt)"
-                        @mouseenter="hoveredEventId = String(evt.id)"
-                        @mouseleave="hoveredEventId = null"
-                        :class="[
-                          'px-1.5 py-0.5 rounded-[6px] border text-[11px] font-medium flex items-center gap-1 truncate cursor-pointer transition-opacity duration-150',
-                          eventHighlightClass(evt),
-                          evt.dayType === 'depart' ? 'bg-[var(--ds-blue-tint)] border-[var(--ds-blue-border)] text-[var(--ds-blue)]'
-                            : evt.dayType === 'retour' ? 'bg-[var(--ds-amber-tint)] border-[var(--ds-amber-border)] text-[var(--ds-amber)]'
-                            : 'bg-[var(--ds-green-tint)] border-[var(--ds-green-border)] text-[var(--ds-green)]'
-                        ]"
-                      >
-                        <span class="truncate ds-num">{{ evt.carMatricule }}</span>
-                        <span class="ml-auto text-[10px] opacity-80 shrink-0">
-                          {{ evt.dayType === 'depart' ? 'Dép' : evt.dayType === 'retour' ? 'Ret' : 'Rés' }}
-                        </span>
-                      </div>
-
-                      <div v-if="getDayEvents(day.dateStr).length > 3" class="text-[11px] font-medium text-[var(--ds-primary)] text-center">
-                        +{{ getDayEvents(day.dateStr).length - 3 }} autre(s)
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
             </div>
 
             <!-- TODAY ACTIONS LIST -->
@@ -712,6 +577,156 @@
       </DialogContent>
     </Dialog>
 
+    <!-- Monthly Calendar Modal -->
+    <Dialog v-model:open="showCalendarModal">
+      <DialogContent class="max-w-[96vw] xl:max-w-[1320px] max-h-[95vh] flex flex-col bg-white rounded-[20px] border-0 shadow-[var(--ds-shadow-overlay)] p-0 overflow-hidden">
+        <div class="px-5 py-3 border-b border-[var(--ds-border)] flex items-center justify-between gap-3 shrink-0 pr-12">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
+              <Calendar class="w-5 h-5 stroke-[1.75]" />
+            </div>
+            <div>
+              <DialogTitle class="font-display text-[17px] font-semibold text-[var(--ds-text)]">Calendrier mensuel</DialogTitle>
+              <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">Planning mensuel des réservations et contrats par véhicule</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-4 space-y-3">
+          <div v-if="loadingCalendar" class="p-12 flex flex-col items-center justify-center gap-3">
+            <Loader2 class="w-6 h-6 text-[var(--ds-primary)] animate-spin" />
+            <p class="ds-caption">Chargement du calendrier...</p>
+          </div>
+
+          <template v-else>
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-[#F4F5FB] p-2.5 rounded-[14px]">
+              <div class="flex items-center gap-2">
+                <div class="flex items-center bg-[var(--ds-surface)] rounded-[10px] border border-[var(--ds-border)] p-0.5">
+                  <button type="button" class="w-8 h-8 rounded-[8px] flex items-center justify-center text-[var(--ds-text-secondary)] hover:bg-[#F4F5FB] cursor-pointer" @click="prevCalendarMonth">
+                    <ChevronLeft class="w-4 h-4 stroke-[1.5]" />
+                  </button>
+                  <span class="px-3 text-[13px] font-semibold text-[var(--ds-text)] min-w-[130px] text-center capitalize">
+                    {{ calendarMonthYearLabel }}
+                  </span>
+                  <button type="button" class="w-8 h-8 rounded-[8px] flex items-center justify-center text-[var(--ds-text-secondary)] hover:bg-[#F4F5FB] cursor-pointer" @click="nextCalendarMonth">
+                    <ChevronRight class="w-4 h-4 stroke-[1.5]" />
+                  </button>
+                </div>
+                <Button variant="secondary" size="sm" @click="resetCalendarToToday">
+                  Aujourd’hui
+                </Button>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <select
+                  v-model="calendarCarFilter"
+                  class="h-9 px-3 rounded-[10px] bg-[var(--ds-surface)] border border-[var(--ds-border)] text-[13px] font-medium text-[var(--ds-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)] cursor-pointer"
+                >
+                  <option value="all">Tous les véhicules ({{ allCars.length }})</option>
+                  <option v-for="car in allCars" :key="car._id" :value="car._id">
+                    {{ car.matricule || 'Non renseigné' }}
+                  </option>
+                </select>
+
+                <div class="inline-flex items-center gap-1 bg-[var(--ds-surface)] p-1 rounded-[10px] border border-[var(--ds-border)]">
+                  <button
+                    type="button"
+                    @click="calendarActionFilter = 'all'"
+                    :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'all' ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
+                  >
+                    Toutes
+                  </button>
+                  <button
+                    type="button"
+                    @click="calendarActionFilter = 'reservation'"
+                    :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'reservation' ? 'bg-[var(--ds-amber-tint)] text-[var(--ds-amber)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
+                  >
+                    Réservations
+                  </button>
+                  <button
+                    type="button"
+                    @click="calendarActionFilter = 'contrat'"
+                    :class="['px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors duration-150 cursor-pointer', calendarActionFilter === 'contrat' ? 'bg-[var(--ds-green-tint)] text-[var(--ds-green)]' : 'text-[var(--ds-text-secondary)] hover:text-[var(--ds-text)]']"
+                  >
+                    Contrats
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  @click="calendarCurrentOnly = !calendarCurrentOnly"
+                  :class="[
+                    'h-9 px-3 rounded-[10px] text-[12px] font-medium transition-colors duration-150 border cursor-pointer',
+                    calendarCurrentOnly ? 'bg-[var(--ds-primary-tint)] text-[var(--ds-primary)] border-[#C7D2FE]' : 'bg-[var(--ds-surface)] text-[var(--ds-text-secondary)] border-[var(--ds-border)] hover:text-[var(--ds-text)]'
+                  ]"
+                >
+                  Contrats en cours
+                </button>
+              </div>
+            </div>
+
+            <div class="border border-[var(--ds-border)] rounded-[16px] overflow-hidden bg-[var(--ds-border)]">
+              <div class="grid grid-cols-7 bg-[#F4F5FB] text-[var(--ds-text-secondary)] text-center font-medium text-[12px] py-2 border-b border-[var(--ds-border)]">
+                <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
+              </div>
+              <div class="grid grid-cols-7 gap-px bg-[var(--ds-border)]">
+                <div
+                  v-for="day in calendarGrid"
+                  :key="day.dateStr"
+                  @click="openDayModal(day)"
+                  :class="[
+                    'min-h-[74px] p-1.5 flex flex-col gap-1 transition-colors duration-150 cursor-pointer',
+                    day.isCurrentMonth ? 'bg-[var(--ds-surface)] hover:bg-[#F4F5FB]' : 'bg-[#F4F5FB] text-[var(--ds-text-secondary)]',
+                    day.isToday ? 'ring-2 ring-[var(--ds-primary)] ring-inset' : ''
+                  ]"
+                >
+                  <div class="flex items-center justify-between">
+                    <span
+                      :class="[
+                        'text-[12px] font-semibold ds-num',
+                        day.isToday ? 'w-6 h-6 rounded-full bg-[var(--ds-primary)] text-white flex items-center justify-center' : (day.isCurrentMonth ? 'text-[var(--ds-text)]' : 'text-[var(--ds-text-secondary)] opacity-60')
+                      ]"
+                    >
+                      {{ day.dayNumber }}
+                    </span>
+                    <span v-if="getDayEvents(day.dateStr).length > 0" class="text-[11px] text-[var(--ds-text-secondary)] ds-num">
+                      {{ getDayEvents(day.dateStr).length }}
+                    </span>
+                  </div>
+
+                  <div class="flex-1 flex flex-col gap-1 overflow-hidden">
+                    <div
+                      v-for="evt in getDayEvents(day.dateStr).slice(0, 3)"
+                      :key="evt.id + evt.dayType"
+                      @click.stop="navigateToEvent(evt)"
+                      @mouseenter="hoveredEventId = String(evt.id)"
+                      @mouseleave="hoveredEventId = null"
+                      :class="[
+                        'px-1.5 py-0.5 rounded-[6px] border text-[11px] font-medium flex items-center gap-1 truncate cursor-pointer transition-opacity duration-150',
+                        eventHighlightClass(evt),
+                        evt.dayType === 'depart' ? 'bg-[var(--ds-blue-tint)] border-[var(--ds-blue-border)] text-[var(--ds-blue)]'
+                          : evt.dayType === 'retour' ? 'bg-[var(--ds-amber-tint)] border-[var(--ds-amber-border)] text-[var(--ds-amber)]'
+                          : 'bg-[var(--ds-green-tint)] border-[var(--ds-green-border)] text-[var(--ds-green)]'
+                      ]"
+                    >
+                      <span class="truncate ds-num">{{ evt.carMatricule }}</span>
+                      <span class="ml-auto text-[10px] opacity-80 shrink-0">
+                        {{ evt.dayType === 'depart' ? 'Dép' : evt.dayType === 'retour' ? 'Ret' : 'Rés' }}
+                      </span>
+                    </div>
+
+                    <div v-if="getDayEvents(day.dateStr).length > 3" class="text-[11px] font-medium text-[var(--ds-primary)] text-center">
+                      +{{ getDayEvents(day.dateStr).length - 3 }} autre(s)
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </DialogContent>
+    </Dialog>
+
     <!-- Sensitive KPI Password Dialog -->
     <PasswordConfirmDialog
       :open="showProfitPwdModal"
@@ -742,7 +757,7 @@ import {
   TrendingUp, CheckCircle2,
   DollarSign, Calculator, CalendarRange, Check,
   Search, Loader2, ShieldAlert, Bell,
-  ChevronLeft, ChevronRight, List, ArrowRight,
+  ChevronLeft, ChevronRight, ArrowRight,
   Eye, EyeOff, Plus, AlertCircle
 } from 'lucide-vue-next'
 import {
@@ -774,8 +789,8 @@ const hoveredKpi = ref<number | null>(null)
 const history = ref<any[]>([])
 const calculatorStore = useCalculatorStore()
 
-// Dashboard View Mode
-const dashboardViewMode = ref<'today' | 'calendar'>('today')
+// Calendar Modal State
+const showCalendarModal = ref(false)
 
 // Calendar hover spotlight: dims every other action chip; the hovered action
 // AND its paired action of the same contrat/réservation (départ ↔ retour) stay crisp.
@@ -1641,9 +1656,9 @@ const loadDashboardData = async (force = false) => {
   }
 }
 
-// Watch view mode: lazily load heavy calendar datasets only if user toggles to calendar mode
-watch(dashboardViewMode, (mode: string) => {
-  if (mode === 'calendar' && allCars.value.length === 0) {
+// Watch calendar modal: lazily load heavy calendar datasets when user opens the calendar modal
+watch(showCalendarModal, (open: boolean) => {
+  if (open && allCars.value.length === 0) {
     loadCalendarData()
   }
 })
@@ -1691,7 +1706,7 @@ onUnmounted(() => {
 
 onActivated(() => {
   loadDashboardData(true)
-  if (dashboardViewMode.value === 'calendar') {
+  if (showCalendarModal.value) {
     loadCalendarData()
   }
 })
