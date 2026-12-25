@@ -4,6 +4,7 @@ import {
   Req,
   BadRequestException,
   Inject,
+  Logger,
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
@@ -17,19 +18,28 @@ const Busboy = require('busboy');
 @UseGuards(JwtAuthGuard)
 @Controller('upload')
 export class UploadController {
+  private readonly logger = new Logger(UploadController.name);
+
   constructor(@Inject(CLOUDINARY) private readonly cloudinary: any) {}
 
   @Post()
   async uploadFile(@Req() req: Request) {
     return new Promise<any>((resolve, reject) => {
       let fileBuffer: Buffer | null = null;
-      let originalName = '';
+      let originalName = 'file';
       let sizeExceeded = false;
 
-      const busboy = Busboy({
-        headers: req.headers,
-        limits: { fileSize: 10 * 1024 * 1024, files: 1 },
-      });
+      let busboy: any;
+      try {
+        busboy = Busboy({
+          headers: req.headers,
+          limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+        });
+      } catch (initErr: any) {
+        this.logger.error(`Busboy init failed: ${initErr?.message}`, initErr?.stack);
+        reject(new BadRequestException(initErr?.message || 'Invalid multipart upload request'));
+        return;
+      }
 
       busboy.on(
         'file',
@@ -38,7 +48,7 @@ export class UploadController {
           file: NodeJS.ReadableStream,
           info: { filename: string; encoding: string; mimeType: string },
         ) => {
-          originalName = info.filename;
+          originalName = String(info?.filename || 'file');
           const chunks: Buffer[] = [];
           file.on('data', (chunk: Buffer) => chunks.push(chunk));
           file.on('limit', () => {
@@ -107,18 +117,21 @@ export class UploadController {
           );
 
           resolve({ url: result.secure_url });
-        } catch {
+        } catch (cloudErr: any) {
+          this.logger.warn(`Cloudinary upload failed, falling back to local storage: ${cloudErr?.message}`);
           // Fallback to local storage if Cloudinary fails
           try {
             resolve({ url: saveLocally() });
-          } catch (localErr) {
+          } catch (localErr: any) {
+            this.logger.error(`Local upload fallback failed: ${localErr?.message}`, localErr?.stack);
             reject(localErr);
           }
         }
       });
 
       busboy.on('error', (err: Error) => {
-        reject(new BadRequestException('Upload failed'));
+        this.logger.error(`Busboy stream error: ${err?.message}`, err?.stack);
+        reject(new BadRequestException(err?.message || 'Upload failed'));
       });
 
       req.pipe(busboy);

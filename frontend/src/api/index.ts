@@ -202,9 +202,7 @@ export const uploadApi = {
   upload: (file: File) => {
     const formData = new FormData()
     formData.append('file', file)
-    return api.post('/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    }).then(res => res.data)
+    return api.post('/upload', formData).then(res => res.data)
   }
 }
 
@@ -214,9 +212,7 @@ export const carLogoApi = {
     const formData = new FormData()
     formData.append('brand', brand)
     formData.append('file', file)
-    return api.post('/car-logos', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    }).then(res => res.data as { brand: string; url: string; publicId: string })
+    return api.post('/car-logos', formData).then(res => res.data as { brand: string; url: string; publicId: string })
   }
 }
 

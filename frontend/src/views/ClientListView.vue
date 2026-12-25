@@ -350,9 +350,7 @@ const uploadFile = async (file: File, field: keyof ClientForm) => {
 
   isUploading.value[field] = true
   try {
-    const res = await api.post('/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    })
+    const res = await api.post('/upload', formData)
     clientForm[field] = res.data.url
     toast.add({
       severity: 'success',
@@ -590,20 +588,19 @@ const runAiExtractionOnFiles = async (files: File[]) => {
   if (!files || files.length === 0) return
   isAiAnalyzing.value = true
   aiStatusMessage.value = "Téléversement des documents..."
+  let uploadedItems: { url: string; base64: string; mimeType: string }[] = []
 
   try {
     // 1. Concurrent upload to get URLs & base64
     const uploadPromises = files.map(async (file) => {
       const formData = new FormData()
       formData.append('file', file)
-      const res = await api.post('/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      })
+      const res = await api.post('/upload', formData)
       const base64 = await fileToBase64(file)
       return { url: res.data.url, base64, mimeType: file.type }
     })
 
-    const uploadedItems = await Promise.all(uploadPromises)
+    uploadedItems = await Promise.all(uploadPromises)
 
     // 2. Call AI extraction endpoint
     aiStatusMessage.value = "IA Gemini : Détection des pièces & extraction des données..."
@@ -699,14 +696,18 @@ const runAiExtractionOnFiles = async (files: File[]) => {
       })
     }
 
-    // Sequential fallback
+    // Sequential fallback (reuse already-uploaded URLs when available)
     const fieldsOrder: (keyof ClientForm)[] = clientForm.idCardType === 'passport'
       ? ['cinFront', 'licenseFront', 'licenseBack']
       : ['cinFront', 'cinBack', 'licenseFront', 'licenseBack']
     let fIdx = 0
     for (const field of fieldsOrder) {
       if (fIdx >= files.length) break
-      await uploadFile(files[fIdx], field)
+      if (uploadedItems[fIdx]?.url) {
+        (clientForm as any)[field] = uploadedItems[fIdx].url
+      } else {
+        await uploadFile(files[fIdx], field)
+      }
       fIdx++
     }
   } finally {
