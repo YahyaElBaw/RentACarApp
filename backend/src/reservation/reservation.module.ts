@@ -7,6 +7,7 @@ import { Contrat, ContratSchema } from '../contrat/schemas/contrat.schema';
 import { CarModule } from '../car/car.module';
 import { ClientModule } from '../client/client.module';
 import { UsersModule } from '../users/users.module';
+import { JourneeModule } from '../journee/journee.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { UsersModule } from '../users/users.module';
     CarModule,
     ClientModule,
     UsersModule,
+    JourneeModule,
   ],
   controllers: [ReservationController],
   providers: [ReservationService],

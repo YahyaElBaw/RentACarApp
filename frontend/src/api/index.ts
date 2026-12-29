@@ -269,6 +269,21 @@ export const presenceApi = {
   logout: () => api.post('/presence/logout').then(res => res.data),
 };
 
+export const transferApi = {
+  getAll: (params?: { type?: string; status?: string }) =>
+    api.get('/transfers', { params }).then(res => res.data),
+  getOne: (id: string) =>
+    api.get(`/transfers/${id}`).then(res => res.data),
+  getNextCode: () =>
+    api.get('/transfers/next-code').then(res => res.data as { code: string }),
+  create: (data: any) =>
+    api.post('/transfers', data).then(res => res.data),
+  update: (id: string, data: any) =>
+    api.patch(`/transfers/${id}`, data).then(res => res.data),
+  delete: (id: string) =>
+    api.delete(`/transfers/${id}`).then(res => res.data),
+};
+
 export const databaseApi = {
   getStatus: () => api.get('/database/status').then(res => res.data),
   resolveUri: (uri: string) => api.post('/database/resolve', { uri }).then(res => res.data),

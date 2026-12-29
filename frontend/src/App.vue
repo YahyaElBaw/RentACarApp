@@ -169,6 +169,7 @@ const menuItems = computed(() => {
     { label: 'menu.contracts', to: '/contrats', icon: FileText },
     { label: 'menu.clients', to: '/clients', icon: Users },
     { label: 'menu.reservations', to: '/reservations', icon: Calendar },
+    { label: 'menu.transfers', to: '/transfers', icon: Navigation },
   ];
   
   if (authStore.isAdmin) {
@@ -187,6 +188,7 @@ const currentRouteTitle = computed(() => {
   if (p.startsWith('/contrats')) return 'Contrats'
   if (p.startsWith('/clients')) return 'Clients'
   if (p.startsWith('/reservations')) return 'Réservations'
+  if (p.startsWith('/transfers')) return 'Transferts & Excursions'
   if (p.startsWith('/comptabilite')) return 'Comptabilité'
   if (p.startsWith('/depenses')) return 'Dépenses'
   if (p.startsWith('/users')) return 'Personnel'

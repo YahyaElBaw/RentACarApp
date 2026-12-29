@@ -74,7 +74,7 @@
                   isLightHex(resolveCarColorHex(car.color)) ? 'bg-slate-900/10 text-slate-700' : 'bg-white/15 text-white/90'
                 ]"
               >
-                {{ car.color }}
+                {{ formatCarColorName(car.color) }}
               </span>
               <span
                 v-if="car.agence"
@@ -788,31 +788,49 @@
               <Label class="form-label">Kilométrage</Label>
               <Input type="number" v-model="carForm.mileage" class="form-field tabular-nums" />
             </div>
-            <div class="space-y-2">
-              <Label class="form-label">Couleur</Label>
-              <Input v-model="carForm.color" placeholder="Ex: Blanc, Noir, Gris..." class="form-field" />
+            <div class="space-y-2 sm:col-span-2">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="space-y-1.5">
+                  <Label class="form-label">Code couleur</Label>
+                  <div class="flex items-center gap-2">
+                    <Input
+                      v-model="carForm.color"
+                      @blur="carForm.color = normalizeCarColorToHex(carForm.color)"
+                      placeholder="#ffffff"
+                      class="form-field font-mono"
+                    />
+                    <input
+                      type="color"
+                      :value="resolveCarColorHex(carForm.color)"
+                      @input="carForm.color = ($event.target as HTMLInputElement).value"
+                      class="w-11 h-10 rounded-xl cursor-pointer border border-slate-200 bg-white p-1 shrink-0"
+                      title="Choisir une couleur"
+                    />
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <Label class="form-label">Nom de la couleur</Label>
+                  <Input
+                    :value="formatCarColorName(carForm.color)"
+                    @change="carForm.color = normalizeCarColorToHex(($event.target as HTMLInputElement).value)"
+                    placeholder="Ex: Blanc, Noir, Gris..."
+                    class="form-field"
+                  />
+                </div>
+              </div>
               <div class="flex items-center gap-2 flex-wrap pt-1.5">
                 <button
                   v-for="preset in CAR_COLOR_PRESETS"
                   :key="preset.label"
                   type="button"
-                  @click="carForm.color = preset.label"
-                  :title="preset.label"
+                  @click="carForm.color = preset.hex"
+                  :title="`${preset.label} (${preset.hex})`"
                   :style="{ backgroundColor: preset.hex }"
                   :class="[
                     'w-6 h-6 rounded-full border transition-transform hover:scale-125 cursor-pointer',
-                    (carForm.color || '').toLowerCase() === preset.label.toLowerCase() ? 'ring-2 ring-indigo-600 ring-offset-2 border-white' : 'border-slate-300'
+                    resolveCarColorHex(carForm.color).toLowerCase() === preset.hex.toLowerCase() ? 'ring-2 ring-indigo-600 ring-offset-2 border-white' : 'border-slate-300'
                   ]"
                 />
-                <label class="flex items-center gap-1.5 ml-2 text-[10px] font-bold text-slate-500 cursor-pointer bg-slate-100 px-2.5 py-1 rounded-xl border border-slate-200 hover:border-indigo-400">
-                  <span>Personnalisée</span>
-                  <input
-                    type="color"
-                    :value="resolveCarColorHex(carForm.color)"
-                    @input="carForm.color = ($event.target as HTMLInputElement).value"
-                    class="w-6 h-4 rounded cursor-pointer border-0 bg-transparent p-0"
-                  />
-                </label>
               </div>
             </div>
             <div class="space-y-2">
@@ -1464,7 +1482,7 @@ import {
 } from '@/api';
 import { formatDate } from '@/lib/utils';
 import { carLogoApi } from '@/api';
-import { CAR_COLOR_PRESETS, DEFAULT_CLOUDINARY_LOGOS, resolveCarColorHex, isLightHex, normalizeBrandKey } from '@/lib/carColors';
+import { CAR_COLOR_PRESETS, DEFAULT_CLOUDINARY_LOGOS, resolveCarColorHex, isLightHex, normalizeBrandKey, formatCarColorName, normalizeCarColorToHex } from '@/lib/carColors';
 import CarBrandLogo from '@/components/CarBrandLogo.vue';
 import CarLogoPickerModal from '@/components/CarLogoPickerModal.vue';
 import { 
@@ -2523,7 +2541,7 @@ const printCarBilan = () => {
       <div class="specs-grid">
         <div class="spec-item"><span class="spec-label">Tarif Journalier</span><span class="spec-val text-primary">${car.value.dailyRate || 0} TND / jour</span></div>
         <div class="spec-item"><span class="spec-label">Kilométrage Actuel</span><span class="spec-val">${car.value.mileage || 0} KM</span></div>
-        <div class="spec-item"><span class="spec-label">Couleur Extérieure</span><span class="spec-val">${escapeHtml(car.value.color || 'N/A')}</span></div>
+        <div class="spec-item"><span class="spec-label">Couleur Extérieure</span><span class="spec-val">${escapeHtml(formatCarColorName(car.value.color) || 'N/A')}</span></div>
         <div class="spec-item"><span class="spec-label">Agence d'Attache</span><span class="spec-val">${escapeHtml(agencyName)}</span></div>
         <div class="spec-item"><span class="spec-label">Prochaine Assurance</span><span class="spec-val">${formatDate(car.value.insuranceDate)}</span></div>
         <div class="spec-item"><span class="spec-label">Prochaine Visite Technique</span><span class="spec-val">${formatDate(car.value.nextTechnicalVisitDate)}</span></div>
@@ -2813,7 +2831,7 @@ const downloadCarBilanPdf = () => {
   const specs: [string, string, boolean][] = [
     ['TARIF JOURNALIER', `${car.value.dailyRate || 0} TND / jour`, true],
     ['KILOMÉTRAGE ACTUEL', `${car.value.mileage || 0} KM`, false],
-    ['COULEUR EXTÉRIEURE', car.value.color || 'N/A', false],
+    ['COULEUR EXTÉRIEURE', formatCarColorName(car.value.color) || 'N/A', false],
     ["AGENCE D'ATTACHE", agencyName, false],
     ['PROCHAINE ASSURANCE', formatDate(car.value.insuranceDate), false],
     ['PROCHAINE VISITE TECHNIQUE', formatDate(car.value.nextTechnicalVisitDate), false],

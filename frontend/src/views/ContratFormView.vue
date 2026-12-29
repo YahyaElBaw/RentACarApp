@@ -34,6 +34,7 @@ const showConflictDialog = ref(false);
 const pendingConflicts = ref<{ reservations: any[], contracts: any[] }>({ reservations: [], contracts: [] });
 const isRefModalOpen = ref(!route.query.contractNumber);
 const forceMode = ref(route.query.force === '1' || route.query.force === 'true');
+const reservationAvance = ref(Math.max(0, Number(route.query.avance || 0)));
 
 const steps = [
   { label: 'Véhicule', description: 'Sélectionnez un véhicule', icon: CarIcon },
@@ -429,6 +430,33 @@ onMounted(async () => {
           console.error('Failed to fetch client from query', e);
         }
       }
+    }
+
+    if (route.query.client2Id) {
+      const client2Id = route.query.client2Id as string;
+      if (!selectedClients.value.some((c: any) => c._id === client2Id)) {
+        const client2 = clientsData.find((c: any) => c._id === client2Id);
+        if (client2) {
+          selectedClients.value = [...selectedClients.value, client2];
+        } else {
+          try {
+            const fetchedClient2 = await clientApi.getOne(client2Id);
+            if (fetchedClient2) selectedClients.value = [...selectedClients.value, fetchedClient2];
+          } catch (e) {
+            console.error('Failed to fetch 2nd client from query', e);
+          }
+        }
+      }
+    }
+
+    if (route.query.dailyRate && Number(route.query.dailyRate) > 0) {
+      customDailyRate.value = Number(route.query.dailyRate);
+    }
+    if (route.query.avance) {
+      reservationAvance.value = Math.max(0, Number(route.query.avance) || 0);
+    }
+    if (route.query.notes && typeof (form as any).notes !== 'undefined') {
+      (form as any).notes = route.query.notes as string;
     }
 
     if (route.query.startDate) {
@@ -1195,9 +1223,14 @@ onActivated(() => {
                   </div>
                   
                   <div class="bg-indigo-600 p-8 rounded-[2.5rem] border border-indigo-500/10 flex flex-col items-center text-center space-y-2 group hover:bg-indigo-700 transition-all duration-700 shadow-xl shadow-indigo-600/20">
-                      <div class="text-[10px] font-black text-white/60 uppercase tracking-[0.5em] transition-colors">NET À PAYER ESTIMÉ</div>
+                      <div class="text-[10px] font-black text-white/60 uppercase tracking-[0.5em] transition-colors">
+                        {{ reservationAvance > 0 ? 'RESTE À PAYER (APRÈS AVANCE)' : 'NET À PAYER ESTIMÉ' }}
+                      </div>
                       <div class="font-black text-6xl tabular-nums text-white tracking-tighter drop-shadow-2xl">
-                         {{ estimatedTotal }}<span class="text-xl ml-2 font-black text-white/60 transition-colors">TND</span>
+                         {{ reservationAvance > 0 ? Math.max(0, estimatedTotal - reservationAvance) : estimatedTotal }}<span class="text-xl ml-2 font-black text-white/60 transition-colors">TND</span>
+                      </div>
+                      <div v-if="reservationAvance > 0" class="text-[11px] font-bold text-indigo-100/90 pt-1">
+                        Total : {{ estimatedTotal }} TND &bull; Avance réservation : -{{ reservationAvance }} TND
                       </div>
                   </div>
                </div>

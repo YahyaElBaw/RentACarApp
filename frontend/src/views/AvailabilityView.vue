@@ -254,7 +254,7 @@
                         <span
                           v-if="car.color"
                           class="inline-flex items-center gap-1 text-[11px] text-[var(--ds-text-secondary)] shrink-0"
-                          :title="car.color"
+                          :title="formatCarColorName(car.color)"
                         >
                           <span class="w-2.5 h-2.5 rounded-full border border-[var(--ds-border)]" :style="{ backgroundColor: resolveCarColorHex(car.color) }"></span>
                         </span>
@@ -302,7 +302,7 @@
                         <span>·</span>
                         <span class="inline-flex items-center gap-1">
                           <span class="w-2.5 h-2.5 rounded-full border border-[var(--ds-border)] shrink-0" :style="{ backgroundColor: resolveCarColorHex(car.color) }"></span>
-                          <span>{{ car.color || 'Non renseigné' }}</span>
+                          <span>{{ formatCarColorName(car.color) || 'Non renseigné' }}</span>
                         </span>
                         <span>·</span>
                         <span>{{ (car.carburant || car.fuelType || 'Essence').replace(/essance/i, 'Essence') }}</span>
@@ -342,7 +342,7 @@
                     <div class="flex flex-wrap gap-2 mt-2.5">
                       <Badge v-if="selectedCar.color" variant="outline" class="inline-flex items-center gap-1.5">
                         <span class="w-2.5 h-2.5 rounded-full border border-[var(--ds-border)]" :style="{ backgroundColor: resolveCarColorHex(selectedCar.color) }"></span>
-                        {{ selectedCar.color }}
+                        {{ formatCarColorName(selectedCar.color) }}
                       </Badge>
                       <Badge variant="outline">{{ (selectedCar.carburant || selectedCar.fuelType || 'Essence').replace(/essance/i, 'Essence') }}</Badge>
                       <Badge variant="outline">{{ selectedCar.transmission || 'Manuelle' }}</Badge>
@@ -602,7 +602,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useDataCacheStore } from '@/stores/dataCache'
 import { reservationApi, carApi, clientApi, dashboardApi, carLogoApi } from '@/api'
 import CarBrandLogo from '@/components/CarBrandLogo.vue'
-import { DEFAULT_CLOUDINARY_LOGOS, resolveCarColorHex, isLightHex, normalizeBrandKey } from '@/lib/carColors'
+import { DEFAULT_CLOUDINARY_LOGOS, resolveCarColorHex, isLightHex, normalizeBrandKey, formatCarColorName } from '@/lib/carColors'
 import { useToast } from 'primevue/usetoast'
 import { 
   Car as CarIcon, Calendar, 

@@ -30,6 +30,7 @@ const pageLabels: Record<string, string> = {
   'contrat-detail': 'Dossier Contrat',
   'contrat-new': 'Nouveau Contrat',
   reservations: 'Réservations',
+  transfers: 'Transferts & Excursions',
   depenses: 'Dépenses',
   accounting: 'Comptabilité',
   settings: 'Paramètres',

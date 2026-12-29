@@ -272,7 +272,7 @@
 
     <!-- ===================== DETAIL DIALOG ===================== -->
     <Dialog :open="!!selectedReservation" @update:open="(val) => { if(!val) selectedReservation = null }">
-      <DialogContent class="sm:max-w-2xl bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden max-h-[92vh] flex flex-col" hideClose>
+      <DialogContent class="max-w-[95vw] sm:max-w-3xl bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden max-h-[92vh] flex flex-col" hideClose>
         <div v-if="selectedReservation" class="flex flex-col h-full w-full min-h-0">
 
           <!-- Panel Header -->
@@ -445,7 +445,21 @@
                 <div class="h-px bg-white/20"></div>
                 <div class="flex justify-between items-center">
                   <span class="text-xs font-black text-white uppercase tracking-widest">Total Location</span>
-                  <span class="text-2xl font-black text-white tabular-nums">{{ selectedReservation.car ? calcTotal(selectedReservation) : '—' }} <span v-if="selectedReservation.car" class="text-xs font-bold text-white/50">TND</span></span>
+                  <span class="text-2xl font-black text-white tabular-nums">{{ selectedReservation.car || selectedReservation.totalAmount || selectedReservation.dailyRate ? calcTotal(selectedReservation) : '—' }} <span v-if="selectedReservation.car || selectedReservation.totalAmount || selectedReservation.dailyRate" class="text-xs font-bold text-white/50">TND</span></span>
+                </div>
+                <div class="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-xs">
+                  <div class="bg-white/10 rounded-xl px-3 py-2">
+                    <span class="block text-[9px] font-bold uppercase tracking-wider text-indigo-200">Avance versée</span>
+                    <span class="text-sm font-black text-emerald-300 tabular-nums">{{ Number(selectedReservation.avance || 0) }} TND</span>
+                  </div>
+                  <div class="bg-white/10 rounded-xl px-3 py-2">
+                    <span class="block text-[9px] font-bold uppercase tracking-wider text-indigo-200">Reste à payer</span>
+                    <span class="text-sm font-black text-white tabular-nums">{{ Math.max(0, calcTotal(selectedReservation) - Number(selectedReservation.avance || 0)) }} TND</span>
+                  </div>
+                  <div class="bg-white/10 rounded-xl px-3 py-2">
+                    <span class="block text-[9px] font-bold uppercase tracking-wider text-indigo-200">Caution (Garantie)</span>
+                    <span class="text-sm font-black text-amber-200 tabular-nums">{{ Number(selectedReservation.caution || 0) }} TND</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -773,14 +787,41 @@
               </div>
 
               <!-- Total Callout -->
-              <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
-                <div>
-                  <p class="text-xs font-black uppercase tracking-wider text-emerald-800">Total Estimé de la Réservation</p>
-                  <p class="text-[9px] font-bold text-emerald-600">Règlement du solde à la prise en charge du véhicule</p>
+              <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <p class="text-xs font-black uppercase tracking-wider text-emerald-800">Total Estimé de la Réservation</p>
+                    <p class="text-[9px] font-bold text-emerald-600">Règlement du solde à la prise en charge du véhicule</p>
+                  </div>
+                  <div class="text-xl sm:text-2xl font-black font-mono text-emerald-700">
+                    {{ receiptTarget?.car ? calcTotal(receiptTarget) : (getEffectiveDailyRate(receiptTarget) * getDays(receiptTarget?.startDate, receiptTarget?.endDate)) }} TND
+                  </div>
                 </div>
-                <div class="text-xl sm:text-2xl font-black font-mono text-emerald-700">
-                  {{ receiptTarget?.car ? calcTotal(receiptTarget) : (getEffectiveDailyRate(receiptTarget) * getDays(receiptTarget?.startDate, receiptTarget?.endDate)) }} TND
+                <div class="grid grid-cols-3 gap-2 pt-2 border-t border-emerald-200/70 text-[11px]">
+                  <div class="bg-white/80 rounded-xl px-3 py-2 border border-emerald-100">
+                    <p class="text-[8px] font-black uppercase tracking-widest text-slate-400">Avance versée</p>
+                    <p class="font-black font-mono text-emerald-700">{{ Number(receiptTarget?.avance || 0).toFixed(2) }} TND</p>
+                  </div>
+                  <div class="bg-white/80 rounded-xl px-3 py-2 border border-emerald-100">
+                    <p class="text-[8px] font-black uppercase tracking-widest text-slate-400">Reste à payer</p>
+                    <p class="font-black font-mono text-indigo-700">{{ Math.max(0, (receiptTarget?.car ? calcTotal(receiptTarget) : (getEffectiveDailyRate(receiptTarget) * getDays(receiptTarget?.startDate, receiptTarget?.endDate))) - Number(receiptTarget?.avance || 0)).toFixed(2) }} TND</p>
+                  </div>
+                  <div class="bg-white/80 rounded-xl px-3 py-2 border border-slate-200">
+                    <p class="text-[8px] font-black uppercase tracking-widest text-slate-400">Caution (Garantie)</p>
+                    <p class="font-black font-mono text-slate-800">{{ Number(receiptTarget?.caution || 0).toFixed(2) }} TND</p>
+                  </div>
                 </div>
+              </div>
+            </div>
+
+            <!-- Handwritten Contract Reference Box -->
+            <div class="border border-dashed border-indigo-300 rounded-xl p-3 bg-indigo-50/40 flex items-center justify-between gap-4">
+              <div>
+                <p class="text-[9px] font-black uppercase tracking-widest text-indigo-700">Contrat créé pour cette réservation</p>
+                <p class="text-[8px] text-slate-500">À remplir au stylo lors de l'ouverture du contrat</p>
+              </div>
+              <div class="text-right font-mono text-xs font-black text-slate-800">
+                N° Contrat : {{ receiptTarget?.contrat?.reference || '___________________________' }}
               </div>
             </div>
 
@@ -807,9 +848,14 @@
                 <p class="text-[8px] italic text-slate-400">« Lu, accepté &amp; bon pour réservation »</p>
               </div>
 
-              <div class="border border-dashed border-slate-300 rounded-2xl p-4 h-24 flex flex-col justify-between bg-slate-50/40 text-right">
-                <p class="text-[9px] font-black uppercase tracking-widest text-slate-600">Pour l'Agence {{ currentAgency?.name || 'DJERBA RENT A CAR' }}</p>
-                <p class="text-[8px] italic text-slate-400">Signature autorisée</p>
+              <div class="relative overflow-hidden border border-dashed border-slate-300 rounded-2xl p-4 h-24 flex flex-col justify-between bg-slate-50/40 text-right">
+                <div class="pointer-events-none select-none absolute inset-0 flex items-center justify-center">
+                  <span class="px-3 py-1 border-2 border-blue-700/25 rounded-lg text-lg sm:text-xl font-black uppercase tracking-[0.18em] text-blue-700/25 -rotate-12 whitespace-nowrap">
+                    {{ currentAgency?.name || 'DJERBA RENT A CAR' }}
+                  </span>
+                </div>
+                <p class="relative z-10 text-[9px] font-black uppercase tracking-widest text-slate-600">Pour l'Agence {{ currentAgency?.name || 'DJERBA RENT A CAR' }}</p>
+                <p class="relative z-10 text-[8px] italic text-slate-400">Cachet et signature autorisée</p>
               </div>
             </div>
 
@@ -1210,7 +1256,7 @@
 
     <!-- ===================== NEW / EDIT RESERVATION FORM DIALOG ===================== -->
     <Dialog v-model:open="showForm">
-      <DialogContent class="sm:max-w-xl bg-white border-none shadow-3xl rounded-[2.5rem] p-0 overflow-hidden flex flex-col max-h-[95vh]" hideClose>
+      <DialogContent class="max-w-[95vw] sm:max-w-3xl bg-white border-none shadow-3xl rounded-[2.5rem] p-0 overflow-hidden flex flex-col max-h-[95vh]" hideClose>
         <!-- Gradient Header -->
         <div class="px-8 pt-8 pb-6 bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 text-white relative overflow-hidden shrink-0">
           <div class="absolute -right-10 -top-10 w-44 h-44 bg-white/10 rounded-full blur-3xl"></div>
@@ -1474,25 +1520,66 @@
                 </div>
               </transition>
 
-              <transition enter-active-class="transition duration-300 ease-out" enter-from-class="opacity-0 -translate-y-2" enter-to-class="opacity-100 translate-y-0">
-                <div v-if="form.car" class="grid grid-cols-2 gap-4">
-                  <div class="space-y-2">
-                    <Label class="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Tarif Journalier</Label>
-                    <div class="relative">
-                      <Banknote class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500 pointer-events-none" />
-                      <Input type="number" min="0" step="0.5" v-model.number="form.dailyRate" :placeholder="`Défaut: ${selectedCarDetails?.dailyRate || 0}`" class="h-12 pl-10 pr-12 bg-slate-50 border-slate-200 rounded-xl font-black tabular-nums focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 transition-all" />
-                      <span class="absolute right-4 top-1/2 -translate-y-1/2 font-black text-[10px] text-slate-400 uppercase">TND</span>
-                    </div>
-                  </div>
-                  <div class="space-y-2 flex flex-col">
-                    <Label class="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Total Estimé</Label>
-                    <div class="flex-1 min-h-[3rem] px-4 rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 flex items-center justify-between shadow-lg shadow-indigo-200/70">
-                      <span class="text-[8px] font-black uppercase tracking-[0.2em] text-indigo-200">{{ form.days }}J × {{ form.dailyRate > 0 ? form.dailyRate : (selectedCarDetails?.dailyRate || 0) }}</span>
-                      <span class="text-base font-black tabular-nums text-white tracking-tight">{{ totalRentPrice }} <span class="text-[9px] text-indigo-200">TND</span></span>
-                    </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-2">
+                  <Label class="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Tarif Journalier</Label>
+                  <div class="relative">
+                    <Banknote class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500 pointer-events-none" />
+                    <Input type="number" min="0" step="0.5" v-model.number="form.dailyRate" :placeholder="`Défaut: ${selectedCarDetails?.dailyRate || 0}`" class="h-12 pl-10 pr-12 bg-slate-50 border-slate-200 rounded-xl font-black tabular-nums focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 transition-all" />
+                    <span class="absolute right-4 top-1/2 -translate-y-1/2 font-black text-[10px] text-slate-400 uppercase">TND</span>
                   </div>
                 </div>
-              </transition>
+                <div class="space-y-2 flex flex-col">
+                  <Label class="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Total Estimé</Label>
+                  <div class="flex-1 min-h-[3rem] px-4 rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 flex items-center justify-between shadow-lg shadow-indigo-200/70">
+                    <span class="text-[9px] font-black uppercase tracking-[0.2em] text-indigo-200">{{ form.days }}J × {{ form.dailyRate > 0 ? form.dailyRate : (selectedCarDetails?.dailyRate || 0) }} TND</span>
+                    <span class="text-base font-black tabular-nums text-white tracking-tight">{{ totalRentPrice }} <span class="text-[9px] text-indigo-200">TND</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ── Avance & Caution ───────────────────────────────── -->
+            <div class="space-y-4">
+              <div class="flex items-center gap-3">
+                <Banknote class="w-3.5 h-3.5 text-emerald-500" />
+                <span class="text-[9px] font-black uppercase tracking-[0.25em] text-emerald-600">Avance &amp; Caution</span>
+                <div class="h-px flex-1 bg-gradient-to-r from-emerald-200 to-transparent"></div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-2">
+                  <Label class="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Avance versée (Comptabilité)</Label>
+                  <div class="relative">
+                    <Banknote class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500 pointer-events-none" />
+                    <Input type="number" min="0" step="1" v-model.number="form.avance" placeholder="0" class="h-12 pl-10 pr-12 bg-slate-50 border-slate-200 rounded-xl font-black tabular-nums focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 transition-all" />
+                    <span class="absolute right-4 top-1/2 -translate-y-1/2 font-black text-[10px] text-slate-400 uppercase">TND</span>
+                  </div>
+                  <p class="text-[9px] font-bold text-emerald-600/80 ml-1">Ajoutée automatiquement en entrée comptable</p>
+                </div>
+                <div class="space-y-2">
+                  <Label class="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Caution (Garantie)</Label>
+                  <div class="relative">
+                    <ShieldCheck class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500 pointer-events-none" />
+                    <Input type="number" min="0" step="1" v-model.number="form.caution" placeholder="0" class="h-12 pl-10 pr-12 bg-slate-50 border-slate-200 rounded-xl font-black tabular-nums focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 transition-all" />
+                    <span class="absolute right-4 top-1/2 -translate-y-1/2 font-black text-[10px] text-slate-400 uppercase">TND</span>
+                  </div>
+                  <p class="text-[9px] font-bold text-slate-400 ml-1">Garantie uniquement (non ajoutée à la comptabilité)</p>
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-3 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                <div>
+                  <span class="block text-[9px] font-black uppercase tracking-wider text-slate-500">Prix Total</span>
+                  <span class="font-black font-mono text-slate-900">{{ totalRentPrice }} TND</span>
+                </div>
+                <div>
+                  <span class="block text-[9px] font-black uppercase tracking-wider text-emerald-700">Avance versée</span>
+                  <span class="font-black font-mono text-emerald-700">{{ Math.max(0, Number(form.avance) || 0) }} TND</span>
+                </div>
+                <div class="text-right">
+                  <span class="block text-[9px] font-black uppercase tracking-wider text-indigo-700">Reste à payer</span>
+                  <span class="font-black font-mono text-indigo-700">{{ Math.max(0, totalRentPrice - (Number(form.avance) || 0)) }} TND</span>
+                </div>
+              </div>
             </div>
 
             <!-- ── Notes ──────────────────────────────────────────── -->
@@ -1656,6 +1743,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useDataCacheStore } from '@/stores/dataCache';
 import { useSocketStore } from '@/stores/socket';
+import { formatCarColorName } from '@/lib/carColors';
 import { clientApi, carApi, reservationApi, contratApi, agenceApi, lotContratApi } from '../api';
 import {
   Search, Plus, Calendar, CalendarDays, ArrowRight,
@@ -1722,6 +1810,8 @@ const form = reactive({
   days: 1,
   endTime: '10:00',
   dailyRate: 0,
+  avance: 0,
+  caution: 0,
   notes: ''
 });
 
@@ -1820,8 +1910,8 @@ const selectedCarDetails = computed(() => {
 });
 
 const totalRentPrice = computed(() => {
-  if (!selectedCarDetails.value || !form.days) return 0;
-  const rate = form.dailyRate > 0 ? form.dailyRate : selectedCarDetails.value.dailyRate;
+  if (!form.days) return 0;
+  const rate = form.dailyRate > 0 ? form.dailyRate : (selectedCarDetails.value?.dailyRate || 0);
   return rate * Number(form.days);
 });
 
@@ -2513,13 +2603,17 @@ const triggerPrintReceipt = () => {
 
   const carLabel = res.car ? `${res.car.brand} ${res.car.model}` : 'Non Assigné';
   const carMatricule = res.car?.matricule || 'En cours d\'affectation';
-  const carColor = res.car?.color || 'Standard';
+  const carColor = formatCarColorName(res.car?.color) || 'Standard';
 
   const startDateFormatted = formatDate(res.startDate);
   const endDateFormatted = formatDate(res.endDate);
   const durationDays = getDays(res.startDate, res.endDate);
   const dailyRateVal = getEffectiveDailyRate(res);
   const totalAmountVal = res.car ? calcTotal(res) : (dailyRateVal * durationDays);
+  const avanceVal = Math.max(0, Number(res.avance) || 0);
+  const cautionVal = Math.max(0, Number(res.caution) || 0);
+  const resteAPayerVal = Math.max(0, totalAmountVal - avanceVal);
+  const linkedContratRef = res.contrat?.reference || '';
 
   const receiptRef = `REC-${res._id?.slice(-8).toUpperCase()}`;
   const dateEmission = new Date().toLocaleDateString('fr-FR', {
@@ -2806,6 +2900,30 @@ const triggerPrintReceipt = () => {
       padding: 8px 10px;
       position: relative;
       background: #fafafa;
+      overflow: hidden;
+    }
+    .signature-watermark {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      user-select: none;
+      z-index: 0;
+    }
+    .signature-watermark-stamp {
+      font-size: 20px;
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 2.5px;
+      color: rgba(29, 78, 216, 0.28);
+      border: 2px solid rgba(29, 78, 216, 0.28);
+      border-radius: 6px;
+      padding: 4px 12px;
+      transform: rotate(-10deg);
+      text-align: center;
+      white-space: nowrap;
     }
     .signature-title {
       font-size: 8.5px;
@@ -2814,11 +2932,25 @@ const triggerPrintReceipt = () => {
       letter-spacing: 0.8px;
       color: #334155;
       margin-bottom: 2px;
+      position: relative;
+      z-index: 1;
     }
     .signature-mention {
       font-size: 7.5px;
       color: #94a3b8;
       font-style: italic;
+      position: relative;
+      z-index: 1;
+    }
+    .handwritten-contract-box {
+      border: 1.5px dashed #818cf8;
+      background: #eef2ff;
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
     }
     .footer-bar {
       border-top: 1px solid #e2e8f0;
@@ -2914,12 +3046,38 @@ const triggerPrintReceipt = () => {
       </tbody>
     </table>
 
-    <div class="total-box">
-      <div>
-        <div class="total-label">Montant Total Estimé de la Réservation</div>
-        <div style="font-size: 8px; color: #166534; margin-top: 1px;">Règlement du solde et dépôt de garantie requis lors de la livraison</div>
+    <div class="total-box" style="flex-direction: column; align-items: stretch; gap: 8px;">
+      <div style="display: flex; align-items: center; justify-content: space-between;">
+        <div>
+          <div class="total-label">Montant Total Estimé de la Réservation</div>
+          <div style="font-size: 8px; color: #166534; margin-top: 1px;">Règlement du solde et dépôt de garantie requis lors de la livraison</div>
+        </div>
+        <div class="total-amount">${totalAmountVal.toFixed(2)} TND</div>
       </div>
-      <div class="total-amount">${totalAmountVal.toFixed(2)} TND</div>
+      <div style="display: flex; gap: 8px; border-top: 1px solid #bbf7d0; padding-top: 6px;">
+        <div style="flex: 1; background: #ffffff; border: 1px solid #dcfce7; border-radius: 6px; padding: 5px 8px;">
+          <div style="font-size: 7.5px; font-weight: 800; text-transform: uppercase; color: #64748b;">Avance versée</div>
+          <div style="font-size: 11px; font-weight: 900; font-family: monospace; color: #15803d;">${avanceVal.toFixed(2)} TND</div>
+        </div>
+        <div style="flex: 1; background: #ffffff; border: 1px solid #dcfce7; border-radius: 6px; padding: 5px 8px;">
+          <div style="font-size: 7.5px; font-weight: 800; text-transform: uppercase; color: #64748b;">Reste à payer</div>
+          <div style="font-size: 11px; font-weight: 900; font-family: monospace; color: #4f46e5;">${resteAPayerVal.toFixed(2)} TND</div>
+        </div>
+        <div style="flex: 1; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 8px;">
+          <div style="font-size: 7.5px; font-weight: 800; text-transform: uppercase; color: #64748b;">Caution (Garantie)</div>
+          <div style="font-size: 11px; font-weight: 900; font-family: monospace; color: #0f172a;">${cautionVal.toFixed(2)} TND</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="handwritten-contract-box">
+      <div>
+        <div style="font-size: 8.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: #3730a3;">Contrat créé pour cette réservation</div>
+        <div style="font-size: 7.5px; color: #64748b;">Référence du contrat officiel établie au stylo</div>
+      </div>
+      <div style="font-family: monospace; font-size: 11px; font-weight: 900; color: #0f172a;">
+        N° Contrat : ${linkedContratRef || '___________________________'}
+      </div>
     </div>
 
     ${res.notes ? `
@@ -2945,6 +3103,7 @@ const triggerPrintReceipt = () => {
         </td>
         <td>
           <div class="signature-card">
+            <div class="signature-watermark"><span class="signature-watermark-stamp">${agencyName}</span></div>
             <div class="signature-title">Pour l'Agence ${agencyName}</div>
             <div class="signature-mention">Cachet et signature autorisée</div>
           </div>
@@ -3013,6 +3172,8 @@ const openForm = () => {
   form.startTime = '10:00';
   form.endTime = '10:00';
   form.dailyRate = 0;
+  form.avance = 0;
+  form.caution = 0;
   form.notes = '';
 
   // Show dialog immediately — load resources in background
@@ -3037,6 +3198,8 @@ const openEditReservation = (res: any) => {
   form.days = Math.max(1, Math.ceil(durationMs / 86400000));
   form.endTime = e.time;
   form.dailyRate = res.dailyRate > 0 ? res.dailyRate : 0;
+  form.avance = Number(res.avance) || 0;
+  form.caution = Number(res.caution) || 0;
   form.notes = res.notes || '';
   editStatus.value = res.status || 'pending';
 
@@ -3062,6 +3225,9 @@ const submitReservation = async (force = false) => {
       startDate: new Date(`${form.startDate}T${form.startTime}:00`).toISOString(),
       endDate: new Date(`${calculatedEndDate.value}T${form.endTime}:00`).toISOString(),
       days: Number(form.days),
+      totalAmount: Number(totalRentPrice.value) || 0,
+      avance: Math.max(0, Number(form.avance) || 0),
+      caution: Math.max(0, Number(form.caution) || 0),
       notes: form.notes,
       force: force
     };
@@ -3120,6 +3286,9 @@ const submitReservationEdit = () => {
         startDate: new Date(`${form.startDate}T${form.startTime}:00`).toISOString(),
         endDate: new Date(`${calculatedEndDate.value}T${form.endTime}:00`).toISOString(),
         days: Number(form.days),
+        totalAmount: Number(totalRentPrice.value) || 0,
+        avance: Math.max(0, Number(form.avance) || 0),
+        caution: Math.max(0, Number(form.caution) || 0),
         notes: form.notes,
         password
       };
@@ -3412,15 +3581,20 @@ const proceedToContract = () => {
     name: 'contrat-new',
     query: {
       clientId: (res.clients?.[0]?._id || res.client?._id || res.clients?.[0]),
+      client2Id: (res.clients?.[1]?._id || (typeof res.clients?.[1] === 'string' ? res.clients[1] : undefined)) || undefined,
       carId: (res.car?._id || res.car),
       startDate: res.startDate?.split('T')[0],
       endDate: res.endDate?.split('T')[0],
       startTime: res.startDate ? new Date(res.startDate).toLocaleTimeString('en-GB') : undefined,
       endTime: res.endDate ? new Date(res.endDate).toLocaleTimeString('en-GB') : undefined,
+      dailyRate: getEffectiveDailyRate(res) || undefined,
+      totalAmount: (res.totalAmount || calcTotal(res)) || undefined,
+      avance: res.avance || undefined,
       reservationId: res._id,
       contractNumber: numContrat,
       agency: agencyName || undefined,
-      depositAmount: res.depositAmount || undefined,
+      depositAmount: (res.caution || res.depositAmount) || undefined,
+      notes: res.notes || undefined,
     }
   });
 };

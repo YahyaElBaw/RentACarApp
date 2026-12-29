@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
+import { ref, reactive, onMounted, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { contratApi, carApi, clientApi, settingApi, getImageUrl, agenceApi, lotContratApi } from '@/api';
 import { formatDate } from '@/lib/utils';
@@ -161,6 +161,33 @@ const isRefWithinSelectedLot = computed(() => {
   return num >= selectedLotInfo.value.startNumber && num <= selectedLotInfo.value.endNumber;
 });
 
+const openEditDropdown = ref<'car' | 'client1' | 'client2' | null>(null);
+
+const selectedEditCar = computed(() =>
+  cars.value.find((c: any) => c._id === editForm.value.car) || null
+);
+const selectedEditClient1 = computed(() =>
+  clients.value.find((c: any) => c._id === selectedClient1.value) || null
+);
+const selectedEditClient2 = computed(() =>
+  clients.value.find((c: any) => c._id === selectedClient2.value) || null
+);
+
+const carSearch = ref('');
+const displayCars = computed(() => {
+  const query = carSearch.value.trim().toLowerCase();
+  const selCar = editForm.value.car;
+  const list = cars.value;
+  if (!list || list.length === 0) return [];
+  if (!query) return list;
+
+  return list.filter((c: any) => {
+    if (c._id === selCar) return true;
+    const full = `${c.brand || ''} ${c.model || ''} ${c.matricule || ''}`.toLowerCase();
+    return full.includes(query);
+  });
+});
+
 const clientSearch = ref('');
 const displayClients = computed(() => {
   const query = clientSearch.value.trim().toLowerCase();
@@ -191,6 +218,8 @@ const openEditDialog = async () => {
   if (openingEditDialog || showEditDialog.value) return;
   openingEditDialog = true;
   editError.value = '';
+  openEditDropdown.value = null;
+  carSearch.value = '';
   clientSearch.value = '';
   
   if (contrat.value) {
@@ -596,6 +625,23 @@ const fetchContrat = async (showLoading = true) => {
 const showPrintModal = ref(false);
 const fullAgenciesList = ref<any[]>([]);
 const selectedAgenceForPrint = ref<any>(null);
+const printSections = reactive({
+  client1: true,
+  client2: true,
+  other: true,
+});
+
+const isPrintFieldVisible = (fieldKey: string): boolean => {
+  if (fieldKey.startsWith('client1')) return printSections.client1;
+  if (fieldKey.startsWith('client2')) return printSections.client2;
+  return printSections.other;
+};
+
+const visiblePrintFields = computed(() =>
+  (selectedAgenceForPrint.value?.templateFields || []).filter((f: any) =>
+    isPrintFieldVisible(f.key)
+  )
+);
 
 const fetchAgences = async () => {
   try {
@@ -650,6 +696,9 @@ const openPrintModal = () => {
   );
   selectedAgenceForPrint.value =
     matchById || matchByName || fullAgenciesList.value[0] || null;
+  printSections.client1 = true;
+  printSections.client2 = true;
+  printSections.other = true;
   showPrintModal.value = true;
 };
 
@@ -729,7 +778,7 @@ const triggerPrint = () => {
   const printWindow = window.open('', '_blank', 'width=794,height=1123');
   if (!printWindow) return;
 
-  const fields = selectedAgenceForPrint.value?.templateFields || [];
+  const fields = visiblePrintFields.value;
   const bgImage = selectedAgenceForPrint.value?.templateImage
     ? `url(${getImageUrl(selectedAgenceForPrint.value.templateImage)})`
     : 'none';
@@ -1234,7 +1283,7 @@ const submitCloture = async () => {
 
       <!-- EDIT CONTRAT DIALOG -->
       <Dialog v-if="showEditDialog" v-model:open="showEditDialog">
-         <DialogContent hideClose class="max-w-3xl bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-foreground max-h-[92vh] flex flex-col">
+         <DialogContent hideClose class="max-w-[95vw] xl:max-w-6xl bg-white border-border shadow-3xl rounded-[2.5rem] p-0 overflow-hidden text-foreground max-h-[94vh] flex flex-col">
             <DialogHeader class="px-10 py-8 bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 text-white relative shrink-0 overflow-hidden">
                <div class="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none"></div>
                <div class="absolute bottom-0 left-32 w-28 h-28 bg-white/5 rounded-full blur-2xl pointer-events-none"></div>
@@ -1254,7 +1303,9 @@ const submitCloture = async () => {
             </DialogHeader>
 
             <!-- Form Body -->
-            <div class="p-10 space-y-9 overflow-y-auto flex-1 custom-scrollbar">
+            <div class="p-8 overflow-y-auto flex-1 custom-scrollbar">
+               <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+                  <div class="space-y-6">
 
                <!-- Numéro de Contrat (Référence) -->
                <div class="bg-indigo-50/40 border border-indigo-100 rounded-2xl p-5 relative overflow-hidden">
@@ -1296,59 +1347,111 @@ const submitCloture = async () => {
                      <h4 class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-800">Affectation</h4>
                      <div class="h-px flex-1 bg-gradient-to-r from-slate-200 to-transparent"></div>
                   </div>
-                  <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                     <div class="space-y-2">
-                        <label class="form-label">Véhicule</label>
-                        <div class="relative">
-                           <select v-model="editForm.car" class="form-field form-field-select">
-                              <option v-for="car in cars" :key="car._id" :value="car._id">
-                                 {{ car.brand }} {{ car.model }} ({{ car.matricule }})
-                              </option>
-                           </select>
-                           <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
-                        </div>
-                     </div>
+                  <div class="space-y-4">
+                     <!-- Véhicule (Sélecteur inline avec recherche, sans superposition) -->
                      <div class="space-y-2">
                         <div class="flex items-center justify-between">
-                           <label class="form-label">Cond. Principal</label>
-                           <span v-if="clients.length > 50" class="text-[8px] text-slate-400 font-bold uppercase">{{ displayClients.length }}/{{ clients.length }}</span>
+                           <label class="form-label">Véhicule</label>
+                           <span class="text-[9px] text-slate-400 font-bold uppercase">{{ cars.length }} véhicules</span>
                         </div>
-                        <div class="relative">
-                           <select v-model="selectedClient1" class="form-field form-field-select">
-                              <option v-for="client in displayClients" :key="client._id" :value="client._id">
-                                 {{ client.lastName }} {{ client.firstName }} ({{ client.cin }})
-                              </option>
-                           </select>
-                           <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
+                        <button type="button" @click="openEditDropdown = openEditDropdown === 'car' ? null : 'car'"
+                           class="w-full h-12 bg-slate-50 border rounded-xl px-3.5 flex items-center justify-between gap-2 text-left transition-all hover:border-slate-300"
+                           :class="openEditDropdown === 'car' ? 'border-indigo-500 bg-white ring-4 ring-indigo-500/10' : 'border-slate-200'">
+                           <div class="min-w-0 flex-1">
+                              <p v-if="selectedEditCar" class="text-xs font-black text-slate-800 truncate">{{ selectedEditCar.brand }} {{ selectedEditCar.model }} <span class="font-mono text-indigo-600">({{ selectedEditCar.matricule }})</span></p>
+                              <p v-else class="text-xs font-bold text-slate-400">Sélectionner un véhicule...</p>
+                           </div>
+                           <ChevronDown class="w-4 h-4 text-slate-400 shrink-0 transition-transform" :class="openEditDropdown === 'car' ? 'rotate-180 text-indigo-500' : ''" />
+                        </button>
+
+                        <!-- Inline Car Picker -->
+                        <div v-if="openEditDropdown === 'car'" class="bg-slate-50/90 rounded-2xl border border-indigo-200 overflow-hidden">
+                           <div class="p-2.5 bg-white border-b border-slate-100 relative flex items-center gap-2">
+                              <Search class="w-3.5 h-3.5 text-slate-400 absolute left-5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input type="text" v-model="carSearch" placeholder="Rechercher un véhicule (marque, modèle, matricule)..." class="w-full h-9 pl-8 pr-7 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none font-medium" />
+                              <button v-if="carSearch" @click="carSearch = ''" type="button" class="text-slate-400 hover:text-slate-600 p-1"><X class="w-3.5 h-3.5" /></button>
+                           </div>
+                           <div class="max-h-52 overflow-y-auto p-2 space-y-1">
+                              <button v-for="car in displayCars" :key="car._id" type="button" @click="editForm.car = car._id; openEditDropdown = null"
+                                 class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs transition-colors"
+                                 :class="editForm.car === car._id ? 'bg-indigo-600 text-white font-black' : 'bg-white hover:bg-indigo-50 text-slate-700 font-bold border border-slate-100'">
+                                 <span class="truncate">{{ car.brand }} {{ car.model }} ({{ car.matricule }})</span>
+                                 <CheckCircle2 v-if="editForm.car === car._id" class="w-4 h-4 text-white shrink-0" />
+                              </button>
+                              <div v-if="!displayCars.length" class="py-4 text-center text-[10px] font-bold uppercase text-slate-400">Aucun véhicule trouvé</div>
+                           </div>
                         </div>
                      </div>
-                     <div class="space-y-2">
-                        <div class="flex items-center justify-between">
-                           <label class="form-label">Cond. Secondaire</label>
+
+                     <!-- Conducteurs (Principal + Bouton '+' ou Secondaire) -->
+                     <div class="space-y-3 pt-2 border-t border-slate-100">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                           <!-- Cond. Principal -->
+                           <div class="space-y-1.5">
+                              <label class="form-label">Cond. Principal</label>
+                              <button type="button" @click="openEditDropdown = openEditDropdown === 'client1' ? null : 'client1'"
+                                 class="w-full h-12 bg-slate-50 border rounded-xl px-3 flex items-center justify-between gap-2 text-left transition-all hover:border-slate-300"
+                                 :class="openEditDropdown === 'client1' ? 'border-indigo-500 bg-white ring-4 ring-indigo-500/10' : 'border-slate-200'">
+                                 <div class="min-w-0 flex-1">
+                                    <p v-if="selectedEditClient1" class="text-xs font-black text-slate-800 truncate">{{ selectedEditClient1.lastName }} {{ selectedEditClient1.firstName }}</p>
+                                    <p v-if="selectedEditClient1" class="text-[10px] font-mono text-slate-400 truncate">CIN {{ selectedEditClient1.cin }}</p>
+                                    <p v-else class="text-xs font-bold text-slate-400">Sélectionner...</p>
+                                 </div>
+                                 <ChevronDown class="w-4 h-4 text-slate-400 shrink-0 transition-transform" :class="openEditDropdown === 'client1' ? 'rotate-180 text-indigo-500' : ''" />
+                              </button>
+                           </div>
+
+                           <!-- Cond. Secondaire ou Bouton '+' -->
+                           <div class="space-y-1.5">
+                              <label class="form-label">Cond. Secondaire</label>
+                              <div v-if="selectedEditClient2" class="w-full h-12 bg-slate-50 border rounded-xl px-3 flex items-center justify-between gap-2 transition-all"
+                                 :class="openEditDropdown === 'client2' ? 'border-indigo-500 bg-white ring-4 ring-indigo-500/10' : 'border-slate-200'">
+                                 <button type="button" @click="openEditDropdown = openEditDropdown === 'client2' ? null : 'client2'" class="min-w-0 flex-1 text-left">
+                                    <p class="text-xs font-black text-slate-800 truncate">{{ selectedEditClient2.lastName }} {{ selectedEditClient2.firstName }}</p>
+                                    <p class="text-[10px] font-mono text-slate-400 truncate">CIN {{ selectedEditClient2.cin }}</p>
+                                 </button>
+                                 <button type="button" @click="selectedClient2 = ''; if (openEditDropdown === 'client2') openEditDropdown = null"
+                                    title="Retirer le 2ème conducteur"
+                                    class="w-7 h-7 rounded-lg bg-rose-50 text-rose-500 hover:bg-rose-100 flex items-center justify-center shrink-0 transition-colors">
+                                    <X class="w-3.5 h-3.5" />
+                                 </button>
+                              </div>
+                              <button v-else type="button" @click="openEditDropdown = openEditDropdown === 'client2' ? null : 'client2'"
+                                 class="w-full h-12 border-2 border-dashed rounded-xl px-3 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-wider transition-all"
+                                 :class="openEditDropdown === 'client2' ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-300 bg-slate-50/70 text-indigo-600 hover:border-indigo-400 hover:bg-indigo-50/50'">
+                                 <Plus class="w-4 h-4 stroke-[2.5]" />
+                                 <span>Ajouter 2ème cond.</span>
+                              </button>
+                           </div>
                         </div>
-                        <div class="relative">
-                           <select v-model="selectedClient2" class="form-field form-field-select">
-                              <option value="">Aucun</option>
-                              <option v-for="client in displayClients" :key="client._id" :value="client._id">
-                                 {{ client.lastName }} {{ client.firstName }} ({{ client.cin }})
-                              </option>
-                           </select>
-                           <ChevronDown class="w-4 h-4 text-slate-400 pointer-events-none absolute right-4 top-1/2 -translate-y-1/2" />
+
+                        <!-- Section partagée sous la barre de recherche (liste scrollable pour choisir Cond. Principal ou Secondaire) -->
+                        <div v-if="openEditDropdown === 'client1' || openEditDropdown === 'client2'" class="bg-slate-50/90 rounded-2xl border border-indigo-200 overflow-hidden">
+                           <div class="px-3.5 py-2 bg-indigo-50/70 border-b border-indigo-100 flex items-center justify-between">
+                              <span class="text-[10px] font-black uppercase tracking-wider text-indigo-700">
+                                 {{ openEditDropdown === 'client1' ? 'Choisir le Conducteur Principal' : 'Choisir le 2ème Conducteur' }}
+                              </span>
+                              <button type="button" @click="openEditDropdown = null" class="text-slate-400 hover:text-slate-700 p-0.5">
+                                 <X class="w-3.5 h-3.5" />
+                              </button>
+                           </div>
+                           <div class="p-2.5 bg-white border-b border-slate-100 relative flex items-center gap-2">
+                              <Search class="w-3.5 h-3.5 text-slate-400 absolute left-5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input type="text" v-model="clientSearch" placeholder="Rechercher un client (Nom, Prénom, CIN, Tél)..." class="w-full h-9 pl-8 pr-7 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none font-medium" />
+                              <button v-if="clientSearch" @click="clientSearch = ''" type="button" class="text-slate-400 hover:text-slate-600 p-1"><X class="w-3.5 h-3.5" /></button>
+                           </div>
+                           <div class="max-h-52 overflow-y-auto p-2 space-y-1">
+                              <button v-for="client in displayClients" :key="client._id" type="button"
+                                 @click="if (openEditDropdown === 'client1') { selectedClient1 = client._id; } else { selectedClient2 = client._id; } openEditDropdown = null"
+                                 class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs transition-colors"
+                                 :class="(openEditDropdown === 'client1' ? selectedClient1 === client._id : selectedClient2 === client._id) ? 'bg-indigo-600 text-white font-black' : 'bg-white hover:bg-indigo-50 text-slate-700 font-bold border border-slate-100'">
+                                 <span class="truncate">{{ client.lastName }} {{ client.firstName }} <span class="opacity-70 font-mono">({{ client.cin }})</span></span>
+                                 <CheckCircle2 v-if="openEditDropdown === 'client1' ? selectedClient1 === client._id : selectedClient2 === client._id" class="w-4 h-4 text-white shrink-0" />
+                              </button>
+                              <div v-if="!displayClients.length" class="py-4 text-center text-[10px] font-bold uppercase text-slate-400">Aucun client trouvé</div>
+                           </div>
                         </div>
                      </div>
-                  </div>
-                  <!-- Driver Quick Filter Search (shows when client base is large) -->
-                  <div v-if="clients.length > 30" class="mt-3 relative">
-                     <Search class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                     <input 
-                        type="text" 
-                        v-model="clientSearch" 
-                        placeholder="Recherche rapide conducteur (Nom, Prénom, CIN)..." 
-                        class="w-full h-8 pl-9 pr-3 text-[10px] rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none transition-all placeholder:text-slate-400 font-medium" 
-                     />
-                     <button v-if="clientSearch" @click="clientSearch = ''" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
-                        <X class="w-3 h-3" />
-                     </button>
                   </div>
                </div>
 
@@ -1403,6 +1506,8 @@ const submitCloture = async () => {
                   </div>
                </div>
 
+                  </div>
+                  <div class="space-y-6">
                <!-- Planification -->
                <div>
                   <div class="flex items-center gap-3 mb-6">
@@ -1592,6 +1697,8 @@ const submitCloture = async () => {
                </div>
 
                <p v-if="editError" class="text-[10px] font-black text-destructive uppercase italic text-center">⚠ {{ editError }}</p>
+                  </div>
+               </div>
             </div>
 
             <!-- Footer -->
@@ -1823,7 +1930,7 @@ const submitCloture = async () => {
 
       <!-- PRINT CONTRACT MODAL -->
       <Dialog v-if="showPrintModal" v-model:open="showPrintModal">
-        <DialogContent class="sm:max-w-5xl bg-white text-slate-900 border-none shadow-3xl rounded-[2.5rem] p-0 overflow-hidden max-h-[95vh] flex flex-col no-print-dialog">
+        <DialogContent class="sm:max-w-6xl bg-white text-slate-900 border-none shadow-3xl rounded-[2.5rem] p-0 overflow-hidden max-h-[95vh] flex flex-col no-print-dialog">
           <DialogHeader class="p-6 bg-indigo-50 border-b border-indigo-100 flex flex-row items-center justify-between">
             <div class="flex items-center gap-3">
               <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
@@ -1855,7 +1962,82 @@ const submitCloture = async () => {
             </div>
           </DialogHeader>
 
-          <div class="p-8 overflow-y-auto bg-slate-100 flex justify-center custom-scrollbar">
+          <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+            <!-- Side Panel: Section Switches -->
+            <aside class="w-full lg:w-72 shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-5 space-y-4 overflow-y-auto">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Sections à imprimer</span>
+                <button
+                  v-if="!printSections.client1 || !printSections.client2 || !printSections.other"
+                  type="button"
+                  @click="printSections.client1 = true; printSections.client2 = true; printSections.other = true"
+                  class="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 underline"
+                >
+                  Tout activer
+                </button>
+              </div>
+
+              <div class="space-y-2.5">
+                <!-- Switch 1: Client 1 -->
+                <button
+                  type="button"
+                  @click="printSections.client1 = !printSections.client1"
+                  class="w-full p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all"
+                  :class="printSections.client1 ? 'bg-indigo-50/60 border-indigo-200' : 'bg-slate-50 border-slate-200 opacity-70'"
+                >
+                  <div class="min-w-0">
+                    <p class="text-xs font-black text-slate-800">1. Client 1</p>
+                    <p class="text-[10px] font-medium text-slate-500 truncate">Conducteur principal</p>
+                  </div>
+                  <span
+                    class="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+                    :class="printSections.client1 ? 'bg-indigo-600 justify-end' : 'bg-slate-300 justify-start'"
+                  >
+                    <span class="w-5 h-5 rounded-full bg-white shadow-sm"></span>
+                  </span>
+                </button>
+
+                <!-- Switch 2: Client 2 -->
+                <button
+                  type="button"
+                  @click="printSections.client2 = !printSections.client2"
+                  class="w-full p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all"
+                  :class="printSections.client2 ? 'bg-indigo-50/60 border-indigo-200' : 'bg-slate-50 border-slate-200 opacity-70'"
+                >
+                  <div class="min-w-0">
+                    <p class="text-xs font-black text-slate-800">2. Client 2</p>
+                    <p class="text-[10px] font-medium text-slate-500 truncate">Conducteur secondaire</p>
+                  </div>
+                  <span
+                    class="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+                    :class="printSections.client2 ? 'bg-indigo-600 justify-end' : 'bg-slate-300 justify-start'"
+                  >
+                    <span class="w-5 h-5 rounded-full bg-white shadow-sm"></span>
+                  </span>
+                </button>
+
+                <!-- Switch 3: Autres données -->
+                <button
+                  type="button"
+                  @click="printSections.other = !printSections.other"
+                  class="w-full p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all"
+                  :class="printSections.other ? 'bg-indigo-50/60 border-indigo-200' : 'bg-slate-50 border-slate-200 opacity-70'"
+                >
+                  <div class="min-w-0">
+                    <p class="text-xs font-black text-slate-800">3. Autres données</p>
+                    <p class="text-[10px] font-medium text-slate-500 truncate">Véhicule, dates, tarifs...</p>
+                  </div>
+                  <span
+                    class="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+                    :class="printSections.other ? 'bg-indigo-600 justify-end' : 'bg-slate-300 justify-start'"
+                  >
+                    <span class="w-5 h-5 rounded-full bg-white shadow-sm"></span>
+                  </span>
+                </button>
+              </div>
+            </aside>
+
+            <div class="flex-1 p-6 lg:p-8 overflow-y-auto bg-slate-100 flex justify-center custom-scrollbar">
             <!-- A4 PREVIEW CANVAS -->
             <div 
               id="printable-contract-sheet"
@@ -1870,7 +2052,7 @@ const submitCloture = async () => {
               }"
             >
               <div 
-                v-for="field in (selectedAgenceForPrint?.templateFields || [])" :key="field.id"
+                v-for="field in visiblePrintFields" :key="field.id"
                 class="absolute field-print-item"
                 :style="{
                   left: field.x + '%',
@@ -1885,6 +2067,7 @@ const submitCloture = async () => {
                 {{ getPrintFieldValue(field.key, field.customValue) }}
               </div>
             </div>
+          </div>
           </div>
         </DialogContent>
       </Dialog>

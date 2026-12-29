@@ -311,22 +311,41 @@ export class ContratService implements OnModuleInit {
     // As per user specification, they are summed and added as a Depense when the carnet is closed.
 
     // If linked to reservation, update reservation status and link
+    let linkedReservation: any = null;
     if (createContratDto.reservation) {
-      await this.reservationModel
-        .findByIdAndUpdate(createContratDto.reservation, {
-          status: 'converted',
-          contrat: savedContrat._id,
-        })
+      linkedReservation = await this.reservationModel
+        .findByIdAndUpdate(
+          createContratDto.reservation,
+          {
+            status: 'converted',
+            contrat: savedContrat._id,
+          },
+          { new: true },
+        )
+        .select('_id avance')
+        .lean()
         .exec();
     }
 
-    // Log to Journee
-    await this.journeeService.addEntry(
-      'CONTRAT_OUVERT',
-      `Ouverture du contrat ${savedContrat.reference} (${car.brand} ${car.model})`,
-      savedContrat.totalAmount || 0,
-      savedContrat.reference,
-    );
+    // Log to Journee (deducting reservation avance if already paid)
+    const reservationAvance = Math.max(0, Number(linkedReservation?.avance) || 0);
+    if (linkedReservation && reservationAvance > 0) {
+      const resRef = `REC-${linkedReservation._id.toString().slice(-8).toUpperCase()}`;
+      const restAmount = Math.max(0, (savedContrat.totalAmount || 0) - reservationAvance);
+      await this.journeeService.addEntry(
+        'CONTRAT_OUVERT',
+        `Contrat ${savedContrat.reference} (Paiement reste de réservation ${resRef})`,
+        restAmount,
+        savedContrat.reference,
+      );
+    } else {
+      await this.journeeService.addEntry(
+        'CONTRAT_OUVERT',
+        `Ouverture du contrat ${savedContrat.reference} (${car.brand} ${car.model})`,
+        savedContrat.totalAmount || 0,
+        savedContrat.reference,
+      );
+    }
 
     await this.logService.add({
       action: 'CONTRAT_CREATED',
@@ -450,9 +469,10 @@ export class ContratService implements OnModuleInit {
     if (filters.summary === 'true') {
       return this.contratModel
         .find(query)
-        .select('reference status startDate endDate totalAmount car clients client isPaid paymentMethod createdAt')
+        .select('reference status startDate endDate totalAmount car clients client reservation isPaid paymentMethod createdAt')
         .populate({ path: 'car', select: 'brand model matricule' })
         .populate({ path: 'clients', select: 'firstName lastName cin phone' })
+        .populate({ path: 'reservation', select: '_id avance' })
         .sort({ createdAt: -1 })
         .lean()
         .exec() as any;

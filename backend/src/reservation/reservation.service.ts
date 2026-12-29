@@ -13,6 +13,7 @@ import { Contrat, ContratDocument } from '../contrat/schemas/contrat.schema';
 
 import { BookingConflictService } from '../shared/booking-conflict.service';
 import { EventsGateway } from '../events/events.gateway';
+import { JourneeService } from '../journee/journee.service';
 
 @Injectable()
 export class ReservationService {
@@ -24,6 +25,7 @@ export class ReservationService {
     @InjectModel(Contrat.name) private contratModel: Model<ContratDocument>,
     private bookingConflictService: BookingConflictService,
     private eventsGateway: EventsGateway,
+    private journeeService: JourneeService,
   ) {}
 
   private async normalizeClientData(res: any): Promise<void> {
@@ -107,10 +109,23 @@ export class ReservationService {
       }
     }
 
+    createReservationDto.avance = Math.max(0, Number(createReservationDto.avance) || 0);
+    createReservationDto.caution = Math.max(0, Number(createReservationDto.caution) || 0);
+
     const createdReservation = new this.reservationModel(
       createReservationDto,
     ) as ReservationDocument;
     const savedReservation = await createdReservation.save();
+
+    if (savedReservation.avance > 0) {
+      const resRef = `REC-${savedReservation._id.toString().slice(-8).toUpperCase()}`;
+      await this.journeeService.addEntry(
+        'AVANCE_RESERVATION',
+        `Avance réservation ${resRef}`,
+        savedReservation.avance,
+        resRef,
+      );
+    }
 
     this.eventsGateway.broadcastDataChange('reservation:change', {
       action: 'created',
@@ -133,7 +148,7 @@ export class ReservationService {
 
     const list = await this.reservationModel
       .find(query)
-      .select('startDate endDate status car clients client dailyRate notes createdAt contrat')
+      .select('startDate endDate status car clients client dailyRate totalAmount avance caution notes createdAt contrat')
       .populate({ path: 'car', model: 'Car', select: 'brand model matricule color dailyRate agence' })
       .populate({ path: 'clients', model: 'Client', select: 'firstName lastName cin phone' })
       .populate({ path: 'contrat', model: 'Contrat', select: 'reference status' })

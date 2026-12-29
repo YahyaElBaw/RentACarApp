@@ -3,6 +3,7 @@ import { ref, onMounted, computed, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { agenceApi, settingApi, carApi, contratApi, lotContratApi, getImageUrl } from '@/api'
 import { formatDate } from '@/lib/utils'
+import { formatCarColorName } from '@/lib/carColors'
 import Card from '@/components/ui/card/Card.vue'
 import CardContent from '@/components/ui/card/CardContent.vue'
 import CardHeader from '@/components/ui/card/CardHeader.vue'
@@ -1080,7 +1081,7 @@ const executeDelete = async () => {
                     <span class="font-black text-xs text-slate-800 uppercase">{{ car.brand }} {{ car.model }}</span>
                   </td>
                   <td class="py-3.5 px-3">
-                    <span class="font-medium text-slate-500 capitalize">{{ car.color || '—' }}</span>
+                    <span class="font-medium text-slate-500 capitalize">{{ formatCarColorName(car.color) || '—' }}</span>
                   </td>
                   <td class="py-3.5 px-3">
                     <Badge :class="['text-[8px] font-black tracking-widest px-2.5 py-0.5 rounded-full border shadow-2xs', getCarStatusBadge(car).class]">

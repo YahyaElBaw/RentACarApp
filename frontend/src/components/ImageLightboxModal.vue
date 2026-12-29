@@ -212,7 +212,7 @@ onUnmounted(() => {
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <DialogContent
       hideClose
-      class="max-w-[96vw] md:max-w-6xl h-[92vh] flex flex-col bg-slate-950 text-white border border-white/10 shadow-3xl rounded-[2.5rem] p-0 overflow-hidden select-none"
+      class="w-[96vw] md:max-w-4xl lg:max-w-6xl h-[92vh] flex flex-col bg-slate-950 text-white border border-white/10 shadow-3xl rounded-[2.5rem] p-0 overflow-hidden select-none"
     >
       <!-- Lightbox Header Toolbar -->
       <div

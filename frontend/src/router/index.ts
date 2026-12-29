@@ -78,6 +78,18 @@ const router = createRouter({
       meta: { title: 'Réservations' }
     },
     {
+      path: '/transfers',
+      name: 'transfers',
+      component: () => import('../views/TransferListView.vue'),
+      meta: { title: 'Transferts & Excursions' }
+    },
+    {
+      path: '/transfers/:id',
+      name: 'transfer-detail',
+      component: () => import('../views/TransferDetailView.vue'),
+      meta: { title: 'Détails Transfert / Excursion' }
+    },
+    {
       path: '/depenses',
       name: 'depenses',
       redirect: { path: '/comptabilite', query: { tab: 'depenses' } }

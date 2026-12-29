@@ -23,9 +23,18 @@
                 <Pencil class="w-4 h-4 text-[var(--ds-text-secondary)]" />
               </button>
             </template>
-            <Badge :class="['px-3 py-1 rounded-full border text-[12px] font-medium', getStatusInfo(client.status).class]">
-               {{ getStatusInfo(client.status).label }}
-            </Badge>
+            <div class="flex items-center gap-2 flex-wrap">
+              <Badge :class="['px-3 py-1 rounded-full border text-[12px] font-medium', getStatusInfo(client.status).class]">
+                 {{ getStatusInfo(client.status).label }}
+              </Badge>
+              <Badge
+                v-if="client.isChauffeur"
+                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[12px] font-semibold bg-indigo-50 text-indigo-700 border-indigo-200"
+              >
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
+                Chauffeur
+              </Badge>
+            </div>
           </div>
           <div class="flex items-center gap-2 text-[12px] text-[var(--ds-text-secondary)]">
             <span class="ds-num">Client #{{ client._id.slice(-6).toUpperCase() }}</span>
@@ -682,6 +691,31 @@
               <h4 class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-800">1. Coordonnées & État Civil</h4>
             </div>
 
+            <!-- Badge Chauffeur (Super Admin uniquement) -->
+            <div v-if="authStore.isSuperAdmin" class="mb-3">
+              <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-1.5">
+                Badge Chauffeur
+              </label>
+              <button
+                type="button"
+                @click="editForm.isChauffeur = !editForm.isChauffeur"
+                :class="[
+                  'w-full py-2 px-3 rounded-xl border-2 transition-all duration-200 flex items-center justify-between font-bold text-xs',
+                  editForm.isChauffeur
+                    ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
+                    : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300'
+                ]"
+              >
+                <span class="flex items-center gap-2">
+                  <span :class="['w-2 h-2 rounded-full', editForm.isChauffeur ? 'bg-indigo-600' : 'bg-slate-400']"></span>
+                  {{ editForm.isChauffeur ? 'Chauffeur activé (Transferts)' : 'Client standard (non chauffeur)' }}
+                </span>
+                <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-white border border-current/20">
+                  {{ editForm.isChauffeur ? 'Activé' : 'Désactivé' }}
+                </span>
+              </button>
+            </div>
+
             <!-- Security / Vigilance -->
             <div class="mb-3">
               <label class="text-[9px] sm:text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-1.5">
@@ -889,7 +923,7 @@
 
     <!-- Cropper Dialog -->
     <Dialog v-if="showCropper" :open="showCropper" @update:open="showCropper = $event">
-      <DialogContent class="max-w-[95vw] md:max-w-4xl h-[90vh] flex flex-col bg-white border-none shadow-2xl rounded-[2.5rem] p-6 md:p-10 overflow-hidden">
+      <DialogContent class="w-[95vw] md:max-w-4xl h-[90vh] flex flex-col bg-white border-none shadow-2xl rounded-[2.5rem] p-6 md:p-10 overflow-hidden">
         <div class="space-y-6 flex flex-col h-full">
           <div class="flex items-center justify-between border-b border-slate-100 pb-4">
             <div class="flex items-center gap-4">
@@ -1054,7 +1088,8 @@ const finishForm = reactive({
   licenseBack: '',
   lieuNaissance: '',
   lieuPermis: '',
-  nationality: ''
+  nationality: '',
+  isChauffeur: false
 })
 
 const editForm = reactive({
@@ -1074,7 +1109,8 @@ const editForm = reactive({
   idCardType: '',
   lieuNaissance: '',
   lieuPermis: '',
-  nationality: ''
+  nationality: '',
+  isChauffeur: false
 })
 
 // Inline Editing State
@@ -1126,6 +1162,7 @@ const openEditModal = () => {
   editForm.lieuNaissance = client.value.lieuNaissance || ''
   editForm.lieuPermis = client.value.lieuPermis || ''
   editForm.nationality = client.value.nationality || ''
+  editForm.isChauffeur = Boolean(client.value.isChauffeur)
   isEditing.value = true
 }
 

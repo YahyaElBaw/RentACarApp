@@ -22,6 +22,7 @@ import { AgenceModule } from './agence/agence.module';
 import { LotContratModule } from './lot-contrat/lot-contrat.module';
 import { LogModule } from './log/log.module';
 import { AiModule } from './ai/ai.module';
+import { TransferModule } from './transfer/transfer.module';
 import { EventsModule } from './events/events.module';
 import { PresenceModule } from './presence/presence.module';
 import { PresenceInterceptor } from './presence/presence.interceptor';
@@ -62,6 +63,7 @@ import { DatabaseModule } from './database/database.module';
     LotContratModule,
     LogModule,
     AiModule,
+    TransferModule,
   ],
   controllers: [AppController],
   providers: [

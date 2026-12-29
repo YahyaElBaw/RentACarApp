@@ -14,7 +14,7 @@ import {
 } from 'lucide-vue-next'
 import CarBrandLogo from '@/components/CarBrandLogo.vue'
 import CarLogoPickerModal from '@/components/CarLogoPickerModal.vue'
-import { DEFAULT_CLOUDINARY_LOGOS } from '@/lib/carColors'
+import { DEFAULT_CLOUDINARY_LOGOS, formatCarColorName, normalizeCarColorToHex } from '@/lib/carColors'
 import { 
   Table, TableHeader, TableBody, TableHead, TableRow, TableCell 
 } from '@/components/ui/table'
@@ -809,12 +809,12 @@ const getStatusBadge = (car: any) => {
                   v-for="preset in CAR_COLOR_PRESETS"
                   :key="preset.label"
                   type="button"
-                  @click="updateCarColor(car, preset.label)"
+                  @click="updateCarColor(car, preset.hex)"
                   :title="preset.label"
                   :style="{ backgroundColor: preset.hex }"
                   :class="[
                     'w-5 h-5 rounded-full border transition-transform hover:scale-110 cursor-pointer',
-                    (car.color || '').toLowerCase() === preset.label.toLowerCase() ? 'ring-2 ring-[var(--ds-primary)] ring-offset-1 border-white' : 'border-slate-300'
+                    resolveCarColorHex(car.color).toLowerCase() === preset.hex.toLowerCase() ? 'ring-2 ring-[var(--ds-primary)] ring-offset-1 border-white' : 'border-slate-300'
                   ]"
                 />
               </div>
@@ -896,7 +896,7 @@ const getStatusBadge = (car: any) => {
                     <span class="text-[12px] font-medium text-[var(--ds-text)] bg-[#F4F5FB] px-2 py-0.5 rounded-[6px] inline-block ds-num">{{ car.matricule || 'Non renseigné' }}</span>
                     <div class="flex items-center gap-1.5 text-[12px] text-[var(--ds-text-secondary)]">
                       <span class="w-2.5 h-2.5 rounded-full border border-[var(--ds-border)] shrink-0" :style="{ backgroundColor: resolveCarColorHex(car.color) }"></span>
-                      <span>{{ car.color || 'Non renseigné' }} · {{ (car.carburant || 'Essence').replace(/essance/i, 'Essence') }}</span>
+                      <span>{{ formatCarColorName(car.color) || 'Non renseigné' }} · {{ (car.carburant || 'Essence').replace(/essance/i, 'Essence') }}</span>
                     </div>
                   </div>
                 </TableCell>
@@ -1074,9 +1074,53 @@ const getStatusBadge = (car: any) => {
                 <Label class="form-label">Kilométrage</Label>
                 <Input type="number" v-model="carForm.mileage" class="form-field tabular-nums" />
               </div>
-              <div class="space-y-2">
-                <Label class="form-label">Couleur</Label>
-                <Input v-model="carForm.color" class="form-field" @click.stop />
+              <div class="space-y-2 sm:col-span-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="space-y-1.5">
+                    <Label class="form-label">Code couleur</Label>
+                    <div class="flex items-center gap-2">
+                      <Input
+                        v-model="carForm.color"
+                        @blur="carForm.color = normalizeCarColorToHex(carForm.color)"
+                        placeholder="#ffffff"
+                        class="form-field font-mono"
+                        @click.stop
+                      />
+                      <input
+                        type="color"
+                        :value="resolveCarColorHex(carForm.color)"
+                        @input="carForm.color = ($event.target as HTMLInputElement).value"
+                        class="w-11 h-10 rounded-xl cursor-pointer border border-slate-200 bg-white p-1 shrink-0"
+                        title="Choisir une couleur"
+                        @click.stop
+                      />
+                    </div>
+                  </div>
+                  <div class="space-y-1.5">
+                    <Label class="form-label">Nom de la couleur</Label>
+                    <Input
+                      :value="formatCarColorName(carForm.color)"
+                      @change="carForm.color = normalizeCarColorToHex(($event.target as HTMLInputElement).value)"
+                      placeholder="Ex: Blanc, Noir, Gris..."
+                      class="form-field"
+                      @click.stop
+                    />
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap pt-1">
+                  <button
+                    v-for="preset in CAR_COLOR_PRESETS"
+                    :key="preset.label"
+                    type="button"
+                    @click.stop="carForm.color = preset.hex"
+                    :title="`${preset.label} (${preset.hex})`"
+                    :style="{ backgroundColor: preset.hex }"
+                    :class="[
+                      'w-5 h-5 rounded-full border transition-transform hover:scale-110 cursor-pointer',
+                      resolveCarColorHex(carForm.color).toLowerCase() === preset.hex.toLowerCase() ? 'ring-2 ring-indigo-600 ring-offset-1 border-white' : 'border-slate-300'
+                    ]"
+                  />
+                </div>
               </div>
               <div class="space-y-2">
                 <Label class="form-label">Carburant</Label>

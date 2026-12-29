@@ -87,6 +87,8 @@ interface ClientForm {
   licenseFront: string;
   licenseBack: string;
   idCardType: string;
+  isChauffeur: boolean;
+  [key: string]: any;
 }
 
 const clientForm = reactive<ClientForm>({
@@ -110,7 +112,8 @@ const clientForm = reactive<ClientForm>({
   cinBack: '',
   licenseFront: '',
   licenseBack: '',
-  idCardType: 'cin'
+  idCardType: 'cin',
+  isChauffeur: false
 })
 
 const clientRentCounts = ref<Record<string, number>>({})
@@ -192,7 +195,8 @@ const openAddModal = () => {
     cinBack: '',
     licenseFront: '',
     licenseBack: '',
-    idCardType: 'cin'
+    idCardType: 'cin',
+    isChauffeur: false
   })
   showForm.value = true
 }
@@ -215,6 +219,7 @@ const editClient = (client: any) => {
   if (clientData.licenseDate) clientData.licenseDate = toSafeIsoDate(clientData.licenseDate)
   if (clientData.birthday) clientData.birthday = toSafeIsoDate(clientData.birthday)
   clientData.idCardType = client.idCardType || 'cin'
+  clientData.isChauffeur = Boolean(client.isChauffeur)
   Object.assign(clientForm, clientData)
   showForm.value = true
 }
@@ -355,7 +360,7 @@ const uploadFile = async (file: File, field: keyof ClientForm) => {
     toast.add({
       severity: 'success',
       summary: 'Document Reçu',
-      detail: `${field.includes('cin') ? "Pièce d'identité" : 'Permis de conduire'} téléversé avec succès.`,
+      detail: `${String(field).includes('cin') ? "Pièce d'identité" : 'Permis de conduire'} téléversé avec succès.`,
       life: 2000
     })
   } catch (err) {
@@ -1187,7 +1192,16 @@ const isStepValid = computed(() => {
                       ></div>
                     </div>
                     <div class="flex flex-col gap-0.5">
-                      <span class="font-black text-slate-900 group-hover:text-indigo-600 :text-indigo-400 transition-colors tracking-tight text-base uppercase">{{ client.lastName }} {{ client.firstName }}</span>
+                      <div class="flex items-center gap-3.5 flex-wrap">
+                        <span class="font-black text-slate-900 group-hover:text-indigo-600 :text-indigo-400 transition-colors tracking-tight text-base uppercase">{{ client.lastName }} {{ client.firstName }}</span>
+                        <span
+                          v-if="client.isChauffeur"
+                          class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0"
+                        >
+                          <span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
+                          Chauffeur
+                        </span>
+                      </div>
                       <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest pl-0.5">Client #{{ client._id.slice(-6).toUpperCase() }}</span>
                     </div>
                   </div>
@@ -1412,6 +1426,29 @@ const isStepValid = computed(() => {
                   <User class="w-4 h-4" />
                 </div>
                 <h4 class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-800">1. Coordonnées & État Civil</h4>
+              </div>
+
+              <!-- Badge Chauffeur (Super Admin uniquement) -->
+              <div v-if="authStore.isSuperAdmin" class="mb-3">
+                <Label class="form-label">Badge Chauffeur</Label>
+                <button
+                  type="button"
+                  @click="clientForm.isChauffeur = !clientForm.isChauffeur"
+                  :class="[
+                    'w-full mt-1.5 py-2.5 px-3.5 rounded-xl border-2 transition-all duration-200 flex items-center justify-between font-bold text-xs',
+                    clientForm.isChauffeur
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
+                      : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300'
+                  ]"
+                >
+                  <span class="flex items-center gap-2">
+                    <span :class="['w-2 h-2 rounded-full', clientForm.isChauffeur ? 'bg-indigo-600' : 'bg-slate-400']"></span>
+                    {{ clientForm.isChauffeur ? 'Chauffeur activé (disponible dans Transferts)' : 'Client standard (non chauffeur)' }}
+                  </span>
+                  <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-white border border-current/20">
+                    {{ clientForm.isChauffeur ? 'Activé' : 'Désactivé' }}
+                  </span>
+                </button>
               </div>
 
               <!-- Security / Vigilance (for edit) -->
@@ -2110,9 +2147,9 @@ const isStepValid = computed(() => {
     />
 
     <Dialog v-model:open="showCropper">
-      <DialogContent class="max-w-[95vw] md:max-w-4xl bg-white border-0 shadow-[var(--ds-shadow-overlay)] rounded-[20px] p-6 overflow-hidden">
-        <div class="space-y-4 flex flex-col">
-          <div class="flex items-center justify-between border-b border-[var(--ds-border)] pb-4">
+      <DialogContent class="w-[95vw] md:max-w-4xl max-h-[92vh] flex flex-col bg-white border-0 shadow-[var(--ds-shadow-overlay)] rounded-[20px] p-6 overflow-hidden">
+        <div class="space-y-4 flex flex-col flex-1 min-h-0">
+          <div class="flex items-center justify-between border-b border-[var(--ds-border)] pb-4 pr-10 shrink-0">
             <div class="flex items-center gap-3.5">
               <div class="w-11 h-11 rounded-[12px] bg-[#EEF0FF] text-[#4F46E5] flex items-center justify-center shrink-0">
                 <Upload class="w-5 h-5 stroke-[1.75]" />
@@ -2123,7 +2160,7 @@ const isStepValid = computed(() => {
                 <p class="text-[12px] text-[var(--ds-text-secondary)] mt-0.5">Recadrer ou pivoter l'image</p>
               </div>
             </div>
-            <div class="flex items-center gap-2 pr-8">
+            <div class="flex items-center gap-2">
               <Button @click="rotate(-90)" variant="outline" class="rounded-[10px] h-10 w-10 p-0 border-[var(--ds-border)] hover:bg-[#F4F5FB]" title="Pivoter à gauche (-90°)">
                 <RotateCcw class="w-4 h-4 text-[var(--ds-text)]" />
               </Button>
@@ -2133,15 +2170,18 @@ const isStepValid = computed(() => {
             </div>
           </div>
 
-          <div class="h-[58vh] min-h-[320px] w-full rounded-[16px] overflow-hidden border border-[var(--ds-border)] bg-[#14173C]/5 flex items-center justify-center">
+          <div class="h-[56vh] min-h-[320px] w-full rounded-[16px] overflow-hidden border border-[var(--ds-border)] bg-slate-950">
             <Cropper
               v-if="showCropper && cropperMountReady && croppingImage"
               ref="cropperRef"
               :src="croppingImage"
               :cross-origin="cropperCrossOrigin"
+              image-restriction="fit-area"
               class="h-full w-full"
             />
-            <Loader2 v-else class="w-6 h-6 text-[#4F46E5] animate-spin" />
+            <div v-else class="w-full h-full flex items-center justify-center">
+              <Loader2 class="w-6 h-6 text-[#4F46E5] animate-spin" />
+            </div>
           </div>
 
           <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2 border-t border-[var(--ds-border)]">
@@ -2246,6 +2286,24 @@ const isStepValid = computed(() => {
 }
 .dark .custom-scrollbar::-webkit-scrollbar-thumb {
   background: rgba(255,255,255,0.1);
+}
+
+/* Prevent Tailwind v4 Preflight (img { max-width: 100%; height: auto }) from offsetting vue-advanced-cropper */
+.vue-advanced-cropper {
+  width: 100% !important;
+  height: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+.vue-advanced-cropper__boundaries {
+  width: 100% !important;
+  height: 100% !important;
+}
+.vue-advanced-cropper img,
+.vue-advanced-cropper__image {
+  max-width: none !important;
+  max-height: none !important;
 }
 
 </style>

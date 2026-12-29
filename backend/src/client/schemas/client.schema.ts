@@ -51,6 +51,9 @@ export class Client {
   @Prop()
   address: string;
 
+  @Prop({ default: false })
+  isChauffeur: boolean;
+
   @Prop({
     default: 'WHITE_LIST',
     enum: ['WHITE_LIST', 'BLACK_LIST', 'BLOCK_LIST'],

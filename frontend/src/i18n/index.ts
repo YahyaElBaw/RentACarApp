@@ -8,6 +8,7 @@ const messages = {
       clients: 'Clients',
       contracts: 'Contrats',
       reservations: 'Réservations',
+      transfers: 'Transferts & Excursions',
       availability: 'Disponibilité',
       expenses: 'Dépenses',
       settings: 'Paramètres',

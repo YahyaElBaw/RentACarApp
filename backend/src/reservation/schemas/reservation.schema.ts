@@ -25,6 +25,12 @@ export class Reservation {
   totalAmount: number;
 
   @Prop({ default: 0 })
+  avance: number;
+
+  @Prop({ default: 0 })
+  caution: number;
+
+  @Prop({ default: 0 })
   dailyRate: number;
 
   @Prop({ type: Types.ObjectId, ref: 'Contrat' })

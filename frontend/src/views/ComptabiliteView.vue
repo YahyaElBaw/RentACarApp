@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch, nextTick } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
-import { contratApi, depenseApi, authApi } from '@/api/index'
+import { contratApi, depenseApi, authApi, reservationApi, transferApi } from '@/api/index'
 import { useDataCacheStore } from '@/stores/dataCache'
 import { useComptabiliteLock } from '@/composables/useComptabiliteLock'
 import DepenseListView from '@/views/DepenseListView.vue'
@@ -58,6 +58,8 @@ const selectTab = (tab: 'registre' | 'depenses') => {
 
 const contrats = ref<any[]>([])
 const depenses = ref<any[]>([])
+const reservations = ref<any[]>([])
+const transfers = ref<any[]>([])
 
 const loading = ref(true)
 const currentPage = ref(1)
@@ -79,7 +81,7 @@ interface Transaction {
   dateStr: string
   desc: string
   amount: number
-  type: 'CONTRAT' | 'DEPENSE'
+  type: 'CONTRAT' | 'RESERVATION' | 'TRANSFER' | 'DEPENSE'
   reference?: string
   car?: string
 }
@@ -121,23 +123,72 @@ const isDateInPeriod = (dateString: string | Date | undefined) => {
 }
 
 const filteredContrats = computed(() => contrats.value.filter(c => c.status !== 'cancelled' && isDateInPeriod(c.startDate)))
+const filteredReservationsWithAvance = computed(() =>
+  reservations.value.filter(r => r.status !== 'cancelled' && Number(r.avance) > 0 && isDateInPeriod(r.createdAt || r.startDate))
+)
+const filteredTransfers = computed(() =>
+  transfers.value.filter(t => t.status !== 'cancelled' && Number(t.price) > 0 && isDateInPeriod(t.date || t.createdAt))
+)
 const filteredDepenses = computed(() => depenses.value.filter(d => isDateInPeriod(d.date || d.createdAt)))
+
+const getContratComptableAmount = (c: any) => {
+  const avance = Math.max(0, Number(c.reservation?.avance) || 0)
+  return Math.max(0, (c.totalAmount || 0) - avance)
+}
 
 const allTransactions = computed<Transaction[]>(() => {
   const txns: Transaction[] = []
+
+  filteredReservationsWithAvance.value.forEach(r => {
+    const dateObj = new Date(r.createdAt || r.startDate)
+    const dateStr = dateObj.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    const resRef = `REC-${String(r._id || '').slice(-8).toUpperCase()}`
+    txns.push({
+      date: dateObj,
+      dateStr,
+      desc: `Avance réservation ${resRef}`,
+      amount: Number(r.avance) || 0,
+      type: 'RESERVATION',
+      reference: resRef,
+      car: r.car?.matricule || ''
+    })
+  })
 
   filteredContrats.value.forEach(c => {
     const dateObj = new Date(c.startDate)
     const dateStr = dateObj.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
     const carMatricule = c.car?.matricule || ''
+    const avance = Math.max(0, Number(c.reservation?.avance) || 0)
+    const hasResAvance = Boolean(c.reservation && avance > 0)
+    const resRef = hasResAvance
+      ? `REC-${String(c.reservation._id || c.reservation).slice(-8).toUpperCase()}`
+      : ''
     txns.push({
       date: dateObj,
       dateStr,
-      desc: `Contrat ${c.reference}`,
-      amount: c.totalAmount || 0,
+      desc: hasResAvance
+        ? `Contrat ${c.reference} (Paiement reste de réservation ${resRef})`
+        : `Contrat ${c.reference}`,
+      amount: getContratComptableAmount(c),
       type: 'CONTRAT',
       reference: c.reference,
       car: carMatricule
+    })
+  })
+
+  filteredTransfers.value.forEach(t => {
+    const dateObj = new Date(t.date || t.createdAt)
+    const dateStr = dateObj.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    const typeText = t.type === 'excursion' ? 'Excursion' : 'Transfert'
+    const routeText = t.start && t.end ? ` (${t.start} → ${t.end})` : ''
+    txns.push({
+      date: dateObj,
+      dateStr,
+      desc: `${typeText} ${t.numTransfer}${routeText}`,
+      amount: Number(t.price) || 0,
+      type: 'TRANSFER',
+      reference: t.numTransfer,
+      car: t.car?.matricule || ''
     })
   })
 
@@ -183,7 +234,10 @@ const paginatedGroups = computed(() => {
 })
 
 const totalIncomeFiltered = computed(() => {
-  return filteredContrats.value.reduce((acc, c) => acc + (c.totalAmount || 0), 0)
+  const contratIncome = filteredContrats.value.reduce((acc, c) => acc + getContratComptableAmount(c), 0)
+  const reservationAvances = filteredReservationsWithAvance.value.reduce((acc, r) => acc + (Number(r.avance) || 0), 0)
+  const transferIncome = filteredTransfers.value.reduce((acc, t) => acc + (Number(t.price) || 0), 0)
+  return contratIncome + reservationAvances + transferIncome
 })
 
 const totalDepenseFiltered = computed(() => {
@@ -199,26 +253,35 @@ const fetchDashboardData = async (force = false) => {
   if (cacheStore.contratsSummary.length > 0 && cacheStore.depenses.length > 0 && !force) {
     contrats.value = cacheStore.contratsSummary
     depenses.value = cacheStore.depenses
+    reservations.value = cacheStore.reservations
     loading.value = false
     // Background refresh
     Promise.all([
       cacheStore.getContratsSummary(true),
-      cacheStore.getDepenses(true)
-    ]).then(([resContrats, resDepenses]) => {
+      cacheStore.getDepenses(true),
+      reservationApi.getAll(),
+      transferApi.getAll().catch(() => [])
+    ]).then(([resContrats, resDepenses, resReservations, resTransfers]) => {
       contrats.value = resContrats
       depenses.value = resDepenses
+      reservations.value = resReservations || []
+      transfers.value = Array.isArray(resTransfers) ? resTransfers : []
     })
     return
   }
 
   loading.value = contrats.value.length === 0
   try {
-    const [resContrats, resDepenses] = await Promise.all([
+    const [resContrats, resDepenses, resReservations, resTransfers] = await Promise.all([
       cacheStore.getContratsSummary(force),
-      cacheStore.getDepenses(force)
+      cacheStore.getDepenses(force),
+      reservationApi.getAll(),
+      transferApi.getAll().catch(() => [])
     ])
     contrats.value = resContrats
     depenses.value = resDepenses
+    reservations.value = resReservations || []
+    transfers.value = Array.isArray(resTransfers) ? resTransfers : []
   } catch (error) {
     console.error('Failed to load dashboard data:', error)
   } finally {
@@ -289,55 +352,175 @@ const buildBilanPDF = () => {
   const pageHeight = doc.internal.pageSize.getHeight()
   const margin = 14
 
-  // ── Header ──
-  doc.setFontSize(24)
+  // ── PAGE 1 : PAGE DE GARDE (Date & Résumé du mois / période) ──
+  doc.setFillColor(15, 23, 42)
+  doc.rect(0, 0, pageWidth, 48, 'F')
+  doc.setFillColor(79, 70, 229)
+  doc.rect(0, 48, pageWidth, 2.5, 'F')
+
+  doc.setTextColor(165, 180, 252)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(10)
+  doc.text('DJERBA RENT A CAR', margin, 16)
+
+  doc.setTextColor(255, 255, 255)
+  doc.setFontSize(22)
+  doc.text('BILAN FINANCIER & COMPTABLE', margin, 29)
+
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(9.5)
+  doc.setTextColor(203, 213, 225)
+  const periodText = startStr && endStr ? `Du ${startStr} au ${endStr}` : getPeriodLabel()
+  doc.text(`Periode : ${periodText}   |   Edite le ${new Date().toLocaleDateString('fr-FR')}`, margin, 39)
+
+  // Summary box / title on Page 1
   doc.setTextColor(15, 23, 42)
   doc.setFont('helvetica', 'bold')
-  doc.text('BILAN', margin, 20)
+  doc.setFontSize(12)
+  doc.text('RESUME GLOBAL DE LA PERIODE', margin, 64)
 
-  doc.setFontSize(10)
-  doc.setTextColor(100, 116, 139)
-  doc.setFont('helvetica', 'normal')
-  doc.text('BILAN FINANCIER & COMPTABLE', margin, 28)
+  const contratTotal = filteredContrats.value.reduce((acc, c) => acc + getContratComptableAmount(c), 0)
+  const resaAvanceTotal = filteredReservationsWithAvance.value.reduce((acc, r) => acc + (Number(r.avance) || 0), 0)
+  const transferTotal = filteredTransfers.value.reduce((acc, t) => acc + (Number(t.price) || 0), 0)
 
-  doc.setFontSize(10)
-  doc.setTextColor(79, 70, 229)
+  autoTable(doc, {
+    startY: 69,
+    margin: { left: margin, right: margin },
+    head: [['CATEGORIE', 'OPERATIONS', 'MONTANT (TND)']],
+    body: [
+      ['Recettes - Contrats de location', `${filteredContrats.value.length} contrat(s)`, `+ ${contratTotal.toFixed(3)}`],
+      ['Recettes - Avances reservations', `${filteredReservationsWithAvance.value.length} avance(s)`, `+ ${resaAvanceTotal.toFixed(3)}`],
+      ['Recettes - Transferts & Excursions', `${filteredTransfers.value.length} service(s)`, `+ ${transferTotal.toFixed(3)}`],
+      [
+        { content: 'TOTAL RECETTES', styles: { fontStyle: 'bold', fillColor: [236, 253, 245], textColor: [5, 150, 105] } },
+        { content: `${filteredContrats.value.length + filteredReservationsWithAvance.value.length + filteredTransfers.value.length} entree(s)`, styles: { fontStyle: 'bold', fillColor: [236, 253, 245], textColor: [5, 150, 105] } },
+        { content: `+ ${totalIncomeFiltered.value.toFixed(3)}`, styles: { fontStyle: 'bold', fillColor: [236, 253, 245], textColor: [5, 150, 105], halign: 'right' } }
+      ],
+      [
+        { content: 'TOTAL DEPENSES', styles: { fontStyle: 'bold', fillColor: [255, 241, 242], textColor: [225, 29, 72] } },
+        { content: `${filteredDepenses.value.length} depense(s)`, styles: { fontStyle: 'bold', fillColor: [255, 241, 242], textColor: [225, 29, 72] } },
+        { content: `- ${totalDepenseFiltered.value.toFixed(3)}`, styles: { fontStyle: 'bold', fillColor: [255, 241, 242], textColor: [225, 29, 72], halign: 'right' } }
+      ],
+      [
+        { content: 'RESULTAT NET', styles: { fontStyle: 'bold', fontSize: 10, fillColor: [238, 242, 255], textColor: [79, 70, 229] } },
+        { content: `${allTransactions.value.length} operation(s)`, styles: { fontStyle: 'bold', fontSize: 9, fillColor: [238, 242, 255], textColor: [79, 70, 229] } },
+        { content: `${netIncomeFiltered.value >= 0 ? '+' : ''} ${netIncomeFiltered.value.toFixed(3)}`, styles: { fontStyle: 'bold', fontSize: 10, fillColor: [238, 242, 255], textColor: [79, 70, 229], halign: 'right' } }
+      ]
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 8.5, fontStyle: 'bold', cellPadding: 4 },
+    styles: { fontSize: 9, cellPadding: 4, textColor: [30, 41, 59] },
+    columnStyles: {
+      1: { cellWidth: 42, halign: 'center' },
+      2: { cellWidth: 48, halign: 'right', fontStyle: 'bold' }
+    }
+  })
+
+  // Monthly breakdown on Page 1
+  const monthlyMap = new Map<string, { label: string; income: number; expense: number }>()
+  for (const tx of allTransactions.value) {
+    const y = tx.date.getFullYear()
+    const m = tx.date.getMonth()
+    const key = `${y}-${String(m + 1).padStart(2, '0')}`
+    const monthLabel = tx.date.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
+    const entry = monthlyMap.get(key) || {
+      label: monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1),
+      income: 0,
+      expense: 0
+    }
+    if (tx.amount >= 0) entry.income += tx.amount
+    else entry.expense += Math.abs(tx.amount)
+    monthlyMap.set(key, entry)
+  }
+
+  if (monthlyMap.size > 0) {
+    const afterResumeY = (doc as any).lastAutoTable.finalY + 12
+    doc.setTextColor(15, 23, 42)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(11)
+    doc.text('RECAPITULATIF MENSUEL', margin, afterResumeY)
+
+    const monthRows = Array.from(monthlyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, m]) => {
+        const net = m.income - m.expense
+        return [
+          m.label,
+          `+ ${m.income.toFixed(3)}`,
+          `- ${m.expense.toFixed(3)}`,
+          `${net >= 0 ? '+' : ''} ${net.toFixed(3)}`
+        ]
+      })
+
+    autoTable(doc, {
+      startY: afterResumeY + 4,
+      margin: { left: margin, right: margin },
+      head: [['MOIS', 'RECETTES (TND)', 'DEPENSES (TND)', 'NET (TND)']],
+      body: monthRows,
+      theme: 'grid',
+      headStyles: { fillColor: [79, 70, 229], textColor: [255, 255, 255], fontSize: 8.5, fontStyle: 'bold', cellPadding: 3.5 },
+      styles: { fontSize: 8.5, cellPadding: 3.5, textColor: [30, 41, 59] },
+      columnStyles: {
+        1: { halign: 'right', textColor: [5, 150, 105], fontStyle: 'bold' },
+        2: { halign: 'right', textColor: [225, 29, 72], fontStyle: 'bold' },
+        3: { halign: 'right', textColor: [79, 70, 229], fontStyle: 'bold' }
+      }
+    })
+  }
+
+  // ── PAGE 2+ : DETAIL DES OPERATIONS ──
+  doc.addPage()
+
+  doc.setFontSize(16)
+  doc.setTextColor(15, 23, 42)
   doc.setFont('helvetica', 'bold')
-  doc.text(`Periode: ${startStr || '---'} au ${endStr || '---'}`, margin, 35)
+  doc.text('DETAIL DES OPERATIONS', margin, 18)
 
   doc.setFontSize(9)
-  doc.setTextColor(148, 163, 184)
-  doc.setFont('helvetica', 'normal')
-  doc.text(`Genere le ${new Date().toLocaleDateString('fr-FR')} - ${allTransactions.value.length} operation(s)`, margin, 40)
+  doc.setTextColor(79, 70, 229)
+  doc.setFont('helvetica', 'bold')
+  doc.text(`Periode : ${periodText}  |  ${allTransactions.value.length} operation(s)`, margin, 25)
 
-  // ── Separator ──
   doc.setDrawColor(226, 232, 240)
   doc.setLineWidth(0.5)
-  doc.line(margin, 43, pageWidth - margin, 43)
+  doc.line(margin, 29, pageWidth - margin, 29)
 
   // ── Build grouped rows (same as comptabilite view) ──
   const groups = groupedTransactions.value
   const bodyRows: any[][] = []
 
+  const sanitizePdfText = (s: string) =>
+    String(s || '')
+      .replace(/→/g, '->')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+
   for (const group of groups) {
     for (let i = 0; i < group.transactions.length; i++) {
       const tx = group.transactions[i]
       const dateCell = i === 0 ? group.dateStr : ''
-      const typeLabel = tx.type === 'CONTRAT' ? 'Contrat' : 'Depense'
+      const typeLabel =
+        tx.type === 'CONTRAT'
+          ? 'Contrat'
+          : tx.type === 'RESERVATION'
+            ? 'Avance Resa'
+            : tx.type === 'TRANSFER'
+              ? (tx.desc.startsWith('Excursion') ? 'Excursion' : 'Transfert')
+              : 'Depense'
       const amountStr = tx.amount >= 0
         ? `+ ${tx.amount.toFixed(3)}`
         : `- ${Math.abs(tx.amount).toFixed(3)}`
       bodyRows.push([
         dateCell,
         typeLabel,
-        tx.desc + (tx.car ? `  (${tx.car})` : ''),
+        sanitizePdfText(tx.desc + (tx.car ? ` (${tx.car})` : '')),
         amountStr
       ])
     }
   }
 
   autoTable(doc, {
-    startY: 48,
+    startY: 34,
     head: [['DATE', 'TYPE', 'DETAILS OPERATIONS', 'MONTANT (TND)']],
     body: bodyRows,
     theme: 'grid',
@@ -355,20 +538,21 @@ const buildBilanPDF = () => {
       cellPadding: { top: 4, right: 5, bottom: 4, left: 5 },
       textColor: [51, 65, 85],
       lineColor: [241, 245, 249],
-      lineWidth: 0.2
+      lineWidth: 0.2,
+      overflow: 'linebreak'
     },
     columnStyles: {
-      0: { cellWidth: 28, fontStyle: 'bold', halign: 'center', textColor: [15, 23, 42] },
+      0: { cellWidth: 26, fontStyle: 'bold', halign: 'center', textColor: [15, 23, 42] },
       1: { cellWidth: 24, halign: 'center' },
-      2: { cellWidth: 'auto' },
-      3: { cellWidth: 36, halign: 'right', fontStyle: 'bold' }
+      2: { cellWidth: 'auto', overflow: 'linebreak' },
+      3: { cellWidth: 34, halign: 'right', fontStyle: 'bold' }
     },
     didParseCell: (data) => {
       if (data.section === 'body') {
         const raw = data.row.raw as string[]
 
         if (data.column.index === 1) {
-          if (raw[1] === 'Contrat') {
+          if (raw[1] === 'Contrat' || raw[1] === 'Transfert' || raw[1] === 'Excursion' || raw[1] === 'Avance Resa') {
             data.cell.styles.textColor = [16, 185, 129]
             data.cell.styles.fontStyle = 'bold'
           } else {
@@ -848,7 +1032,7 @@ const downloadComptabiliteJSON = () => {
                       :class="[
                         'group transition-all duration-300',
                         tIdx === 0 && gIdx > 0 ? 'border-t-2 border-indigo-200' : 'border-slate-100',
-                        tx.type === 'CONTRAT' ? 'hover:bg-emerald-50/50' : 'hover:bg-rose-50/50'
+                        tx.type !== 'DEPENSE' ? 'hover:bg-emerald-50/50' : 'hover:bg-rose-50/50'
                       ]"
                     >
                       <!-- DATE (merged via rowspan) -->
@@ -869,10 +1053,16 @@ const downloadComptabiliteJSON = () => {
                         <Badge 
                           :class="[
                             'text-[9px] uppercase tracking-widest font-black px-3 py-1 border-none',
-                            tx.type === 'CONTRAT' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-500'
+                            tx.type === 'CONTRAT'
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : tx.type === 'RESERVATION'
+                                ? 'bg-indigo-500/10 text-indigo-600'
+                                : tx.type === 'TRANSFER'
+                                  ? 'bg-blue-500/10 text-blue-600'
+                                  : 'bg-rose-500/10 text-rose-500'
                           ]"
                         >
-                          {{ tx.type === 'CONTRAT' ? 'Contrat' : 'Depense' }}
+                          {{ tx.type === 'CONTRAT' ? 'Contrat' : tx.type === 'RESERVATION' ? 'Avance Résa' : tx.type === 'TRANSFER' ? (tx.desc.startsWith('Excursion') ? 'Excursion' : 'Transfert') : 'Depense' }}
                         </Badge>
                       </TableCell>
                       
@@ -881,9 +1071,15 @@ const downloadComptabiliteJSON = () => {
                         <div class="flex items-center gap-3">
                           <div :class="[
                             'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all group-hover:scale-110',
-                            tx.type === 'CONTRAT' ? 'bg-emerald-50 text-emerald-500' : 'bg-rose-50 text-rose-400'
+                            tx.type === 'CONTRAT'
+                              ? 'bg-emerald-50 text-emerald-500'
+                              : tx.type === 'RESERVATION'
+                                ? 'bg-indigo-50 text-indigo-500'
+                                : tx.type === 'TRANSFER'
+                                  ? 'bg-blue-50 text-blue-500'
+                                  : 'bg-rose-50 text-rose-400'
                           ]">
-                            <Car v-if="tx.type === 'CONTRAT'" class="w-5 h-5" />
+                            <Car v-if="tx.type === 'CONTRAT' || tx.type === 'RESERVATION' || tx.type === 'TRANSFER'" class="w-5 h-5" />
                             <TrendingDown v-else class="w-5 h-5" />
                           </div>
                           <div>
